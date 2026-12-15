@@ -24,7 +24,6 @@ function fixture(lang, theme, web, posts) {
     const json = (data) => r.fulfill({ json: data });
     if (url.pathname === "/boot.js") return r.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = ${JSON.stringify({ lang, theme, web })};` });
     if (url.pathname === "/wails/runtime.js") return r.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
-    if (url.pathname === "/api/update") return json({ current: "0.1.1", latest: "0.1.1", state: "current" });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme }, jsRoutings: [plugin] });
     if (url.pathname === "/api/groups") return json(groups());

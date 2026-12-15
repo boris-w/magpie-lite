@@ -170,19 +170,12 @@ type Key struct {
 	// readOnlyRoutes and refuses it every other, every model, MCP and
 	// write route among them. Off, the key may do what its other limits let it.
 	ReadOnly bool `json:"readOnly,omitempty"`
-	// Browser holds the key to connecting the Magpie Browser extension
-	// (GET /v1/magpie/browser/extension) and nothing else: the key the
-	// GUI writes into the extension's zip (gui's browserKey), which lands
-	// in Downloads, where anyone who reads it has it. The gateway refuses
-	// it every other route, every model and MCP server among them
-	// (readOnlyGuard). Such a key is ReadOnly too, so a magpie from before
-	// this field, which reads it as any other key, holds it to reading
-	// stats rather than handing it every model.
-	Browser bool `json:"browser,omitempty"`
+	// A persisted extension-only key from an older store is permanently disabled.
+	Retired bool `json:"browser,omitempty"`
 	// Admin lets the key use the management API (/v1/magpie/admin/, ljayic
 	// on X): AdminLocal from this computer only, AdminAny from the network
 	// too; "" for none. Only a key the user made themselves can have it:
-	// not a read-only, browser, issued or expiring key, nor the default
+	// not a read-only, retired, issued or expiring key, nor the default
 	// sharing key, which magpie hands to agents.
 	Admin string `json:"admin,omitempty"`
 	// Kinds lets the key's /v1/models list image, video, embedding and
@@ -330,9 +323,6 @@ type Identity struct {
 	MCP      []string
 	Quotas   bool
 	ReadOnly bool
-	// Browser: the key may connect the Magpie Browser extension and do
-	// nothing else (Key.Browser).
-	Browser bool
 	// Admin is Key.Admin, "" for a key that can't have it (adminOf).
 	Admin string
 	// Kinds is Key.Kinds.
@@ -441,8 +431,24 @@ func load() ([]Key, error) {
 		return nil, err
 	}
 	var keys []Key
-	err = json.Unmarshal(b, &keys)
-	return keys, err
+	if err := json.Unmarshal(b, &keys); err != nil {
+		return nil, err
+	}
+	// The oldest stores marked the retired key by ID in a separate file.
+	// Neither representation may authenticate or grant access to a child.
+	legacy, err := os.ReadFile(filepath.Join(settings.Dir(), "browser-key"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	id := strings.TrimSpace(string(legacy))
+	for i := range keys {
+		k := &keys[i]
+		if k.Retired || (id != "" && k.ID == id) {
+			k.Retired, k.Off, k.ReadOnly = true, true, true
+			k.Issues, k.Admin = false, ""
+		}
+	}
+	return keys, nil
 }
 
 // List never returns credentials; only the administrator's copy action does.
@@ -453,6 +459,7 @@ func List() ([]Key, error) {
 	if err != nil {
 		return nil, err
 	}
+	keys = slices.DeleteFunc(keys, func(k Key) bool { return k.Retired })
 	for i := range keys {
 		k := &keys[i]
 		if len(k.Secret) > 8 {
@@ -507,13 +514,6 @@ func LANSecret() string {
 	return ""
 }
 
-// Export returns credentials only for the encrypted backup bundle.
-func Export() ([]Key, error) {
-	mu.Lock()
-	defer mu.Unlock()
-	return load()
-}
-
 func random(n int) (string, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
@@ -550,9 +550,8 @@ type Change struct {
 	// ReadOnly is what "access-key" sets, and "add-key" gives the new key:
 	// it may read stats and use no model (Key.ReadOnly).
 	ReadOnly bool `json:"readOnly,omitempty"`
-	// Browser is what "add-key" gives the new key: it may connect the
-	// Magpie Browser extension alone (Key.Browser).
-	Browser bool `json:"browser,omitempty"`
+	// Reject obsolete requests instead of turning them into full-access keys.
+	UnsupportedScope bool `json:"browser,omitempty"`
 	// Admin is what "admin-key" sets (CleanAdmin's AdminLocal, AdminAny or "").
 	Admin string `json:"admin,omitempty"`
 	// Kinds is what "kinds-key" sets (Key.Kinds).
@@ -588,6 +587,9 @@ var Now = time.Now
 
 // Update writes the named key store atomically.
 func Update(action string, in Change) (string, error) {
+	if in.UnsupportedScope {
+		return "", errors.New("Unsupported key scope")
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	keys, err := load()
@@ -618,11 +620,14 @@ func Update(action string, in Change) (string, error) {
 			}
 			secret = Prefix + token
 		}
-		keys = append(keys, Key{ID: id, Name: name, Secret: secret, ReadOnly: in.ReadOnly || in.Browser, Browser: in.Browser})
+		keys = append(keys, Key{ID: id, Name: name, Secret: secret, ReadOnly: in.ReadOnly})
 	} else {
 		i := slices.IndexFunc(keys, func(k Key) bool { return k.ID == in.Key })
 		if i < 0 {
 			return "", errors.New("Key not found")
+		}
+		if keys[i].Retired && action != "remove-key" {
+			return "", errors.New("This key has been retired")
 		}
 		defaultKey := keys[i].LAN || keys[i].ID == settings.Shared().LANKeyID
 		if defaultKey {
@@ -792,9 +797,6 @@ func Update(action string, in Change) (string, error) {
 			keys[i].Redact = mode
 		case "issuer-key":
 			// may issue short-lived keys under itself (POST /v1/magpie/keys)
-			if in.Issues && keys[i].Browser {
-				return "", errors.New("This key is the Magpie Browser extension's, which can't issue keys: let another key of yours issue them")
-			}
 			if in.Issues && (keys[i].Issuer != "" || !keys[i].Expires.IsZero()) {
 				return "", errors.New("An issued key can't issue keys of its own: let a key of yours issue them")
 			}
@@ -805,11 +807,6 @@ func Update(action string, in Change) (string, error) {
 			// no longer use a model
 			if in.ReadOnly && defaultKey {
 				return "", errors.New("The sharing key is the one magpie gives agents that reach it from elsewhere, so it can't be read-only: add a key of its own for reading stats")
-			}
-			// the extension's key is in a zip in Downloads: it connects the
-			// extension and nothing else, whatever access is asked
-			if keys[i].Browser {
-				return "", errors.New("This key is the Magpie Browser extension's: it connects the extension and nothing else. Add another key for models or stats")
 			}
 			keys[i].ReadOnly = in.ReadOnly
 			if in.ReadOnly {
@@ -826,8 +823,8 @@ func Update(action string, in Change) (string, error) {
 				switch {
 				case defaultKey:
 					return "", errors.New("The sharing key is the one magpie gives agents that reach it from elsewhere, so it can't manage magpie: add a key of its own for that")
-				case keys[i].Browser || keys[i].ReadOnly:
-					return "", errors.New("A read-only key, or the Magpie Browser extension's, can't manage magpie: add another key for that")
+				case keys[i].ReadOnly:
+					return "", errors.New("A read-only key cannot manage magpie")
 				case keys[i].Issuer != "" || !keys[i].Expires.IsZero():
 					return "", errors.New("An issued key can't manage magpie: let a key of yours do it")
 				}
@@ -1130,7 +1127,7 @@ func CleanAdmin(v string) (string, error) {
 // adminOf is the management level a key really has: none for a key that
 // can't hold it, whatever the file says.
 func adminOf(k Key) string {
-	if k.Issuer != "" || k.ReadOnly || k.Browser || !k.Expires.IsZero() || k.LAN {
+	if k.Issuer != "" || k.ReadOnly || k.Retired || !k.Expires.IsZero() || k.LAN {
 		return ""
 	}
 	return k.Admin

@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - name: Guard the Lite source tree
         run: |
-          for path in internal/{edition,plugin,pluginrt,agentplug,artifact,memory,sessions,update,backup,davsync,browserext,desktopiso,tui,otlp} plugins site; do
+          for path in internal/{edition,plugin,pluginrt,agentplug,artifact,memory,sessions,update,backup,davsync,browserext,desktopiso,tui,otlp} internal/gateway/{browser,browser_record}.go plugins site; do
             if [[ -e "$path" ]]; then
               echo "::error::Retired component is present in this checkout ($path)"
               exit 1
@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [integration, gateway, mcp, skills]
+        suite: [integration, gateway, mcp, skills, panel]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,7 +95,8 @@ jobs:
           fi
           export BROWSER=chromium LANGS=en WIDTHS=980
           case "$SUITE" in
-            gateway) files=(gateway-key-{mcp,routing}.test.cjs usage-mcp-tools.test.cjs provider-many-keys.test.cjs model-same-name-tell.test.cjs library-{groups,agentless-skills,env-refs,toggle-status,servers-bulk,zed-mcp}.test.cjs) ;;
+            gateway) files=(gateway-key-{mcp,routing,admin,readonly}.test.cjs usage-mcp-tools.test.cjs provider-many-keys.test.cjs model-same-name-tell.test.cjs library-{groups,agentless-skills,env-refs,toggle-status,servers-bulk,zed-mcp}.test.cjs) ;;
+            panel) files=(panel-{usage,routing,fit-order,fit-tabs}.test.cjs) ;;
             mcp) files=(mcp-*.test.cjs library-mcp-*.test.cjs) ;;
             skills) files=(skill-*.test.cjs library-{new-skill,skill-agent}.test.cjs) ;;
             *) exit 1 ;;

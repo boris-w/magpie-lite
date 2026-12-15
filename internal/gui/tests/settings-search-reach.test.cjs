@@ -33,7 +33,7 @@ function server(lang, posts, held) {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
     await held.get(url.pathname);
-    if (req.method() !== "GET" && url.pathname !== "/api/update/using" && url.pathname !== "/api/page-away" && url.pathname !== "/api/egress/check") posts.push(url.pathname);
+    if (req.method() !== "GET" && url.pathname !== "/api/page-away" && url.pathname !== "/api/egress/check") posts.push(url.pathname);
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false,textSize:100};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [claude, agentRow("codex", "Codex")], profiles: [], settings: { lang, theme: "light", textSize: 100 }, fx: cur.fx });

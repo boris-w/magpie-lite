@@ -1,15 +1,7 @@
 // Run with Node's test runner and Playwright on the module path; see README.md.
-// The tray panel's height (fit) is the showing tab's, every part of it
-// counted: the header, the tabs and the gap under them, the view's padding,
-// what sits around a tab's section (the Get started card, the fold under
-// the agents) and the foot. Summing the sections alone left the view short
-// by 10px on Routing and 31px on 8 agents, so a scrollbar showed
-// (CyberCaius on Discord, on Windows). And on the first open, while the
-// trace is on its way, the Routing tab's skeleton is as tall as what comes,
-// so the panel doesn't grow when it lands; today's line is asked for at
-// once, not after the trace. Going back from a tall tab to a short one the
-// panel shrinks again, gliding there (refeccd on Discord: it stayed at the
-// tallest tab's height).
+// The original tray panel fits the visible tab and preserves its scroll position.
+// The routing trace and today's totals can arrive independently. The first
+// placeholder reserves the height of a full list until the trace is available.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -24,11 +16,14 @@ const routes = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({
   id: 100 + i, seq: 100 + i, time: at(i), agent: "codex", model: "relay/gpt-6-sol", provider: "relay", order: [relay],
   tries: [{ id: relay.id, model: "gpt-6-sol", start: at(i), done: true, status: 200, ms: 300 }], done: true, status: 200, ms: 300, tokens: 1000,
 }));
-const ids = ["codex", "claude", "gemini", "opencode", "kimi", "qwen", "crush", "goose"];
 
 // held: promises the trace's and today's first answers wait for
-function serve(page, lang, agents, held = {}) {
-  const state = { agents: ids.slice(0, agents).map((id) => ({ id, name: id, path: "/test/" + id, fields: [] })), profiles: [], settings: { lang, theme: "light" } };
+function serve(page, lang, cards, held = {}) {
+  const state = { settings: { lang, theme: "light" } };
+  const quotas = Array.from({ length: cards }, (_, i) => ({
+    provider: "relay" + i, name: "Relay " + i, icon: "generic",
+    windows: [{ name: "5 hours", used: 7 + i, span: 18e12, resetsAt: new Date(+now + 3600000).toISOString() }],
+  }));
   const fits = [], asks = [];
   const handler = async (route) => {
     const url = new URL(route.request().url());
@@ -54,7 +49,8 @@ function serve(page, lang, agents, held = {}) {
       return route.fulfill({ status: 204 });
     }
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
-    if (url.pathname === "/api/usage/quotas") return json([]);
+    if (url.pathname === "/api/usage/quotas") return json(quotas);
+    if (url.pathname === "/api/usage/requests") return json({ total: 0, providers: [], rows: [] });
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true, window: true } });
     if (url.pathname.startsWith("/api/")) return json({});
@@ -68,12 +64,12 @@ function serve(page, lang, agents, held = {}) {
 // the view's overflow on each tab, after the panel was fitted
 async function overflows(page) {
   const out = {};
-  for (const tab of ["agents", "usage", "stats", "routing"]) {
+  for (const tab of ["usage", "stats", "routing"]) {
     const b = page.locator(`#ptabs [data-ptab="${tab}"]`);
     if (!(await b.isVisible())) continue;
     await b.click();
     await page.waitForTimeout(150);
-    out[tab] = await page.evaluate(() => { const v = document.querySelector("#view-agents"); return v.scrollHeight - v.clientHeight; });
+    out[tab] = await page.evaluate(() => { const v = document.querySelector("#view-panel"); return v.scrollHeight - v.clientHeight; });
   }
   return out;
 }
@@ -91,26 +87,26 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
       const errors = [];
-      const open = async (agents, held) => {
+      const open = async (cards, held) => {
         const page = await (await browser.newContext({ viewport: { width: 380, height: 200 }, reducedMotion: "reduce" })).newPage();
         page.setDefaultTimeout(8000);
         page.setDefaultNavigationTimeout(60000);
         page.on("pageerror", (e) => errors.push(e.message));
-        const s = serve(page, lang, agents, held);
+        const s = serve(page, lang, cards, held);
         await page.route("**/*", s.handler);
         await page.goto("http://magpie.test/?mode=panel");
         return { page, fits: s.fits };
       };
 
-      // eight agents, and Routing with its stage and six requests: no tab
+      // multiple allowance cards, and Routing with its stage and six requests: no tab
       // scrolls in the height the panel asked for
-      for (const agents of [8, 2]) {
-        const { page, fits } = await open(agents);
+      for (const cards of [4, 1]) {
+        const { page, fits } = await open(cards);
         await page.locator("#panelRouting .pr-req").first().waitFor({ state: "attached" });
-        await page.locator("#agents .row.agent").nth(agents - 1).waitFor();
+        await page.locator("#panelQuota .pq-card").nth(cards - 1).waitFor({ state: "attached" });
         await settled(page, fits);
         const over = await overflows(page);
-        for (const [tab, px] of Object.entries(over)) assert(px <= 0, `${agents} agents: the ${tab} tab overflows the fitted panel by ${px}px (${JSON.stringify(over)}, fits ${fits.join(" ")})`);
+        for (const [tab, px] of Object.entries(over)) assert(px <= 0, `${cards} cards: the ${tab} tab overflows the fitted panel by ${px}px (${JSON.stringify(over)}, fits ${fits.join(" ")})`);
         await page.context().close();
       }
 
@@ -118,8 +114,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // and Routing's skeleton holds the height its requests take
       let release;
       const trace = new Promise((r) => { release = r; });
-      const { page, fits } = await open(2, { trace });
-      await page.locator("#agents .row.agent").nth(1).waitFor();
+      const { page, fits } = await open(4, { trace });
+      await page.locator("#panelQuota .pq-card").nth(3).waitFor({ state: "attached" });
       await page.waitForFunction(() => /42/.test(document.querySelector("#panelRouting .pr-today")?.textContent || ""), null, { timeout: 3000 })
         .catch(() => assert.fail("today's line waited for the trace: " + JSON.stringify(fits)));
       await page.locator('#ptabs [data-ptab="routing"]').click();
@@ -132,31 +128,32 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(over.routing <= 0, `Routing overflows by ${over.routing}px`);
 
       // a fit measured with the view scrolled leaves it where it is: a
-      // panel kept shorter than its agents (a small screen) scrolled down
+      // panel kept shorter than the allowance cards (a small screen) scrolled down
       await page.route("**/api/window/fit*", (route) => route.fulfill({ status: 204 }));
-      await page.locator('#ptabs [data-ptab="agents"]').click();
+      await page.locator('#ptabs [data-ptab="usage"]').click();
       await page.setViewportSize({ width: 380, height: 220 });
       // scrolled as a reader does, which the page's scroll guard lets be
-      const box = await page.evaluate(() => { const r = document.querySelector("#view-agents").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + Math.min(r.height / 2, 40) }; });
+      const box = await page.evaluate(() => { const r = document.querySelector("#view-panel").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + Math.min(r.height / 2, 40) }; });
       await page.mouse.move(box.x, box.y);
       await page.mouse.wheel(0, 400);
       await page.waitForTimeout(400);
       const kept = await page.evaluate(async () => {
-        const v = document.querySelector("#view-agents");
+        const v = document.querySelector("#view-panel");
         const top = v.scrollTop;
         let moved = 0;
         v.addEventListener("scroll", () => moved++);
-        fit(40);
+        fit.last = undefined;
+        fit(TAB_GLIDE);
         fit();
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         return { top, now: v.scrollTop, moved };
       });
-      assert(kept.top > 0, "the agents scroll in a short panel");
+      assert(kept.top > 0, "the cards scroll in a short panel");
       assert.deepEqual({ now: kept.now, moved: kept.moved }, { now: kept.top, moved: 0 }, "measuring the tabs scrolled the view");
       assert.deepEqual(errors, []);
     });
 
-    // two agents and Routing's eight requests: Routing is the tall tab
+    // empty usage and Routing's eight requests: Routing is the tall tab
     test(`${engine} ${lang}: the tray panel shrinks back to a short tab`, async (t) => {
       const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));
       t.after(() => browser.close());
@@ -170,17 +167,17 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", s.handler);
         await page.goto("http://magpie.test/?mode=panel");
         await page.locator("#panelRouting .pr-req").first().waitFor({ state: "attached" });
-        await page.locator("#agents .row.agent").nth(1).waitFor();
+        await page.locator("#panelUsage .pu-none").waitFor();
         const short = await settled(page, s.fits);
         await page.locator('#ptabs [data-ptab="routing"]').click();
         const tall = await settled(page, s.fits);
-        assert(tall > short, `${motion}: Routing asked no taller a panel than two agents: ${s.fits.join(" ")}`);
-        const over = await page.evaluate(() => { const v = document.querySelector("#view-agents"); return v.scrollHeight - v.clientHeight; });
+        assert(tall > short, `${motion}: Routing asked no taller a panel than empty Usage: ${s.fits.join(" ")}`);
+        const over = await page.evaluate(() => { const v = document.querySelector("#view-panel"); return v.scrollHeight - v.clientHeight; });
         assert(over <= 0, `${motion}: Routing overflows by ${over}px`);
         const n = s.asks.length;
-        await page.locator('#ptabs [data-ptab="agents"]').click();
+        await page.locator('#ptabs [data-ptab="stats"]').click();
         const back = await settled(page, s.fits);
-        assert.equal(back, short, `${motion}: back on two agents the panel kept ${back}, not ${short}: ${s.fits.join(" ")}`);
+        assert.equal(back, short, `${motion}: back on Usage the panel kept ${back}, not ${short}: ${s.fits.join(" ")}`);
         // the tab picked glides the edge on app.css's ease-out, a jump when
         // motion is reduced
         const ask = s.asks[n];

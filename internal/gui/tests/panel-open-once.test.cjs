@@ -63,7 +63,7 @@ async function open(engine, lang, platform, t) {
   const calls = [];
   await page.route("**/*", handler(lang, calls));
   await page.goto("http://magpie.test/?mode=panel");
-  await page.locator("#agents .row.agent").first().waitFor();
+  await page.locator("#ptabs button.on").waitFor();
   return { page, calls, errors };
 }
 

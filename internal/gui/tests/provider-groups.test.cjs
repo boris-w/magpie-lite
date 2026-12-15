@@ -54,7 +54,7 @@ function server(lang) {
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
-    if (request.method() !== "GET" && url.pathname !== "/api/update/using" && url.pathname !== "/api/page-away") posted.push([url.pathname, request.postDataJSON()]);
+    if (request.method() !== "GET" && url.pathname !== "/api/page-away") posted.push([url.pathname, request.postDataJSON()]);
     if (url.pathname === "/api/providers/groups") {
       // as provgroups.go: a group's fold is the fold route's
       groups = request.postDataJSON().groups.map((g) => ({ ...g, folded: groups.find((x) => x.id === g.id)?.folded || false }));

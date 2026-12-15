@@ -72,20 +72,10 @@ func (m *routeMux) HandleFunc(pattern string, h func(http.ResponseWriter, *http.
 	m.ServeMux.HandleFunc(pattern, h)
 }
 
-// readOnlyGuard refuses a read-only key every route of mux but
-// readOnlyRoutes, and the Magpie Browser extension's key every route but
-// browserKeyRoute, before anything is read, reserved or sent. Both are
-// judged here, after the key is known (callerGuard, lanGuard's
-// identifyCaller) and by the pattern the request is routed to, so no
-// route is left out, one added later included.
+// Check the route after caller identification, before it reserves resources.
 func readOnlyGuard(mux *routeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who := access.Caller(r.Context())
-		// A key dedicated to a removed extension cannot become a general key.
-		if who.Browser {
-			http.Error(w, "unsupported key", http.StatusForbidden)
-			return
-		}
 		if who.ReadOnly {
 			// a path that isn't clean is routed to a redirect under the
 			// pattern of where it goes, and judged again when it gets there

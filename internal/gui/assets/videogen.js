@@ -16,7 +16,7 @@ window.videoGenFill = function (r, s, keep) {
   r.id = "videoGenRow";
   r.hidden = false;
   const who = el("div", "who");
-  who.append(el("div", "name", t("Video generation")), el("div", "sub wraps", t("The model Magpie Image makes videos with")));
+  who.append(el("div", "name", t("Video generation")), el("div", "sub wraps", t("Default model for video requests that omit the model name")));
   if (!models.length && !v) {
     // the way there: the Providers page, where a provider's models are
     const how = el("div", "sub wraps video-gen-how", t("To make videos with a provider's model, right-click it in the provider's Model settings and choose Makes › Video model"));

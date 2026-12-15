@@ -16,25 +16,15 @@ import (
 
 var (
 	// Wait is how long a caller waits for Claude Code to let a lock go.
-	// A refresh holds them for one token request; Claude Code itself
-	// gives up after five tries a second or two apart.
 	Wait = 20 * time.Second
 	// poll is how often a held lock is looked at again.
 	poll = 100 * time.Millisecond
-	// touch is how often a lock magpie holds is touched, as Claude
-	// Code's update (5s for the refresh locks, half the stale time for
-	// ~/.claude.json's), so it never reads as left behind.
+	// Keep the lock alive while writing the MCP configuration.
 	touch = 2 * time.Second
 )
 
-const (
-	// RefreshStale is how long a lock Claude Code refreshes its sign-in
-	// under may stand untouched (.oauth_refresh.lock, ~/.claude.lock).
-	RefreshStale = 60 * time.Second
-	// ConfigStale is how long the lock Claude Code saves ~/.claude.json
-	// under may stand untouched.
-	ConfigStale = 10 * time.Second
-)
+// A lock protecting ~/.claude.json may go this long without a heartbeat.
+const configStale = 10 * time.Second
 
 // ErrHeld is a lock Claude Code held past Wait.
 var ErrHeld = errors.New("Claude Code is saving its settings: try again in a moment")
@@ -50,12 +40,7 @@ func Config(path string) (release func(), err error) {
 	if fi, err := os.Stat(filepath.Dir(path)); err != nil || !fi.IsDir() {
 		return func() {}, nil
 	}
-	return Take(path+".lock", ConfigStale)
-}
-
-// Take makes the lock directory path, waiting while another holds it and
-// taking over one left stale. Held, it is touched until released.
-func Take(path string, stale time.Duration) (release func(), err error) {
+	path += ".lock"
 	deadline := time.Now().Add(Wait)
 	for {
 		err := os.Mkdir(path, 0o755)
@@ -65,7 +50,7 @@ func Take(path string, stale time.Duration) (release func(), err error) {
 		if !os.IsExist(err) {
 			return nil, fmt.Errorf("take Claude Code's lock %s: %w", path, err)
 		}
-		if fi, serr := os.Stat(path); serr == nil && time.Since(fi.ModTime()) > stale {
+		if fi, serr := os.Stat(path); serr == nil && time.Since(fi.ModTime()) > configStale {
 			// its holder died without letting it go: Claude Code takes
 			// such a lock over the same way
 			if os.Remove(path) == nil {

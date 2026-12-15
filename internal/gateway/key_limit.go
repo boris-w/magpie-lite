@@ -267,7 +267,7 @@ func (s *Server) keyLimit(w http.ResponseWriter, r *http.Request) {
 
 // fullCaller: the caller may use all of this magpie, as its owner does:
 // this computer with no key, or a key held to no budget, model, account
-// or MCP server, neither read-only nor the Magpie Browser extension's,
+// or MCP server, without read-only access,
 // not issued under another, never expiring and with no cap on requests or
 // conversations at once, while magpie is shared. Another magpie adding this one as its
 // Remote magpie with such a key takes its MCP servers, skills and prompts
@@ -277,6 +277,6 @@ func fullCaller(r *http.Request, who access.Identity) bool {
 	if who.KeyID == "" {
 		return local(r)
 	}
-	return (local(r) || sharedWith(r)) && !heldKey(who) && len(who.MCP) == 0 && !who.ReadOnly && !who.Browser &&
+	return (local(r) || sharedWith(r)) && !heldKey(who) && len(who.MCP) == 0 && !who.ReadOnly &&
 		who.Issuer == nil && who.Expires.IsZero() && who.MaxConcurrency == 0 && who.MaxSessions == 0
 }

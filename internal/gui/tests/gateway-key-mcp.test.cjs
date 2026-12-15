@@ -50,12 +50,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await menu.locator(".pm-head").textContent()).trim(), w.label);
         assert.equal(await menu.locator(".pm-item.on").count(), 1, "All MCP servers is ticked for a free key");
         // a server whole, and one tool of another; sent when the menu closes
-        await menu.locator('.pm-item:has(.pm-name:text-is("Magpie Browser"))').click();
+        await menu.locator('.pm-item:has(.pm-name:text-is("Example Docs"))').click();
         await menu.locator('.pm-item:has(.pm-note:text-is("github/create_issue"))').click();
         assert.equal(events.filter((e) => e.action === "mcp-key").length, 0, "a pick was sent before the menu closed");
         await page.keyboard.press("Escape");
         await menu.waitFor({ state: "detached" });
-        assert.deepEqual(events.filter((e) => e.action === "mcp-key").map((e) => e.body), [{ key: "work", mcp: ["magpie-browser", "github/create_issue"] }]);
+        assert.deepEqual(events.filter((e) => e.action === "mcp-key").map((e) => e.body), [{ key: "work", mcp: ["example-docs", "github/create_issue"] }]);
         await page.waitForFunction(() => document.querySelector('#gatewayKeys .acc[data-key="work"] .key-mcp.set'));
         assert.equal((await badge("work").textContent()).trim(), w.two);
         // "No MCP server" ticked beside the key's servers holds it to none

@@ -256,11 +256,11 @@ async function check(t, engine, lang) {
   await page.route("**/api/library/icon?*", (r) => r.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="#888"/></svg>' }));
   await context.request.get(base + "/?k=" + key);
   // Exercise the authenticated server independently of visible navigation.
-  for (const path of ["agents/cli", "sessions", "davsync", "autobackup", "update", "artifacts", "plugins/builtin", "memory/stats", "library/plugin-tags", "login/usage"]) {
+  for (const path of ["agents/cli", "importapps/discovery", "sessions", "davsync", "autobackup", "update", "artifacts", "plugins/builtin", "memory/stats", "library/plugin-tags", "login/usage"]) {
     const res = await context.request.get(base + "/api/" + path);
     assert.equal(res.status(), 404, "retired API still registered: " + path);
   }
-  for (const path of ["backup/export", "library/plugins/probe", "library/ctxmode/update", "update/check"]) {
+  for (const path of ["backup/export", "update/using", "library/plugins/probe", "library/ctxmode/update", "update/check"]) {
     const res = await context.request.post(base + "/api/" + path, { data: {}, headers: { Origin: base } });
     assert.equal(res.status(), 404, "retired API still registered: " + path);
   }

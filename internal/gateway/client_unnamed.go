@@ -57,7 +57,7 @@ import (
 // HTTP library, magpie) is not taken, so a key named "Codex" doesn't make
 // a request Codex's.
 func unnamedClient(r *http.Request, as string) string {
-	if who := access.Caller(r.Context()); who.KeyName != "" && !who.Default && !who.Browser {
+	if who := access.Caller(r.Context()); who.KeyName != "" && !who.Default {
 		if n := clientWord(who.KeyName); n != "" {
 			return n
 		}

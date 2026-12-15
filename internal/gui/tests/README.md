@@ -7,6 +7,7 @@
 | Go vet and tests | Reject retired source directories. Fetch dependencies, then run `go vet` and every Go package with `nogui` in an isolated container with loopback networking. |
 | Browser / integration | Build a real executable with packed assets and run [lite.test.cjs](lite.test.cjs) in Chromium and WebKit in English, Simplified Chinese, Traditional Chinese, Japanese and German. |
 | Browser / gateway | Provider keys, gateway key routing, tool usage and the original Library sidebar. |
+| Browser / panel | Original tray pages, switching between usage and routing, allowance cards, panel sizing and fallback from retired tabs. |
 | Browser / mcp | The `mcp-*` and `library-mcp-*` browser tests, including the router, server health and editing. |
 | Browser / skills | The `skill-*` browser tests plus skill creation and client assignment. |
 | Package | Build both CPU architectures for macOS, Windows and Linux. Check archives, compile the Windows desktop tests and run selected macOS window tests. |

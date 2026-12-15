@@ -75,9 +75,9 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const tr = (s, v) => page.evaluate(([s, v]) => t(s, v), [s, v]);
       const cards = () => page.evaluate(() => [...document.querySelectorAll("#panelQuota [data-card]")].map((c) => c.dataset.card));
       const zero = page.locator("#panelQuota .pq-foot .pq-zero");
-      const view = page.locator("#view-agents");
+      const view = page.locator("#view-panel");
       const noSideways = async () => assert(await page.evaluate(() => {
-        const v = document.querySelector("#view-agents");
+        const v = document.querySelector("#view-panel");
         return v.scrollWidth <= v.clientWidth && document.scrollingElement.scrollWidth <= innerWidth
           && [...document.querySelectorAll("#panelQuota .pq-foot, #panelQuota .pq-foot > *")].every((r) => r.getBoundingClientRect().right <= innerWidth);
       }), "nothing runs off sideways at 440px");
@@ -101,7 +101,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const [left, was] = await view.evaluate((v) => [v.scrollHeight - v.clientHeight - v.scrollTop, v.scrollTop]);
         if (left <= 1) break;
         await page.mouse.wheel(0, 200);
-        await page.waitForFunction((was) => document.querySelector("#view-agents").scrollTop !== was, was, { timeout: 1000 }).catch(() => {});
+        await page.waitForFunction((was) => document.querySelector("#view-panel").scrollTop !== was, was, { timeout: 1000 }).catch(() => {});
       }
       assert(await view.evaluate((v) => v.scrollTop > 0), "the reader scrolled down");
       const keep = await view.evaluate((v) => v.scrollTop);

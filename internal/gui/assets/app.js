@@ -47,7 +47,7 @@ const winRuntime = !web ? import("/wails/runtime.js").catch(() => null) : Promis
 // theme.js already applied the theme and text size before the first paint.
 if (window.bootPrefs) setLocale(window.bootPrefs.lang);
 
-let state = { agents: [], profiles: [], catalog: "", settings: {} };
+let state = { catalog: "", settings: {} };
 let prefs = null; // the settings page: theme, lang, version, dir, gateway
 let providers = null; // { providers, presets, gateway }
 let view = "";
@@ -797,21 +797,19 @@ if (mode === "window") {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => tintTitleBar(460));
 }
 
-// extra is room about to be taken (or given back), e.g. by agents unrolling;
-// glide moves the panel's edge there over time instead of at once.
 // The panel is as tall as the tab showing, shrinking too (refeccd on
 // Discord); a tab picked glides there. Margins count; tabs lay out at once.
-function fit(extra = 0, glide) {
+function fit(glide) {
   if (mode !== "panel") return;
   const body = document.body, v = $("#view-panel"), tab = body.dataset.ptab, f = parseFloat, vs = getComputedStyle(v);
   delete body.dataset.ptab;
-  const n = { agents: extra, art: 0, usage: 0, stats: 0, routing: 0 };
+  const n = { usage: 0, stats: 0, routing: 0 };
   for (const c of v.children) {
     const cs = getComputedStyle(c), px = cs.display == "none" ? 0 : c.offsetHeight + f(cs.marginTop) + f(cs.marginBottom);
-    const o = { agentsLead: "agents", agents: "agents", panelArt: "art", panelQuota: "usage", panelUsage: "stats", panelRouting: "routing" }[c.id];
+    const o = { panelQuota: "usage", panelUsage: "stats", panelRouting: "routing" }[c.id];
     for (const t in n) if (!o || o == t) n[t] += px;
   }
-  const h = Math.ceil(body.clientHeight - v.offsetHeight + f(vs.paddingTop) + f(vs.paddingBottom) + n[n[tab] === undefined ? "agents" : tab]);
+  const h = Math.ceil(body.clientHeight - v.offsetHeight + f(vs.paddingTop) + f(vs.paddingBottom) + (n[tab] ?? n[firstPanelTab]));
   if (tab) body.dataset.ptab = tab;
   if (h === fit.last) return;
   fit.last = h;
@@ -865,7 +863,7 @@ async function load(again) {
     // the library may have drawn itself before the saved language was known
     if (applyPrefs(state.settings, state.fx)) {
       again = false; // the Usage page too is drawn again, in the new language
-      magpie.call(view, "relang"); // a plugin's page
+      magpie.call(view, "relang");
     }
     tintPanel();
     tintTitleBar();
@@ -874,8 +872,10 @@ async function load(again) {
     // what holds its port from this state (#8728; the page's held hook)
     if (view === "gateway") magpie.call("gateway", "held");
     if (mode !== "panel" && !(view === "providers" || providersPage(view))) prefetchProviders();
-    // the panel's Artifacts tab, unless the settings hide it (panelart.js)
-    if (mode === "panel") { renderPanelQuota(true); if (!early) panelQuotasNow(again);  }
+    if (mode === "panel") {
+      renderPanelQuota(true);
+      if (!early) panelQuotasNow(again);
+    }
     // an open provider editor is someone typing: coming back to the window
     // must not rebuild it under them
     if ((view === "providers" || providersPage(view)) && !(editing || adding)) await loadProviders();
@@ -1569,8 +1569,6 @@ document.addEventListener("keydown", (e) => {
   else if (adding && !$("#view-providers").hidden && providers.providers.length) closeAddSheet();
   else if (mode === "panel") api("window/hide", {});
 });
-
-// ---------- profiles ----------
 
 // ---------- providers view ----------
 //
@@ -5670,7 +5668,7 @@ function compactField(p) {
   const cp = input(draft.compacts || "", t("e.g. 500k · or deepseek-v4-flash=272k, comma separated"));
   cp.classList.add("compacts");
   const wrap = sizePicks(cp, "compacts", [128e3, 200e3, 272e3, 500e3, 1e6], p);
-  return field(t("Compact at"), wrap, t("Where Codex, Claude Code and Grok Build compact a long conversation on these models; empty follows Long conversations, in their settings on the Agents page (else in Settings), and a size at or above a model's window runs it to its whole window"));
+  return field(t("Compact at"), wrap, t("Compaction threshold in tokens for these models. Leave empty to use the default. A value at or above the context window uses the full window."));
 }
 
 function compactError(ed, v) {
@@ -10132,8 +10130,7 @@ let panelTab = firstPanelTab;
 try { panelTab = localStorage.getItem("magpie.panelTab") || firstPanelTab; } catch {}
 function setPanelTab(tab) {
   const tabs = $("#ptabs");
-  // no usage to show, no tab for it (nor for profiles: they open from the
-  // foot), nor for a page a built-in plugin switched off (Routing)
+  // A previous tab may be unavailable in this version or have no cards.
   const b = tabs.querySelector(`[data-ptab="${tab}"]`);
   if (!b || b.hidden) tab = firstPanelTab;
   if (tab !== "usage") panelPeek = "";
@@ -10152,7 +10149,7 @@ function setPanelTab(tab) {
   // the tab remembered is drawn as the page loads, before what the tab is drawn with,
   // further down, is set: a microtask later, when all of it is
   queueMicrotask(panelUseShown);
-  fit(0, TAB_GLIDE);
+  fit(TAB_GLIDE);
 }
 // Scroll to a requested card, or resume its highlight after a redraw.
 function flashCard(card, target = card, elapsed = 0) {
@@ -10459,7 +10456,7 @@ function renderPanelQuota(lazy) {
     // the tabs part the row anew: the card goes where its tab is now
     if (!(none && panelTab === "usage")) slide($("#ptabs"), "ptabs");
   }
-  if (none && panelTab === "usage") setPanelTab("agents");
+  if (none && panelTab === "usage") setPanelTab(firstPanelTab);
   box.hidden = none;
   // a row held in the arranging: drawn when it's let go
   if (usageArranging && box.querySelector(".pq-arow")) { usageRenderPending = true; return; }
@@ -12194,7 +12191,7 @@ function renderSettings() {
   const open = el("button", "text", t("Open"));
   open.onclick = () => api("settings/reveal", {}).catch(statusErr);
   // portable (a data folder beside magpie, #508): everything is in there
-  row(t("Config folder"), s.portable ? t("Portable: everything magpie keeps, in the data folder beside it") : t("providers, profiles and these settings"), s.dir, copyBtn(s.dir, t("Path")), open);
+  row(t("Config folder"), s.portable ? t("Portable: everything magpie keeps, in the data folder beside it") : t("providers, the Library and these settings"), s.dir, copyBtn(s.dir, t("Path")), open);
   // app.log (applog); magpie web writes none
   if (s.log) {
     const o = el("button", "text", t("Open"));

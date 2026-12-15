@@ -37,7 +37,7 @@ func TestMoveKeyKeepsOrder(t *testing.T) {
 	if _, err := Update("off-key", Change{Key: ids[3]}); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := Export()
+	before, _ := load()
 	if !before[0].LAN || before[0].Limit != nil {
 		t.Fatal("the sharing key as set up:", before[0])
 	}
@@ -84,7 +84,7 @@ func TestMoveKeyKeepsOrder(t *testing.T) {
 	}
 
 	// each key is as it was, but for its place
-	after, _ := Export()
+	after, _ := load()
 	byID := func(ks []Key) map[string]string {
 		m := map[string]string{}
 		for _, k := range ks {

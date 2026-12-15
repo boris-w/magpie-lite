@@ -6,4 +6,6 @@ The request starts with a model name, including qualified `provider/model` IDs o
 
 [main.go](../../main.go) attaches the built-in budget and redaction implementations at startup. The gateway still uses request context for continuity, concurrency limits and usage. The [usage package](../../internal/usage) records gateway and MCP activity. This does not require importing client conversations.
 
+[Gateway keys](../../internal/access/access.go) control model access, quotas, read-only access, MCP servers and the management API. A key reserved for the retired browser extension in an older store remains unusable, including when its ID was recorded separately. Lite rejects requests to grant that scope and leaves unrelated keys alone. [Compatibility tests](../../internal/access/current_test.go) cover both formats.
+
 [Integration tests](../../internal/gui/tests/lite.test.cjs) use a loopback provider and a routing group, check the advertised model IDs and exercise ordinary and streaming replies. The [workflow](../../.github/workflows/ci.yml) runs the Go routing and protocol suites.

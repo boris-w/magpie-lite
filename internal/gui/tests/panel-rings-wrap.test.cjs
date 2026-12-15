@@ -107,7 +107,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const u = c.querySelector(".pq-user").getBoundingClientRect();
           const sub = c.querySelector(".pq-sub").getBoundingClientRect();
           const rings = [...c.querySelectorAll(".pq-ring")].map((r) => r.getBoundingClientRect());
-          const v = document.querySelector("#view-agents");
+          const v = document.querySelector("#view-panel");
           return {
             count: rings.length,
             userW: u.width,

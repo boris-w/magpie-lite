@@ -20,7 +20,7 @@ window.translateFill = function (box, s, keep) {
   const asks = !v && !s.translateOK;
   const r = el("div", "row pref"), who = el("div", "who"), val = el("div", "val");
   r.id = "translateRow";
-  who.append(el("div", "name", t("Translation")), el("div", "sub wraps", t("Translates the listings on the Plugins page and in the Library into the app's language")));
+  who.append(el("div", "name", t("Translation")), el("div", "sub wraps", t("Translate Library listings into the app's language")));
   if (gone) who.append(el("div", "sub err translate-missing", s.translateAuto
     ? t("{model}, picked here, isn't set up any more: its provider was removed or turned off, or no longer has it. {auto}, the automatic choice, translates in its place. Pick another model here.", { model: v, auto: named(s.translateAuto) })
     : t("{model}, picked here, isn't set up any more: its provider was removed or turned off, or no longer has it. Listings are shown as written. Pick another model here.", { model: v })));

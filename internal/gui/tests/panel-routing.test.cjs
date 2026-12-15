@@ -39,7 +39,7 @@ const routes = [
 ];
 
 function serve(lang, opened, live) {
-  const state = { agents: [{ id: "codex", name: "Codex", path: "/test/config.toml", fields: [] }, { id: "claude", name: "Claude Code", path: "/test/settings.json", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
+  const state = { settings: { lang, theme: "light" } };
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
@@ -107,7 +107,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await tab.click();
       await page.locator(".pr-req").nth(routes.length - 1).waitFor();
       assert(await page.locator("#panelRouting").isVisible());
-      assert(!(await page.locator("#agents").isVisible()), "the agents are another tab");
+      assert(!(await page.locator("#panelUsage").isVisible()), "the usage card is another tab");
 
       // newest first: the agent, the model asked, where it went, the mark
       const rows = await page.locator(".pr-req").evaluateAll((rs) => rs.map((r) => ({
@@ -169,7 +169,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal((await page.locator(".pr-head .text").textContent()).trim(), want[lang].open);
 
       // a click opens the window on that request; the panel stays put
-      const v = page.locator("#view-agents");
+      const v = page.locator("#view-panel");
       const box = await v.boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + 60);
       for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, 40); await page.waitForTimeout(20); }

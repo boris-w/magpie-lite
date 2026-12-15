@@ -24,10 +24,10 @@ const lib = (s) => ({
     agent("claude", "Claude Code", { sameSkills: ["claude-desktop"] }), agent("codex", "Codex"), agent("hermes", "Hermes Agent"),
     // Claude Desktop reads Claude Code's skills: one row with it
     agent("claude-desktop", "Claude", { sameSkills: ["claude"] }),
-    // on another computer: looked through there
-    agent("hermes@linux", "Hermes Agent (linux)", { elsewhere: ["linux"] }),
+    // Remote MCP clients have no local skill directory to scan.
+    agent("dsh", "DeepSeek Harness", { remote: true, mcp: "/mcp/magpie/hub/dsh", skills: "" }),
   ],
-  instructions: { agents: [] }, servers: [], foundServers: [], projects: [], problems: [],
+  servers: [], foundServers: [], projects: [], problems: [],
   foundSkills: s.skip.includes("hermes") ? [] : [{ name: "cloudflare", description: "Cloudflare", agents: ["hermes"] }],
   foundSkip: s.skip.length ? s.skip : undefined,
   skills: [{ name: "notes", description: "Notes", kind: "local", agents: ["codex"] }],

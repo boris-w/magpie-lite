@@ -1073,8 +1073,8 @@ func hubToolNamed(ctx context.Context, ts []hubTool, agent, name string) (hubToo
 func (s *Server) hubCall(r *http.Request, agent string, t hubTool, args json.RawMessage, meta hubCallMeta) any {
 	c := HubCaller{Session: hubSession(r, agent, meta)}
 	if v := hubVisitor(r); v.Away && v.Key != "" {
-		// its browser is its key's, whatever session it names (browser.go)
-		c.Session = keyedSession(v.Key, c.Session)
+		// Keep identically named MCP sessions from different gateway keys separate.
+		c.Session = "key:" + v.Key + "/" + c.Session
 	}
 	r = r.WithContext(WithHubCaller(r.Context(), c))
 	return s.hubMCPRun(r, agent, t, args)

@@ -69,13 +69,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const tr = (s, v) => page.evaluate(([s, v]) => t(s, v), [s, v]);
       const cards = () => page.evaluate(() => [...document.querySelectorAll("#panelQuota .pq-card")].map((c) => c.dataset.card));
       const rows = () => page.evaluate(() => [...document.querySelectorAll("#panelQuota .pq-arow")].map((r) => r.dataset.key));
-      const view = page.locator("#view-agents");
+      const view = page.locator("#view-panel");
       const arrange = (act) => Promise.all([
         page.waitForResponse((res) => new URL(res.url()).pathname === "/api/usage/arrange" && res.request().method() === "POST"),
         act(),
       ]);
       const noSideways = async () => assert(await page.evaluate(() => {
-        const v = document.querySelector("#view-agents");
+        const v = document.querySelector("#view-panel");
         return v.scrollWidth <= v.clientWidth && document.scrollingElement.scrollWidth <= innerWidth
           && [...document.querySelectorAll("#panelQuota .pq-arow, #panelQuota .pq-foot")].every((r) => r.scrollWidth <= r.clientWidth + 1 && r.getBoundingClientRect().right <= innerWidth);
       }), "nothing runs off sideways at 440px");
@@ -90,7 +90,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // the reader scrolls to the foot, as a reader does: by the wheel
       await page.mouse.move(220, 150);
       await page.mouse.wheel(0, 1000);
-      await page.waitForFunction(() => { const v = document.querySelector("#view-agents"); return v.scrollTop > 0 && v.scrollTop >= v.scrollHeight - v.clientHeight - 1; });
+      await page.waitForFunction(() => { const v = document.querySelector("#view-panel"); return v.scrollTop > 0 && v.scrollTop >= v.scrollHeight - v.clientHeight - 1; });
       const keep = await view.evaluate((v) => v.scrollTop);
       await page.locator("#panelQuota .pq-arrange").click();
       await page.waitForSelector("#panelQuota .pq-arow");
@@ -154,13 +154,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       for (let i = 0; i < 20; i++) {
         const [by, was] = await page.evaluate(() => {
           const d = document.querySelector("#panelQuota .pq-done").getBoundingClientRect();
-          const top = document.querySelector("#ptabs").getBoundingClientRect().bottom, v = document.querySelector("#view-agents");
+          const top = document.querySelector("#ptabs").getBoundingClientRect().bottom, v = document.querySelector("#view-panel");
           const foot = v.getBoundingClientRect().bottom;
           return [d.top < top ? d.top - top - 8 : d.bottom > foot ? d.bottom - foot + 8 : 0, v.scrollTop];
         });
         if (!by) break;
         await page.mouse.wheel(0, by);
-        await page.waitForFunction((was) => document.querySelector("#view-agents").scrollTop !== was, was, { timeout: 1000 }).catch(() => {});
+        await page.waitForFunction((was) => document.querySelector("#view-panel").scrollTop !== was, was, { timeout: 1000 }).catch(() => {});
       }
       await page.locator("#panelQuota .pq-done").click();
       await page.waitForFunction(() => !document.querySelector("#panelQuota .pq-arow"));

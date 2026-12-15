@@ -78,7 +78,7 @@ function page(q) {
 }
 
 function serve(lang, asked, opened, fitted = [], resize) {
-  const state = { agents: [{ id: "codex", name: "Codex", path: "/test/config.toml", fields: [] }], profiles: [], settings: { lang, theme: "light" } };
+  const state = { settings: { lang, theme: "light" } };
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
@@ -145,9 +145,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal((await p.locator('[data-ptab="stats"]').textContent()).trim(), w.tab);
       assert.equal((await p.locator('[data-ptab="usage"]').textContent()).trim(), w.quota, "the allowances keep their tab");
       await p.locator('[data-ptab="usage"][hidden]').waitFor({state:"attached"});
-      // nor artifacts, an Artifacts tab (plugins/library/panelart.js)
-      await p.locator('[data-ptab="art"][hidden]').waitFor({state:"attached"});
-      assert.equal(await p.locator("#ptabs button:not([hidden])").count(), 3, "no allowances means no allowances tab");
+      assert.deepEqual(await p.locator("#ptabs button").evaluateAll((bs) => bs.map((b) => b.dataset.ptab)), ["usage", "stats", "routing"]);
+      assert.equal(await p.locator("#ptabs button:not([hidden])").count(), 2, "no allowances means no allowances tab");
       await p.locator('[data-ptab="stats"]').click();
       await p.locator("#panelUsage .pu-tot").waitFor();
       assert(await p.locator("#panelUsage").isVisible());
@@ -168,7 +167,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await p.evaluate(() => window.dispatchEvent(new Event("focus")));
       await new Promise((r) => setTimeout(r, 300));
       assert.equal(asked.length, n, "not again at once");
-      assert(!(await p.locator("#agents").isVisible()) && !(await p.locator("#panelRouting").isVisible()), "the others are other tabs");
+      assert(!(await p.locator("#panelQuota").isVisible()) && !(await p.locator("#panelRouting").isVisible()), "the others are other tabs");
       assert.equal(asked[0].get("period"), "today");
       assert.equal(asked[0].get("limit"), "1", "a page of one row is all it asks for");
 
@@ -203,15 +202,15 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // scrolling: the tab's whole layout (the view's padding, the header,
       // tabs and foot), not its section's height alone
       const need = await p.evaluate(() => {
-        const body = document.body, v = document.querySelector("#view-agents"), tab = body.dataset.ptab, out = { tab };
-        for (const t of ["agents", "usage", "stats", "routing"]) { body.dataset.ptab = t; out[t] = Math.ceil(body.clientHeight - v.offsetHeight + v.scrollHeight); }
+        const body = document.body, v = document.querySelector("#view-panel"), tab = body.dataset.ptab, out = { tab };
+        for (const t of ["usage", "stats", "routing"]) { body.dataset.ptab = t; out[t] = Math.ceil(body.clientHeight - v.offsetHeight + v.scrollHeight); }
         body.dataset.ptab = tab;
         return out;
       });
       const height = need[need.tab];
       for (let i=0;i<40 && fitted.at(-1) !== height;i++) await p.waitForTimeout(25);
       assert.equal(fitted.at(-1),height,`the panel fits the ${need.tab} tab showing`);
-      const scroll = () => p.locator("#view-agents").evaluate(v => v.scrollTop);
+      const scroll = () => p.locator("#view-panel").evaluate(v => v.scrollTop);
       const before = await scroll();
       await p.locator("#panelUsage .pu-card .segs:not(.pu-split) .opt").nth(1).click();
       assert((await p.locator("#panelUsage svg .axis").allTextContents()).some(s => /^[$¥]/.test(s)), "the cost's axis");
@@ -406,11 +405,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await q.locator("#panelUsage .pu-tot").waitFor();
       assert.equal(await q.locator('#ptabs [data-ptab="stats"]').getAttribute("aria-selected"), "true");
       assert.deepEqual(again, [], "the panel failed to load on the Usage tab");
-      // and its other tabs still work from there
-      await q.locator('#ptabs [data-ptab="agents"]').click();
-      assert(await q.locator("#agents").isVisible() && !(await q.locator("#panelUsage").isVisible()));
-      // whichever tab the reader left it on, it loads without an error
-      for (const tab of ["agents", "usage", "stats", "routing", "profiles"]) {
+      await q.locator('#ptabs [data-ptab="routing"]').click();
+      await q.locator("#panelRouting").waitFor();
+      assert(!(await q.locator("#panelUsage").isVisible()));
+      // Older builds can leave the last tab pointing to a retired view.
+      for (const tab of ["agents", "usage", "stats", "routing", "profiles", "art"]) {
         const failed = [];
         const x = await (await browser.newContext({ viewport: { width: 440, height: 500 }, reducedMotion: "reduce" })).newPage();
         pages.push(x);
@@ -421,10 +420,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         // the Allowances tab stays until the allowances are read and none
         // are there (an answer not come yet isn't none)
         await x.locator('#ptabs [data-ptab="usage"][hidden]').waitFor({ state: "attached" });
-        await x.locator('#ptabs [data-ptab="art"][hidden]').waitFor({ state: "attached" });
-        await x.waitForTimeout(400);
-        assert.deepEqual(failed, [], `the panel failed to load on the ${tab} tab`);
-        assert.equal(await x.locator("#ptabs button:not([hidden])").count(), 3, `the tabs are there on ${tab}`);
+        const picked = tab === "routing" ? "routing" : "stats";
+        await x.locator(picked === "routing" ? "#panelRouting" : "#panelUsage .pu-tot").waitFor();
+        assert.equal(await x.locator("#ptabs button.on").getAttribute("data-ptab"), picked);
+        assert.equal(await x.evaluate(() => localStorage.getItem("magpie.panelTab")), picked);
+        assert.deepEqual(failed, [], `the panel failed to load on the `{tab} tab`);
+        assert.equal(await x.locator("#ptabs button:not([hidden])").count(), 2, `the tabs are there on ${tab}`);
       }
 
       // the window opened from the panel: the Requests tab, on that provider and agent

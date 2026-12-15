@@ -27,7 +27,6 @@ function server(lang, size) {
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false,textSize:${size}};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, theme: "light", textSize: size } } });
-    if (url.pathname === "/api/update") return route.fulfill({ json: { state: "ready", version: "0.1.590", latest: "0.1.592" } });
     if (url.pathname === "/api/providers") return route.fulfill({ json: { providers: [], presets: [], excluded: [], gateway: { running: true, window: true } } });
     if (url.pathname === "/api/groups") return route.fulfill({ json: { groups: [] } });
     if (url.pathname.startsWith("/api/")) return route.fulfill({ json: {} });
@@ -86,7 +85,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", server(lang, Math.round(zoom * 100)));
         await page.goto("http://magpie.test/");
         await page.waitForSelector("#nav button.on");
-        await page.waitForFunction(() => !document.querySelector("#update").hidden);
+        await page.locator("#nav [data-view=providers]").waitFor();
         assert(Math.abs(await page.evaluate(() => devicePixelRatio) - zoom) < 0.01, "the page isn't zoomed");
         let last = 0;
         for (let w = 1300; w >= 700; w -= 10) {

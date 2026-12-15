@@ -38,7 +38,6 @@ function server(lang, calls) {
     if (url.pathname === "/api/test-save") return json({ error: "mkdir /Users/u/.config/magpie: permission denied", code: "config_blocked", blocked: "~/.config" }, 400);
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
-    if (url.pathname === "/api/update" || url.pathname === "/api/drift") return json({});
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];

@@ -97,7 +97,7 @@ func TestCheckSaysNoBrowser(t *testing.T) {
 	if h.State != "error" || h.Why != "nobrowser" || h.Detail != "--browserUrl" || h.Tools != 3 {
 		t.Fatalf("got %+v, want nobrowser with --browserUrl and its 3 tools", h)
 	}
-	if err := healthErr(h); err == nil || err.Error() != "it starts a Chrome, and there is none where magpie runs: use Magpie Browser, or give it --browserUrl for a Chrome it can reach" {
+	if err := healthErr(h); err == nil || err.Error() != "Chrome is unavailable where magpie runs. Configure --browserUrl to use a reachable Chrome instance" {
 		t.Errorf("healthErr = %v", err)
 	}
 

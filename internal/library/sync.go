@@ -556,7 +556,7 @@ type AgentView struct {
 	// gave it to be taken out (held); it is given nothing new
 	Gone bool `json:"gone,omitempty"`
 	// Holds, for a Gone agent, are the kinds of what magpie gave it that
-	// are still on disk ("skills", "mcp", "hooks", "env"): the rows of
+	// are still on disk ("skills", "mcp"): the rows of
 	// those list it, and no other (withGone in client.js)
 	Holds []string `json:"holds,omitempty"`
 	// Remote: not on this computer, and connected to the MCP router at its
@@ -570,11 +570,6 @@ type AgentView struct {
 	// can't be shown or changed until the distro runs
 	Asleep string `json:"asleep,omitempty"`
 	Unseen bool   `json:"unseen,omitempty"`
-	// Elsewhere are the other computers syncing this library that the
-	// agent is on, not being on this one (elsewhere.go): it is listed by
-	// what its computer told of it, and what is ticked for it is given it
-	// there, at that computer's next sync; nothing is written here
-	Elsewhere []string `json:"elsewhere,omitempty"`
 }
 
 // ServerView is a library server, and what each agent it's on made of it.

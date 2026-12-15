@@ -16,7 +16,6 @@ function server(lang, events) {
   return async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === "/api/providers") return route.fulfill({ json: { providers: [relay], presets: [], excluded: [], gateway: { running: true, window: true, mine: true, url: "http://127.0.0.1:3999", lan: true, lanURLs: [], calls: [], groups: [] } } });
-    if (url.pathname === "/api/autobackup" || url.pathname === "/api/datafolder") return route.fulfill({ json: {} });
     if (url.pathname === "/api/provider/list") return route.fulfill({ json: { models: [{ id: "chat" }], transcribeIds: ["whisper-1"], speechIds: ["read-aloud"], apiModels: true } });
     if (url.pathname === "/api/caller-keys/models") return route.fulfill({ json: { models: [
       { id: "relay/chat", name: "Chat", provider: "relay", providerName: "Audio relay" },

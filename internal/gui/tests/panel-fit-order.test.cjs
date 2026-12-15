@@ -38,14 +38,9 @@ function zhipu(now) {
   return { quotas: [quota], history: [{ provider: "zhipu", user: "", lines: [{ name: "5 hours", points }] }] };
 }
 
-// fifteen agents (the reporter's tab says 15), two of them set up
 function serve(page, lang, panel) {
   const data = zhipu(Date.now());
-  const ids = Array.from({ length: 15 }, (_, i) => "agent" + i);
-  const state = {
-    agents: ids.map((id, i) => ({ id, name: id, path: "/test/" + id, fields: [], wired: i < 2, added: i < 2 })),
-    profiles: [], settings: { lang, theme: "light", tray: "panel", guideHidden: true },
-  };
+  const state = { settings: { lang, theme: "light", tray: "panel" } };
   return async (route) => {
     const url = new URL(route.request().url());
     const json = (body) => route.fulfill({ json: body });
@@ -119,7 +114,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       // while its first fit is still on its way
       await page.locator("#panelQuota .pq-card .pq-spark").waitFor();
       assert.equal(await page.locator("#panelQuota .pq-card").count(), 1, "one card, Zhipu GLM's");
-      await page.locator("#agents .row.agent").first().waitFor({ state: "attached" });
+      assert.equal(await page.locator("#ptabs button.on").getAttribute("data-ptab"), "usage");
       await quiet(page, panel);
       panel.release();
       await quiet(page, panel);
@@ -128,7 +123,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert.equal(panel.applied[panel.applied.length - 1], last,
         `the panel ended at an older height than the page asked for last (asked ${panel.asked.join(" ")}, applied ${panel.applied.join(" ")})`);
       const seen = await page.evaluate(() => {
-        const v = document.querySelector("#view-agents"), card = document.querySelector("#panelQuota .pq-card");
+        const v = document.querySelector("#view-panel"), card = document.querySelector("#panelQuota .pq-card");
         return { over: v.scrollHeight - v.clientHeight, cardBottom: card.getBoundingClientRect().bottom, viewBottom: v.getBoundingClientRect().bottom, tab: document.body.dataset.ptab };
       });
       assert.equal(seen.tab, "usage");

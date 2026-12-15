@@ -980,7 +980,7 @@ function holdsUnknownLine(why) {
 // says them (here and ownline.js), and this file is loaded beside app.js in
 // every window, so they live with it, out of the core's budget.
 function ownWhy() {
-  return t("Requests magpie made by itself, not an agent: a routing group's classifier, a web search, an image description, or the Plugins page's and the Library's listings translated. They count against the key or account like any other request.");
+  return t("Magpie sends requests for routing, web searches, image descriptions and Library translations. They count towards the same key or account limits as other requests.");
 }
 // ownAsk: what one of magpie's own requests was for, and the setting that
 // picks its model or turns it off, null for an agent's. freefcw on X saw a
@@ -1418,7 +1418,7 @@ async function setModelPrice(model) {
   const ed = el("div", "editor price-ask");
   const head = el("div", "ehead");
   head.append(el("b", "", t("Price of {model}", { model })));
-  ed.append(head, el("p", "lib-confirm", t("What {model} costs from every provider that has no price of its own for it. The Usage and Sessions pages count its calls at it, past ones too.", { model })));
+  ed.append(head, el("p", "lib-confirm", t("Usage applies this price to all requests for {model}, including past requests, when the provider has no price of its own.", { model })));
   const box = el("div", "price-ask-parts");
   box.append(el("span", "price-ask-unit", t("Price, $ / 1M tokens")));
   const cells = [["input", "Input"], ["output", "Output"], ["cache_read", "Cache read"], ["cache_write", "Cache write"]].map(([k, l]) => {

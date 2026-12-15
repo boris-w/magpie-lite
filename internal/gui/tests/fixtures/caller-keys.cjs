@@ -170,7 +170,7 @@ function fixture(lang, theme, events, options = {}) {
     // the Library's (wakaka on Discord)
     if (url.pathname === "/api/caller-keys/mcp") return json({ servers: [
       { name: "magpie-web-search", title: "Magpie Web Search", tools: ["web_search", "web_fetch"], own: true },
-      { name: "magpie-browser", title: "Magpie Browser", tools: ["browser"], own: true },
+      { name: "example-docs", title: "Example Docs", tools: ["read"] },
       { name: "github", tools: ["create_issue", "search_code"] },
     ] });
     // the subscription accounts' windows a key's limit can follow (ljayic
@@ -202,7 +202,6 @@ function fixture(lang, theme, events, options = {}) {
       if (action === "remove-key") keys = keys.filter((v) => v !== k);
       if (action === "on-key" || action === "off-key") k.off = action === "off-key";
       if (action === "admin-key") k.admin = body.admin || undefined;
-      if (action === "memory-key") k.memory = body.memory || undefined;
       if (action === "library-key") k.library = body.library || undefined;
       if (action === "limit-key") {
         // what a key has used is the fixture's; a new limit starts unused

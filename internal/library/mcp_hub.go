@@ -384,10 +384,7 @@ func hubAbouts(ss []*Server) []gateway.HubServer {
 	return out
 }
 
-// hereOnly is whether s acts as this computer's user beyond what its
-// tools' arguments say (gateway.HubServer's HereOnly): Magpie Browser and
-// another magpie's router (keepsSession), and magpie's image, memory,
-// sessions, settings and mailbox servers.
+// Keep local Magpie commands and other Magpie routers behind the local boundary.
 func hereOnly(s *Server) bool {
 	return keepsSession(s) || ownServer(s)
 }
@@ -471,11 +468,7 @@ func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.
 	return backendOf(s).call(ctx, tool, args, meta)
 }
 
-// keepsSession is whether s is told which of the hub's callers a call is
-// from: Magpie Browser, which works in a tab of each caller's own (one
-// process serves every agent behind the hub, so its own session would be
-// all of theirs), and another magpie's router, which passes it on to its
-// Magpie Browser. No other server is sent it.
+// Forward the caller's session only to another Magpie router.
 func keepsSession(s *Server) bool {
 	if s.Remote() {
 		u, err := url.Parse(s.URL)
@@ -971,7 +964,7 @@ func healthErr(h ServerHealth) error {
 	case h.Why == "refused" || h.Why == "unreachable":
 		s = "it couldn't be reached: " + h.Detail
 	case h.Why == "nobrowser":
-		s = "it starts a Chrome, and there is none where magpie runs: use Magpie Browser, or give it " + h.Detail + " for a Chrome it can reach"
+		s = "Chrome is unavailable where magpie runs. Configure " + h.Detail + " to use a reachable Chrome instance"
 	case h.Why == "novar":
 		s = h.Detail + " isn't set where magpie runs"
 	case h.Why == "version":

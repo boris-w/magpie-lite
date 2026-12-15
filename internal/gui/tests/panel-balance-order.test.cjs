@@ -89,7 +89,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         // nothing runs off sideways at a narrow panel
         assert(await page.evaluate(() => {
-          const v = document.querySelector("#view-agents");
+          const v = document.querySelector("#view-panel");
           return v.scrollWidth <= v.clientWidth && document.scrollingElement.scrollWidth <= innerWidth
             && [...document.querySelectorAll("#panelQuota .pq-card")].every((x) => x.getBoundingClientRect().right <= innerWidth);
         }), "nothing runs off sideways at 380px");

@@ -26,7 +26,6 @@ function server(lang) {
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:false};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, theme: "light" } } });
-    if (url.pathname === "/api/update") return route.fulfill({ json: { state: "ready", version: "0.1.590", latest: "0.1.592" } });
     if (url.pathname === "/api/providers") return route.fulfill({ json: { providers: [], presets: [], excluded: [], gateway: { running: true, window: true } } });
     if (url.pathname === "/api/groups") return route.fulfill({ json: { groups: [] } });
     if (url.pathname.startsWith("/api/")) return route.fulfill({ json: {} });
@@ -45,7 +44,7 @@ const header = (page) => page.evaluate(() => {
   const lead = [document.querySelector(".brand"), document.querySelector("#sideToggle")].find((e) => e.offsetParent);
   const from = lead ? lead.getBoundingClientRect().right : r.left;
   return {
-    cls: top.className, update: !document.querySelector("#update").hidden,
+    cls: top.className,
     off: n.left + n.width / 2 - innerWidth / 2, left: n.left - from, right: a.left - n.right,
   };
 });
@@ -70,7 +69,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.route("**/*", server(lang));
         await page.goto("http://magpie.test/");
         await page.waitForSelector("#nav button.on");
-        await page.waitForFunction(() => !document.querySelector("#update").hidden);
+        await page.locator("#nav [data-view=providers]").waitFor();
         let middle = 0, inrow = 0;
         for (let w = 1100; w >= 560; w -= 10) {
           // wide enough for the sidebar, the pages are down it: no tabs here
@@ -78,7 +77,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await page.setViewportSize({ width: Math.round(w / zoom), height: 600 });
           await settled(page);
           const h = await header(page), at = `${w}pt: ${JSON.stringify(h)}`;
-          assert(h.update, "the Update pill is up");
+          assert.equal(await page.locator("#update").count(), 0);
           assert(h.right >= 7.5, "the tabs touch the buttons at " + at);
           if (h.cls.includes("inrow")) {
             inrow++;
