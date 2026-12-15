@@ -1,0 +1,6 @@
+/magpie-lite
+/magpie-lite.exe
+/dist/
+/config.json
+/.env*
+.DS_Store

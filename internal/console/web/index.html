@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Magpie Lite · 本地 AI 网关</title>
+    <link rel="icon" href="/bird.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand"><img src="/bird.svg" alt="" width="39" height="39" />Magpie <span>Lite</span></div>
+        <div class="tools">
+          <span id="status" class="status" hidden>网关在线</span>
+          <button id="theme" class="icon-btn" aria-label="切换深浅主题" title="切换深浅主题"></button>
+          <a
+            id="github"
+            class="icon-btn"
+            href="https://github.com/boris-w/magpie-lite"
+            rel="noopener noreferrer"
+            target="_blank"
+            aria-label="GitHub 源码"
+            title="GitHub 源码"
+          ></a>
+          <button class="btn" id="connect" hidden><span data-icon="terminal"></span>接入指南</button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="login" class="panel login" hidden>
+        <img src="/bird.svg" width="66" height="66" alt="" />
+        <h1>打开本地管理页</h1>
+        <p>请从运行网关的终端打开完整链接，或在下方粘贴管理链接。</p>
+        <form id="auth-form">
+          <input
+            id="admin"
+            type="password"
+            required
+            aria-label="管理链接或管理密钥"
+            autocomplete="off"
+            placeholder="管理链接或管理密钥"
+          />
+          <button class="btn primary">进入管理页</button>
+        </form>
+        <p id="auth-error" class="error" role="alert"></p>
+        <div class="tip">找不到链接？在终端运行 <code>magpie-lite -url</code></div>
+      </section>
+      <div id="app" hidden>
+        <section aria-label="网关概览" class="panel summary">
+          <div class="endpoint">
+            <div class="metric-label">
+              <span data-icon="link"></span>网关地址<span class="detail">OpenAI</span>
+            </div>
+            <div class="endpoint-line">
+              <button id="copy-url" title="复制网关地址"></button
+              ><button id="copy-key" class="key"><span data-icon="key"></span>复制密钥</button>
+            </div>
+          </div>
+          <div class="metric">
+            <div class="metric-label"><span data-icon="activity"></span>本次请求</div>
+            <strong id="requests">0</strong>
+          </div>
+          <div class="metric">
+            <div class="metric-label"><span data-icon="layers"></span>总 Token</div>
+            <strong id="tokens">0</strong>
+          </div>
+          <div class="metric">
+            <div class="metric-label"><span data-icon="checkcircle"></span>成功率</div>
+            <strong id="success">—</strong>
+          </div>
+        </section>
+        <div class="controls">
+          <nav aria-label="网关管理">
+            <button data-tab="providers">
+              <span data-icon="server"></span>供应商<span class="count" id="p-count"></span>
+            </button>
+            <button data-tab="routes">
+              <span data-icon="route"></span>模型别名<span class="count" id="r-count"></span>
+            </button>
+            <button data-tab="logs"><span data-icon="list"></span>请求记录</button>
+          </nav>
+          <button id="add" class="btn primary"></button>
+        </div>
+        <div id="content"></div>
+        <footer>
+          <span><span data-icon="lock"></span>仅限本机访问 · 配置保存在本机</span><span id="version"></span>
+        </footer>
+      </div>
+      <noscript>管理页需要启用 JavaScript。</noscript>
+    </main>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <div class="dialog-title">
+        <h2 id="dialog-title"></h2>
+        <button class="icon-btn" id="close" aria-label="关闭"><span data-icon="close"></span></button>
+      </div>
+      <div id="dialog-body"></div>
+    </dialog>
+    <div class="toast" role="status" id="toast" hidden></div>
+  </body>
+</html>
