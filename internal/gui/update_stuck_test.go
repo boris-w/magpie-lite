@@ -29,8 +29,11 @@ func TestUpdateNotWritableSaysWhy(t *testing.T) {
 	old := Version
 	Version = "0.1.10"
 	defer func() { Version = old }()
-	was := canElevate
-	defer func() { canElevate = was }()
+	// Exercise the desktop behavior even when the suite runs in Docker.
+	// TestUpdateInContainerSaysPullTheImage covers the container branch.
+	was, wasContainer := canElevate, inContainer
+	defer func() { canElevate, inContainer = was, wasContainer }()
+	inContainer = func() bool { return false }
 
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "magpie.exe")

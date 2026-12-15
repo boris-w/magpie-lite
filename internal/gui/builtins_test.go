@@ -164,16 +164,31 @@ func TestBootSaysWhereItsGatewayListens(t *testing.T) {
 	t.Setenv("MAGPIE_ADDR", "0.0.0.0:3483")
 	// on the network, it says so, with the addresses other machines use,
 	// for the window's line to name them (coeo91 on Discord)
-	if b := boot(); !strings.Contains(b, `"sideGateway":{"boot":true,"lan":true,`) || !strings.Contains(b, `"running":true,"url":"http://127.0.0.1:3483"}`) {
-		t.Fatalf("every interface, reached on loopback: %s", b)
+	checkShared := func(public string) {
+		t.Helper()
+		body, _, _ := strings.Cut(strings.TrimPrefix(boot(), "window.bootPrefs = "), ";\n")
+		var prefs struct {
+			SideGateway struct {
+				Boot, Running, LAN, Container bool
+				URL, PublicURL, ContainerHost string
+				LANURLs                       []string
+			}
+		}
+		if err := json.Unmarshal([]byte(body), &prefs); err != nil {
+			t.Fatal(err)
+		}
+		s := prefs.SideGateway
+		if !s.Boot || !s.Running || !s.LAN || s.URL != "http://127.0.0.1:3483" || s.PublicURL != public ||
+			s.Container != gateway.ContainerAddrs() || s.ContainerHost != gateway.ContainerHostURL() ||
+			(public != "" && !slices.Equal(s.LANURLs, []string{public})) {
+			t.Fatalf("shared gateway with public address %q: %+v", public, s)
+		}
 	}
+	checkShared("")
 	// MAGPIE_PUBLIC_URL goes with it while other machines are let in, for
-	// magpie web's page to show (noahhrreion on Discord, in Docker), and
-	// not while the gateway is this computer's alone
+	// magpie web's page to show, and not on a loopback-only gateway.
 	t.Setenv("MAGPIE_PUBLIC_URL", "http://nas.local:3425")
-	if b := boot(); !strings.Contains(b, `"sideGateway":{"boot":true,"lan":true,"lanURLs":["http://nas.local:3425"],"publicURL":"http://nas.local:3425","running":true,"url":"http://127.0.0.1:3483"}`) {
-		t.Fatalf("on the network, with MAGPIE_PUBLIC_URL: %s", b)
-	}
+	checkShared("http://nas.local:3425")
 	t.Setenv("MAGPIE_ADDR", "127.0.0.1:3483")
 	if b := boot(); strings.Contains(b, "nas.local") || strings.Contains(b, `"lan"`) {
 		t.Fatalf("on loopback, not shared: %s", b)
