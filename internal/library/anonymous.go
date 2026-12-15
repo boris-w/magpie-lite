@@ -7,17 +7,6 @@ import (
 
 type anonKey struct{}
 
-// Anonymous marks ctx's install as asked for by someone other than the
-// user at this computer: a gateway key that may write the Library through
-// the management API (gui's adminLibraryRoutes). What it fetches is
-// fetched as anyone could: GitHub without the user's token, git with none
-// of the user's config, credential helpers or askpass. A private
-// repository the user's own sign-ins can read is then no more one the key
-// can install from, or learn the skills of, than one over SSH.
-func Anonymous(ctx context.Context) context.Context {
-	return context.WithValue(ctx, anonKey{}, true)
-}
-
 func anonymous(ctx context.Context) bool {
 	v, _ := ctx.Value(anonKey{}).(bool)
 	return v

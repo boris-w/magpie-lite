@@ -54,14 +54,6 @@ var self = sync.OnceValue(func() string {
 // (SetSelfForTest).
 var selfForTest atomic.Pointer[string]
 
-// SetSelfForTest has Self be s, for a test that plays several magpies
-// in one process one after another, until the returned func puts it
-// back.
-func SetSelfForTest(s string) (restore func()) {
-	was := selfForTest.Swap(&s)
-	return func() { selfForTest.Store(was) }
-}
-
 // loops reports whether a model another magpie lists by way of via leaves
 // this magpie and comes back to it.
 func loops(via []string) bool {

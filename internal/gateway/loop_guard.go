@@ -280,13 +280,6 @@ func plainJSONString(in []byte) bool {
 	return utf8.Valid(in)
 }
 
-// eventWords is what one event of a reply says, in any protocol: its
-// reasoning and its text. Calls, starts, stops and usage say nothing here.
-func eventWords(ev []byte) (think, text string) {
-	think, text, _, _ = eventSays(ev)
-	return think, text
-}
-
 // eventSays is eventWords with what the event adds to a tool call's
 // arguments too: JSON text, or a custom tool's input as written (raw).
 // Gemini's calls come whole, never a piece at a time, and aren't read.

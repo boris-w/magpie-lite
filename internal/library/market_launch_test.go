@@ -155,3 +155,18 @@ func TestInstalledMarketLineHealed(t *testing.T) {
 		t.Errorf("a second sync changed %v", res.Changed)
 	}
 }
+
+// seedLibrary writes library.json as a magpie before #1439 left it, or
+// as a sync from another computer brought it: the servers as they are.
+func seedLibrary(t *testing.T, servers ...Server) {
+	t.Helper()
+	l := Library{MCP: []*Server{}, Applied: map[string]*Applied{}}
+	for i := range servers {
+		l.MCP = append(l.MCP, &servers[i])
+	}
+	b, err := json.MarshalIndent(l, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, path(), string(b))
+}

@@ -30,7 +30,7 @@ const requiredNullRefused = "tools[].required"
 // schema's required filled.
 func (s *Server) fillsRequired(p provider.Provider, proto provider.Protocol) bool {
 	// xAI's own API gets them filled from the start (xaiBody)
-	return p.VendorHost() != "api.x.ai" && !s.fits(p.ID, requiredNullRefused, proto)
+	return p.Host() != "api.x.ai" && !s.fits(p.ID, requiredNullRefused, proto)
 }
 
 // requiredFilledReq is a translated request whose tool schemas have every

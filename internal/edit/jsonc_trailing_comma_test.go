@@ -111,29 +111,6 @@ func TestInsertIntoCommentOnlyObjectNoTrailingComma(t *testing.T) {
 	}
 }
 
-// A file an older magpie left with {,} is mended by the next edit of it.
-func TestLoneCommaMendedOnNextEdit(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "opencode.jsonc")
-	os.WriteFile(p, []byte("{\n  \"mcp\": {\n,\n  },\n  \"x\": [\n  ,]\n}\n"), 0o644)
-	if err := SetJSON(p, KV{Path: "mcp.magpie", Value: 1}); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(p); !ValidJSONC(b) {
-		t.Errorf("still invalid:\n%s", b)
-	}
-	os.WriteFile(p, []byte("{\n  \"mcp\": {\n,\n  },\n  \"magpie\": 1\n}\n"), 0o644)
-	if err := DelJSON(p, "magpie"); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(p); !ValidJSONC(b) {
-		t.Errorf("still invalid:\n%s", b)
-	}
-	out, err := PatchJSON([]byte("{\"a\": {,}}"), []KV{{Path: "b", Value: 1}}, nil)
-	if err != nil || !ValidJSONC(out) {
-		t.Errorf("PatchJSON: %v %s", err, out)
-	}
-}
-
 // What jsonc-parser with allowTrailingComma reads, and what it calls invalid.
 func TestValidJSONC(t *testing.T) {
 	for in, want := range map[string]bool{

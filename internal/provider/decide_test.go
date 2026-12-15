@@ -2,173 +2,14 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
 )
-
-func TestMixedDecisionProvider(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/models" {
-			w.Write([]byte(`{"data":[{"id":"typesafe/jev"},{"id":"deepseek-v4.1-flash"},{"id":"jevons"}]}`))
-			return
-		}
-		if r.URL.Path == "/v1/chat/completions" {
-			var q struct{ Model string }
-			json.NewDecoder(r.Body).Decode(&q)
-			if q.Model != "deepseek-v4.1-flash" {
-				http.Error(w, "wrong conversation model", 400)
-				return
-			}
-			w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`))
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer up.Close()
-	p := Provider{ID: "mixed", Name: "Mixed", Key: "k", Chat: up.URL + "/v1", Decide: up.URL + "/v1", Models: []string{"typesafe/jev", "deepseek-v4.1-flash", "jevons"}}
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	if err := Save(Provider{ID: "other", Name: "Other", Key: "k", Chat: up.URL + "/v1", Models: []string{"deepseek-v4-1-flash", "typesafe/jev"}}); err != nil {
-		t.Fatal(err)
-	}
-	if ms, err := p.Fetch(context.Background()); err != nil || len(ms) != 3 {
-		t.Fatalf("mixed fetch: %+v %v", ms, err)
-	}
-	var ids []string
-	for _, e := range providerEntries() {
-		if e.Provider.ID == p.ID {
-			ids = append(ids, e.ID)
-		}
-	}
-	if !slices.Equal(ids, []string{"mixed/deepseek-v4.1-flash", "mixed/jevons"}) {
-		t.Fatalf("conversation models: %v", ids)
-	}
-	if ds := Deciders(); len(ds) != 1 || ds[0].ID != "mixed/typesafe/jev" || IsDecider("mixed/deepseek-v4.1-flash") || !IsDecider("mixed/typesafe/jev") {
-		t.Fatalf("classifiers: %+v", ds)
-	}
-	if _, ms, ok := FindGroup("group/auto-deepseek-v4-1-flash"); !ok || len(ms) != 2 || ms[0].Provider.ID != p.ID {
-		t.Fatalf("automatic group: %+v %v", ms, ok)
-	}
-	// alone it is a group of decision models (decide_group.go); beside a
-	// model that holds conversations it is refused
-	if err := SaveGroup(Group{Name: "Bad", Members: []string{"mixed/deepseek-v4.1-flash", "mixed/typesafe/jev"}}); err == nil {
-		t.Fatal("Jev accepted as a conversation member")
-	}
-	if err := SaveGroup(Group{Name: "Judges", Members: []string{"mixed/typesafe/jev"}}); err != nil {
-		t.Fatalf("a group of decision models: %v", err)
-	}
-	if got, m, err := RouteDecider("mixed/typesafe/jev"); err != nil || got.ID != p.ID || m != "typesafe/jev" {
-		t.Fatalf("Jev route: %+v %s %v", got, m, err)
-	}
-	for _, id := range []string{"mixed/deepseek-v4.1-flash", "deepseek-v4.1-flash", "mixed/jevons"} {
-		if _, _, err := RouteDecider(id); err == nil {
-			t.Fatalf("conversation model %s accepted on System One", id)
-		}
-	}
-	if why := p.ModelTest(); why != "" {
-		t.Fatalf("conversation tests disabled: %s", why)
-	}
-	if r := p.Test(context.Background()); len(r) != 2 || !r[0].OK || r[0].Model != "deepseek-v4.1-flash" || !r[1].OK || r[1].Protocol != "decide" {
-		t.Fatalf("endpoint tests: %+v", r)
-	}
-	if ms, _, _ := catalog.Live(p.ID); len(ms) != 3 {
-		t.Fatalf("decision probe replaced conversation list: %+v", ms)
-	}
-	if r := p.TestModels(context.Background(), []string{"deepseek-v4.1-flash", "typesafe/jev"}); !r[0].OK || r[1].OK || r[1].Error == "" {
-		t.Fatalf("model tests: %+v", r)
-	}
-	for _, endpoint := range []Provider{{Chat: "chat"}, {Responses: "responses"}, {Anthropic: "anthropic"}} {
-		endpoint.Decide = "decide"
-		if endpoint.DecideOnly() || endpoint.DecidesModel("deepseek-v4.1-flash") || !endpoint.DecidesModel("typesafe/jev-preview") {
-			t.Fatalf("mixed endpoint: %+v", endpoint)
-		}
-	}
-	p.Models = nil
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	var many []catalog.Model
-	for i := 1; i <= manyModels; i++ {
-		many = append(many, catalog.Model{ID: strings.Repeat("m", i)})
-	}
-	many = append(many, catalog.Model{ID: "typesafe/jev"})
-	if err := catalog.SaveLive(p.ID, p.Chat, many); err != nil {
-		t.Fatal(err)
-	}
-	if ds := Deciders(); len(ds) != 1 || ds[0].ID != "mixed/typesafe/jev" {
-		t.Fatalf("classifier hidden by conversation model limit: %+v", ds)
-	}
-}
-
-// A decision provider (TypeSafe's Jev) is a chat group's classifier, never
-// one of its models: its models aren't in the catalog, and a group's
-// effort is picked only by it.
-func TestDecider(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := Save(Provider{ID: "a", Name: "a", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"m"}}); err != nil {
-		t.Fatal(err)
-	}
-	ts, err := FromPreset("typesafe")
-	if err != nil || !ts.Decides() {
-		t.Fatalf("preset %+v %v", ts, err)
-	}
-	ts.Key = "kts"
-	if err := Save(ts); err != nil {
-		t.Fatal(err)
-	}
-	if p, err := Find("typesafe"); err != nil || p.Host() != "api.typesafe.ai" {
-		t.Fatalf("saved %+v %v", p, err)
-	}
-	for _, e := range Catalog() {
-		if e.Provider.ID == "typesafe" {
-			t.Fatalf("Jev in the catalog: %+v", e)
-		}
-	}
-	if ds := Deciders(); len(ds) == 0 || ds[0].ID != "typesafe/jev-latest" || !IsDecider("typesafe/jev-latest") || IsDecider("a/m") {
-		t.Fatalf("deciders %+v", ds)
-	}
-	if p, _, ok := Resolve("jev-latest"); ok && p.Decides() {
-		t.Fatal("a bare jev-latest resolves to the decider")
-	}
-	g := Group{Name: "G", Members: []string{"a/m"}}
-	for _, tc := range []struct {
-		effort, classifier, err string
-	}{
-		{"auto", "", "needs the group's classifier"},
-		{"auto", "b/m", "knows no model"},
-		{"auto", "a/m", ""}, // any model, asked in words
-		{"high", "typesafe/jev-latest", "not \"high\""},
-		{"auto", "typesafe/jev-latest", ""},
-	} {
-		g.Effort, g.Classifier = tc.effort, tc.classifier
-		err := SaveGroup(g)
-		if tc.err == "" && err != nil || tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err)) {
-			t.Errorf("%s by %q: %v, want %q", tc.effort, tc.classifier, err, tc.err)
-		}
-	}
-	if g, _, _ := FindGroup("group/g"); g.Effort != EffortAuto || g.Classifier != "typesafe/jev-latest" || !g.Ruled() {
-		t.Fatalf("saved %+v", g)
-	}
-	// beside a model that holds conversations it is refused; a group of
-	// decision models alone is a decision group (decide_group_test.go)
-	if err := SaveGroup(Group{Name: "H", Members: []string{"a/m", "typesafe/jev-latest"}}); err == nil {
-		t.Error("Jev saved in a group beside a chat model")
-	}
-}
 
 // TypeSafe's errors are FastAPI's: {"detail":{"message":…}}.
 func TestAPIErrorDetail(t *testing.T) {
@@ -608,40 +449,6 @@ func TestAPIErrorUnsaid(t *testing.T) {
 	}
 	if got := vendorSaid(nil, "403 Forbidden"); got != "403 Forbidden: "+NoDetails {
 		t.Fatal(got)
-	}
-}
-
-// The probe asks the three JSON-streamed APIs as the gateway does by
-// default, and leaves them whole when the provider's Stream switch is off.
-// A signed-in account keeps its own client's stream choice.
-func TestTinyFollowsProviderStreaming(t *testing.T) {
-	p := Provider{Chat: "https://x/v1", Responses: "https://x/v1", Anthropic: "https://x"}
-	for _, proto := range []Protocol{Chat, Responses, Anthropic} {
-		_, b := tiny(context.Background(), p, proto, "m")
-		var v map[string]any
-		if err := json.Unmarshal([]byte(b), &v); err != nil || v["stream"] != true {
-			t.Errorf("%s by default: %s", proto, b)
-		}
-		p.StreamOff = true
-		_, b = tiny(context.Background(), p, proto, "m")
-		var whole map[string]any
-		if err := json.Unmarshal([]byte(b), &whole); err != nil || whole["stream"] != nil {
-			t.Errorf("%s whole: %s", proto, b)
-		}
-		p.StreamOff = false
-		p.Account = &Account{Stream: true}
-		_, b = tiny(context.Background(), p, proto, "m")
-		var accountStream map[string]any
-		if err := json.Unmarshal([]byte(b), &accountStream); err != nil || accountStream["stream"] != true || accountStream["model"] != "m" {
-			t.Errorf("%s: %s", proto, b)
-		}
-		p.Account = &Account{}
-		_, b = tiny(context.Background(), p, proto, "m")
-		var accountWhole map[string]any
-		if err := json.Unmarshal([]byte(b), &accountWhole); err != nil || accountWhole["stream"] != nil {
-			t.Errorf("%s account without stream: %s", proto, b)
-		}
-		p.Account = nil
 	}
 }
 

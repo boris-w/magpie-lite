@@ -28,7 +28,6 @@ function fixture(lang, theme, web, posts) {
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme }, jsRoutings: [plugin] });
     if (url.pathname === "/api/groups") return json(groups());
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
     if (url.pathname === "/api/gateway/trace") {
       if (url.searchParams.get("wait")) return new Promise(() => {});

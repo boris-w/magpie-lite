@@ -3,8 +3,6 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -209,26 +207,6 @@ func TestRelayedWholeReplySaysPhase(t *testing.T) {
 	}
 }
 
-// Through the gateway: a Responses provider whose model writes no phase.
-func TestRelayedStreamSaysPhase(t *testing.T) {
-	fresh(t)
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, sse(evMsg, evFcAdd,
-			`data: {"type":"response.output_item.done","output_index":2,"item":{"type":"function_call","id":"fc1","call_id":"c1","name":"shell","arguments":"{}"}}`,
-			`data: {"type":"response.completed","response":{"id":"r","status":"completed","output":[{"type":"message","id":"m1","role":"assistant","content":[]},{"type":"function_call","id":"fc1","call_id":"c1","name":"shell","arguments":"{}"}]}}`))
-	}))
-	t.Cleanup(up.Close)
-	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Models: []string{"gpt-5.4"}, Responses: up.URL + "/v1"}); err != nil {
-		t.Fatal(err)
-	}
-	rec := codexPostTo(New(), `{"model":"relay/gpt-5.4","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`)
-	if streamed, ended := phases(rec.Body.String()); rec.Code != 200 || strings.Join(streamed, ",") != "commentary" || strings.Join(ended, ",") != "commentary" {
-		t.Fatalf("%d streamed %q ended %q\n%s", rec.Code, streamed, ended, rec.Body)
-	}
-}
-
 // A call added while the message before it still streams, and done before
 // the message is (Grok's order: message added at 1, call added at 2, call
 // done, message done, completed): the message is commentary at its done,
@@ -300,28 +278,5 @@ func TestInterleavedMessages(t *testing.T) {
 				t.Fatalf("streamed %q, want %q\n%s", streamed, tc.want, body)
 			}
 		})
-	}
-}
-
-// Through the gateway, as Codex gets it: Grok's real reply relayed from a
-// Responses provider.
-func TestRelayedInterleavedCallSaysCommentary(t *testing.T) {
-	fresh(t)
-	reply, err := os.ReadFile(grokReasonedCallFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Write(reply)
-	}))
-	t.Cleanup(up.Close)
-	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Models: []string{"grok-4.6-build"}, Responses: up.URL + "/v1"}); err != nil {
-		t.Fatal(err)
-	}
-	rec := codexPostTo(New(), `{"model":"relay/grok-4.6-build","stream":true,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}]}`)
-	if streamed, ended := phases(rec.Body.String()); rec.Code != 200 || strings.Join(streamed, ",") != "commentary" || strings.Join(ended, ",") != "commentary" {
-		t.Fatalf("%d streamed %q ended %q\n%s", rec.Code, streamed, ended, rec.Body)
 	}
 }

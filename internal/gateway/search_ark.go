@@ -56,8 +56,7 @@ func includeTaken(host, v string) bool {
 // every request offering web_search. Any other provider's body, or one
 // with neither, goes as it came.
 func forArkSearch(p provider.Provider, body []byte) []byte {
-	if p.Account != nil || provider.HostOf(p.Base(provider.Responses)) != arkHost ||
-		!bodyHas(body, "web_search") && !bodyHas(body, `"include"`) {
+	if provider.HostOf(p.Base(provider.Responses)) != arkHost || !bodyHas(body, "web_search") && !bodyHas(body, `"include"`) {
 		return body
 	}
 	q, err := rawObject(body)

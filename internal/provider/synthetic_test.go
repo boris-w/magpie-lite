@@ -5,118 +5,12 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/agentenv"
-	"github.com/yetone/magpie/internal/catalog"
 )
-
-// Synthetic (dev.synthetic.new/docs/api/overview): OpenAI-compatible chat
-// completions and /models at /openai/v1, Anthropic-compatible Messages at
-// /anthropic (no Responses endpoint), models.dev's "synthetic" catalog,
-// unsaid billing (subscription + usage-based on one host), not balance-probed,
-// and recognized from URL and OpenCode imports.
-func TestSyntheticPreset(t *testing.T) {
-	p, err := FromPreset("synthetic")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Name != "Synthetic" || p.Icon != "synthetic" || p.Catalog != "synthetic" || p.Website != "https://dev.synthetic.new/docs/api/overview" || p.KeysURL != "https://synthetic.new/settings/api" {
-		t.Fatalf("preset: %+v", p)
-	}
-	if p.Chat != "https://api.synthetic.new/openai/v1" || p.Anthropic != "https://api.synthetic.new/anthropic" || p.Responses != "" {
-		t.Fatalf("endpoints: chat=%q responses=%q anthropic=%q", p.Chat, p.Responses, p.Anthropic)
-	}
-	if pr := Preset("synthetic"); pr == nil || pr.Kind != KindRelay || pr.NoKey {
-		t.Fatalf("preset def: %+v", pr)
-	}
-	p.Key = "syn_test_key"
-	if got := p.BillingKind(); got != "" {
-		t.Errorf("BillingKind = %q, want unsaid (same endpoints serve subscription and pay-as-you-go)", got)
-	}
-	if probesBalance(p) {
-		t.Error("Synthetic is balance-probed; it uses /v2/quotas instead")
-	}
-	if !notProbed("api.synthetic.new") {
-		t.Error("api.synthetic.new should be in noProbeHosts")
-	}
-	// Bundled monochrome SVG icon must exist.
-	if b, err := os.ReadFile("../gui/assets/icons/synthetic.svg"); err != nil || !strings.Contains(string(b), "stroke=\"currentColor\"") {
-		t.Fatalf("synthetic icon missing or unexpected: %v", err)
-	}
-	// Importing either documented endpoint resolves to the full preset.
-	for _, e := range []endpoints{
-		{chat: "https://api.synthetic.new/openai/v1/"},
-		{anthropic: "https://api.synthetic.new/anthropic"},
-	} {
-		im, why := imported("Synthetic", "syn-key", e, nil)
-		if why != "" || im.Preset != "synthetic" || im.Icon != "synthetic" || im.Chat != "https://api.synthetic.new/openai/v1" || im.Anthropic != "https://api.synthetic.new/anthropic" {
-			t.Fatalf("imported %+v: why=%q p=%+v", e, why, im)
-		}
-	}
-	// OpenCode auth.json stores Synthetic under models.dev id "synthetic".
-	dir := t.TempDir()
-	path := filepath.Join(dir, "auth.json")
-	if err := os.WriteFile(path, []byte(`{"synthetic": {"type": "api", "key": "syn-oc-key"}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ims, err := readOpenCodeAuth(path)
-	if err != nil || len(ims) != 1 || ims[0].Skip != "" || ims[0].Provider.Preset != "synthetic" || ims[0].Provider.Key != "syn-oc-key" {
-		t.Fatalf("OpenCode import: err=%v ims=%+v", err, ims)
-	}
-}
-
-// Synthetic's live /openai/v1/models response (testdata/synthetic-models.json)
-// puts input_modalities, output_modalities, max_output_length,
-// supported_features and reasoning_parameters.efforts at each row's top level,
-// which the live list reads as it does any OpenAI-compatible host's.
-func TestSyntheticLiveList(t *testing.T) {
-	body, err := os.ReadFile("testdata/synthetic-models.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/openai/v1/models" {
-			rw.WriteHeader(http.StatusNotFound)
-			return
-		}
-		rw.Write(body)
-	}))
-	defer srv.Close()
-	old := http.DefaultClient.Transport
-	t.Cleanup(func() { http.DefaultClient.Transport = old })
-	http.DefaultClient.Transport = rewrite{srv}
-
-	ms, _, err := catalog.FetchAt(context.Background(), "https://api.synthetic.new/openai/v1", "k", false, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	by := map[string]catalog.Model{}
-	for _, m := range ms {
-		by[m.ID] = m
-	}
-	if len(by) != 12 {
-		t.Fatalf("expected 12 models, got %d", len(by))
-	}
-	if m := by["syn:large:vision"]; m.Context != 524288 || m.Output != 65536 || !m.Images || m.ImageInput == nil || !*m.ImageInput || !m.Reasoning || !slices.Equal(m.Efforts, []string{"low", "high", "max"}) {
-		t.Errorf("syn:large:vision: %+v", m)
-	}
-	if m := by["syn:small:text"]; m.Context != 196608 || m.Output != 65536 || m.Images || m.ImageInput == nil || *m.ImageInput || !m.Reasoning || !slices.Equal(m.Efforts, []string{"none", "low", "medium", "high"}) {
-		t.Errorf("syn:small:text: %+v", m)
-	}
-	if m := by["hf:zai-org/GLM-5.3"]; m.Context != 524288 || m.Output != 65536 || m.Images || !m.Reasoning || !slices.Equal(m.Efforts, []string{"low", "high", "max"}) {
-		t.Errorf("hf:zai-org/GLM-5.3: %+v", m)
-	}
-	if m := by["hf:moonshotai/Kimi-K3.1-Pro"]; m.Name != "Kimi K3.1 Pro" || m.Context != 524288 || m.Output != 65536 || !m.Images {
-		t.Errorf("hf:moonshotai/Kimi-K3.1-Pro: %+v", m)
-	}
-
-}
 
 func TestReadSyntheticPlan(t *testing.T) {
 	// Source lookup for both Chat and Anthropic bases.

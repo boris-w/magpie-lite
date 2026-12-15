@@ -1923,16 +1923,6 @@ func hasPrefix(b []byte, prefix string) bool {
 	return len(b) >= len(prefix) && string(b[:len(prefix)]) == prefix
 }
 
-// safeID is safeIDChars.Match of id, nothing allocated.
-func safeID(id []byte) bool {
-	for _, c := range id {
-		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '-') {
-			return false
-		}
-	}
-	return len(id) > 0
-}
-
 // inputItems calls f with each item of a Responses body's input, as
 // decoding the body into a map[string]json.RawMessage and its input into
 // a []json.RawMessage has them, until f returns false. ok is false when
@@ -2043,16 +2033,6 @@ func gjsonStr(raw []byte) string {
 		return unsafe.String(unsafe.SliceData(in), len(in))
 	}
 	return gjson.ParseBytes(raw).Str
-}
-
-// gjsonString is gjson's Result.String() of raw, a valid JSON value or
-// nil for none: a string's gjsonStr, a number's or a list's or an
-// object's own text, "true" or "false", and "" for null and none.
-func gjsonString(raw []byte) string {
-	if len(raw) > 0 && raw[0] == '"' {
-		return gjsonStr(raw)
-	}
-	return gjson.ParseBytes(raw).String()
 }
 
 // marshalRaw is json.Marshal of v, or marshalPlain's encoding with
@@ -2717,3 +2697,42 @@ func appendJSONString(dst []byte, s string) []byte {
 // bodyKept is how many bytes of a body's written items marshalBody keeps
 // to put in the body; past it they are measured and written again.
 var bodyKept = 4 << 20
+
+// safeID is safeIDChars.Match of id, nothing allocated.
+func safeID(id []byte) bool {
+	for _, c := range id {
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return len(id) > 0
+}
+
+// withMembers is body, a valid JSON object, with the members set names
+// given set's values, every other byte of it as it was (a name the body
+// has twice is given the value at both).
+func withMembers(body []byte, set map[string][]byte) []byte {
+	raw := trimJSON(body)
+	out := make([]byte, 0, len(raw)+len(set["tools"])+len(set["input"]))
+	last := 0
+	eachMemberAt(raw, func(k0, k1, v0, v1 int) bool {
+		name, ok := unquoteJSON(raw[k0:k1])
+		if v, has := set[name]; ok && has {
+			out = append(append(out, raw[last:v0]...), v...)
+			last = v1
+		}
+		return true
+	})
+	return append(out, raw[last:]...)
+}
+
+// rawJSON is v encoded as it is, its < > & left as they are.
+func rawJSON(v any) []byte {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(v) != nil {
+		return nil
+	}
+	return bytes.TrimRight(b.Bytes(), "\n")
+}

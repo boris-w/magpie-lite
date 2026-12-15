@@ -1,18 +1,15 @@
 package gateway
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 )
 
 // A GLM Coding Plan is known by its OpenAI endpoint, the Coding Plan's
@@ -161,163 +158,4 @@ func newGLMSearchPlan(t *testing.T) *glmSearchPlan {
 	}))
 	t.Cleanup(g.Close)
 	return g
-}
-
-// A model of a GLM Coding Plan has its searches done by the plan's search
-// MCP server, with the plan's key, as the plan's MCP config would: with
-// nothing else set up in magpie it searches all the same. Before, such a
-// model had no search at all. A searcher Settings names still searches for
-// it; a search the tool refuses says why; and a pay-as-you-go key, which
-// the server doesn't serve, never asks it.
-func TestGLMCodingPlanSearchesForItsModels(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	setHome(t, t.TempDir()) // no signed-in agent searches
-	g := newGLMSearchPlan(t)
-	glm := provider.Provider{ID: "glm", Name: "GLM Coding Plan", Preset: "zhipu", Key: "sk-glm",
-		Chat: g.URL + "/api/coding/paas/v4", Models: []string{"glm-4.6"}}
-	if err := provider.Save(glm); err != nil {
-		t.Fatal(err)
-	}
-	ask := func() string {
-		t.Helper()
-		body := `{"model":"glm/glm-4.6","max_tokens":1000,"stream":true,"messages":[{"role":"user","content":"What is the latest Go?"}],
-			"tools":[{"name":"Read","description":"read","input_schema":{"type":"object"}},{"type":"web_search_20250305","name":"web_search","max_uses":8}]}`
-		rec := httptest.NewRecorder()
-		New().Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body)))
-		if rec.Code != 200 {
-			t.Fatalf("%d %s", rec.Code, rec.Body.String())
-		}
-		return rec.Body.String()
-	}
-
-	if canSearch() {
-		t.Fatal("something else searches")
-	}
-	out := ask()
-	if !strings.Contains(out, "Go 1.27.1 is out.") || !strings.Contains(out, `"url":"https://go.dev/dl/"`) || !strings.Contains(out, `"page_age":"2026-09-30"`) {
-		t.Fatalf("reply %s", out)
-	}
-	if want := "initialize |  | " + SearchAgent + "\nnotifications/initialized | sess-1 | " + SearchAgent + "\ntools/call | sess-1 | " + SearchAgent + "\nDELETE | sess-1 | " + SearchAgent; strings.Join(g.mcp, "\n") != want {
-		t.Fatalf("MCP asked\n%s\nwant\n%s", strings.Join(g.mcp, "\n"), want)
-	}
-	if len(g.results) != 1 || !strings.Contains(g.results[0], "1. Go downloads — https://go.dev/dl/\ngo1.27.1 is the latest release.") {
-		t.Fatalf("tool results %q", g.results)
-	}
-
-	// the tool refuses: what it said reaches the model, the key masked
-	g.mcp, g.results = nil, nil
-	g.reply = `{"content":[{"type":"text","text":"sk-glm: search quota used up"}],"isError":true}`
-	ask()
-	if len(g.results) != 1 || !strings.Contains(g.results[0], "search quota used up") || strings.Contains(g.results[0], "sk-glm") {
-		t.Fatalf("tool results %q", g.results)
-	}
-	g.reply = ""
-
-	// a searcher Settings names searches instead, then the search API
-	var other []string
-	oai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			io.WriteString(w, `{"data":[{"id":"gpt-5-mini"}]}`)
-			return
-		}
-		g.mu.Lock()
-		other = append(other, r.URL.Path)
-		g.mu.Unlock()
-		http.Error(w, `{"error":{"message":"not this one"}}`, 500)
-	}))
-	defer oai.Close()
-	hosts := searchHosts[provider.Responses]
-	searchHosts[provider.Responses] = append(slices.Clone(hosts), provider.HostOf(oai.URL))
-	t.Cleanup(func() { searchHosts[provider.Responses] = hosts })
-	o := provider.Provider{ID: "oai", Name: "OpenAI", Key: "k", Responses: oai.URL + "/v1"}
-	if err := provider.Save(o); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := o.Fetch(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	apis := newSearchAPIs(t)
-	if err := provider.SetSearchAPI(apis.api("tavily", "tvly-k")); err != nil {
-		t.Fatal(err)
-	}
-	// named by nobody, the plan's server still comes first
-	g.mcp, g.results = nil, nil
-	if ask(); len(g.mcp) != 4 || len(other) != 0 || len(apis.asked) != 0 {
-		t.Fatalf("MCP %q, the other searcher %q, the APIs %q", g.mcp, other, apis.asked)
-	}
-	st := settings.Load()
-	st.Searcher = "oai"
-	if err := settings.Save(st); err != nil {
-		t.Fatal(err)
-	}
-	g.mcp, g.results = nil, nil
-	ask()
-	if len(g.mcp) != 0 || len(other) == 0 || strings.Join(apis.asked, "|") != "tavily: latest go" {
-		t.Fatalf("MCP %q, the other searcher %q, the APIs %q", g.mcp, other, apis.asked)
-	}
-	st.Searcher = ""
-	if err := settings.Save(st); err != nil {
-		t.Fatal(err)
-	}
-
-	// a pay-as-you-go key: the MCP server isn't asked
-	glm.Chat = g.URL + "/api/paas/v4"
-	glm.Preset = ""
-	if err := provider.Save(glm); err != nil {
-		t.Fatal(err)
-	}
-	pp, err := provider.Find("glm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := *pp
-	if searchesOwn(p) {
-		t.Fatal("a pay-as-you-go key searches by the plan's server")
-	}
-	if _, _, err := New().glmSearch(context.Background(), p, "latest go"); err == nil || len(g.mcp) != 0 {
-		t.Fatalf("err %v, MCP %q", err, g.mcp)
-	}
-}
-
-// Magpie's own requests set to one of a GLM Coding Plan's keys search
-// with that key alone: set to one the search server refuses, the search
-// fails rather than going on the plan's other key; set to one that is
-// off, it can't serve, saying the setting is why.
-func TestGLMSearchOnMagpiesKey(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	setHome(t, t.TempDir())
-	g := newGLMSearchPlan(t)
-	glm := provider.Provider{ID: "glm", Name: "GLM Coding Plan", Preset: "zhipu", Key: "sk-glm",
-		Keys: []provider.KeyAccount{{Key: "sk-other"}, {Key: "sk-off", Off: true}},
-		Chat: g.URL + "/api/coding/paas/v4", Models: []string{"glm-4.6"}}
-	if err := provider.Save(glm); err != nil {
-		t.Fatal(err)
-	}
-	if p, _ := provider.Find("glm"); p != nil {
-		glm = *p
-	}
-	s := New()
-	if _, hits, err := s.glmSearch(context.Background(), glm, "latest go"); err != nil || len(hits) != 1 {
-		t.Fatalf("unset: %v %v", hits, err)
-	}
-	if err := provider.SetAgentAccount("glm", OwnAgent, provider.KeyID("sk-other")); err != nil {
-		t.Fatal(err)
-	}
-	if _, hits, err := s.glmSearch(context.Background(), glm, "latest go"); err == nil {
-		t.Fatalf("set to the refused key, searched with another: %v", hits)
-	}
-	if err := provider.SetAgentAccount("glm", OwnAgent, provider.KeyID("sk-glm")); err != nil {
-		t.Fatal(err)
-	}
-	if _, hits, err := s.glmSearch(context.Background(), glm, "latest go"); err != nil || len(hits) != 1 {
-		t.Fatalf("set to the plan's key: %v %v", hits, err)
-	}
-	if err := provider.SetAgentAccount("glm", OwnAgent, provider.KeyID("sk-off")); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := s.glmSearch(context.Background(), glm, "latest go"); err == nil || !strings.Contains(err.Error(), "Accounts by agent") {
-		t.Fatalf("set to a key that's off: %v", err)
-	}
 }

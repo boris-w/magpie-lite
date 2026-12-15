@@ -47,9 +47,6 @@ var errAutoID = errors.New(`"auto" starts the ids of the groups magpie finds (au
 // id was kept for found groups, whose models it stays.
 func autoRefsOn() bool { return !customIDs()[autoID] }
 
-// AutoRefsOn is autoRefsOn, for the packages that spell a group's id.
-func AutoRefsOn() bool { return autoRefsOn() }
-
 // autoGroupOfRef is the group id auto/<model> names, model as any vendor
 // spells it: the id magpie gives the group it finds for the model
 // (AutoGroupID).

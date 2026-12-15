@@ -36,7 +36,7 @@ func TestProviderSaveImageFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		in := providerInfo(*p, nil)
+		in := providerInfo(*p)
 		if in.ImageFilesOff != p.ImageFilesOff {
 			t.Fatalf("%s: the editor is shown off=%v, saved off=%v", id, in.ImageFilesOff, p.ImageFilesOff)
 		}

@@ -19,9 +19,6 @@ func notAnAPIReply(res *http.Response, name string) *http.Response {
 // eventsStart tells whether a body begins as server-sent events.
 func eventsStart(head []byte) bool { return provider.EventsStart(head) }
 
-// htmlStart is how a web page begins.
-var htmlStart = provider.HTMLStart
-
 // asBadGateway is res as the 502 it stands for, saying why in an error
 // body every reader of one finds its message in.
 func asBadGateway(res *http.Response, name, why string) *http.Response {

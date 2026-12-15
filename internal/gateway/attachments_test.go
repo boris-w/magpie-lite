@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -71,45 +70,6 @@ func TestGeminiSnakeCaseImageReachesUpstream(t *testing.T) {
 	}
 }
 
-// A Chat Completions file part (a PDF) is the request's file: Antigravity
-// (Code Assist) is given it as inline data, where it was left out and the
-// model answered as if it had read it (#934).
-func TestChatFilePart(t *testing.T) {
-	body := `{"model":"m","messages":[{"role":"user","content":[
-		{"type":"text","text":"Transcribe every page."},
-		{"type":"file","file":{"filename":"excerpt.pdf","file_data":"data:application/pdf;base64,UERG"}},
-		{"type":"file","file":{"filename":"notes.pdf","file_data":"QkFSRQ=="}},
-		{"type":"file","file":{"file_id":"file-abc","filename":"x.pdf"}}]}]}`
-	r, err := parseChat([]byte(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	parts := r.Messages[0].Parts
-	if len(parts) != 4 || parts[1].Kind != File || parts[1].MediaType != "application/pdf" || parts[1].Data != "UERG" ||
-		parts[2].Kind != File || parts[2].MediaType != "application/pdf" || parts[2].Data != "QkFSRQ==" ||
-		parts[3].Kind != File || parts[3].URL != "file-abc" {
-		t.Fatalf("parts: %+v", parts)
-	}
-	var sent struct {
-		Request struct {
-			Contents []struct {
-				Parts []map[string]json.RawMessage `json:"parts"`
-			} `json:"contents"`
-		} `json:"request"`
-	}
-	if err := json.Unmarshal(buildCodeAssist(r, "gemini-3.8-flash", "antigravity"), &sent); err != nil {
-		t.Fatal(err)
-	}
-	if len(sent.Request.Contents) != 1 || len(sent.Request.Contents[0].Parts) != 4 ||
-		!strings.Contains(string(sent.Request.Contents[0].Parts[1]["inlineData"]), `"application/pdf"`) {
-		t.Fatalf("sent: %+v", sent)
-	}
-	// an upstream that can't carry a file is told of it, not left unaware
-	if b := buildChat(r, "m", "x", false); !strings.Contains(string(b), "[attachment application/pdf]") {
-		t.Fatalf("chat: %s", b)
-	}
-}
-
 // A held Gemini stream is kept alive with nothing: agy fails on an SSE
 // comment ("invalid stream chunk: : keepalive", #934), as Google's SDK
 // does (geminiEncoder.keepalive). The other protocols still get theirs.
@@ -125,32 +85,5 @@ func TestHeldGeminiStreamSendsNoComment(t *testing.T) {
 		if got := strings.Contains(rec.Body.String(), ": keepalive"); got != c.want {
 			t.Fatalf("%s: %q", c.proto, rec.Body.String())
 		}
-	}
-}
-
-// ZCode with a local WebM attached sends a Messages video block or, on
-// Chat, a video_url data URL (Flandern1211's capture of ZCode 0.17.1,
-// #5098). Both reach a Gemini model through Code Assist as inlineData with
-// the bytes and type ZCode sent, now that magpie tells ZCode the model
-// takes video (zcodeInputs).
-func TestZCodeVideoReachesCodeAssist(t *testing.T) {
-	for _, tc := range []struct{ name, body string }{
-		{"messages", `{"model":"m","max_tokens":10,"messages":[{"role":"user","content":[{"type":"text","text":"what happens?"},{"type":"video","source":{"type":"base64","media_type":"video/webm","data":"GkXfo59ChoEB"}}]}]}`},
-		{"chat", `{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"what happens?"},{"type":"video_url","video_url":{"url":"data:video/webm;base64,GkXfo59ChoEB"}}]}]}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			parse := parseAnthropic
-			if tc.name == "chat" {
-				parse = parseChat
-			}
-			r, err := parse([]byte(tc.body))
-			if err != nil {
-				t.Fatal(err)
-			}
-			b := string(buildCodeAssist(r, "gemini-4-argon", "antigravity"))
-			if !strings.Contains(b, `"mimeType":"video/webm"`) || !strings.Contains(b, `"data":"GkXfo59ChoEB"`) {
-				t.Fatalf("the video didn't reach Code Assist: %s", b)
-			}
-		})
 	}
 }

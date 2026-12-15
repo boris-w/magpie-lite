@@ -30,19 +30,3 @@ func TestWithoutUser(t *testing.T) {
 		}
 	}
 }
-
-func TestHasPassword(t *testing.T) {
-	for in, want := range map[string]bool{
-		"https://me:ghp_abc@host.example/x":     true,
-		"git+https://me:ghp_abc@host.example/x": true,
-		"https://ghp_abc@host.example/x":        false,
-		"git+ssh://git:pw@host.example/x":       false, // SSH is left alone
-		"https://host.example:8443/x":           false,
-		"https://host.example/a:b@c":            false,
-		"me:pw@host.example/x":                  false,
-	} {
-		if got := HasPassword(in); got != want {
-			t.Errorf("HasPassword(%q) = %v, want %v", in, got, want)
-		}
-	}
-}

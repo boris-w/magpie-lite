@@ -73,63 +73,6 @@ func TestResponsesBuildDropsNamelessCall(t *testing.T) {
 	}
 }
 
-// Every API magpie builds a request on leaves the nameless call and its
-// answer out, not only Responses: each turns a call naming nothing away,
-// or runs it nowhere.
-func TestEveryBuildDropsNamelessCall(t *testing.T) {
-	for _, from := range []provider.Protocol{provider.Anthropic, provider.Chat, provider.Responses} {
-		ask := namelessAsk
-		switch from {
-		case provider.Chat:
-			ask = `{"model":"m","messages":[
-				{"role":"user","content":"look at /x"},
-				{"role":"assistant","content":null,"tool_calls":[
-					{"id":"call_bad","type":"function","function":{"name":"","arguments":"{}"}},
-					{"id":"call_ok","type":"function","function":{"name":"Read","arguments":"{\"file_path\":\"/x\"}"}}]},
-				{"role":"tool","tool_call_id":"call_bad","content":"bad output"},
-				{"role":"tool","tool_call_id":"call_ok","content":"ok output"},
-				{"role":"user","content":"continue"}],
-				"tools":[{"type":"function","function":{"name":"Read","parameters":{"type":"object"}}}]}`
-		case provider.Responses:
-			ask = `{"model":"m","input":[
-				{"role":"user","content":"look at /x"},
-				{"type":"function_call","call_id":"call_bad","name":"","arguments":"{}"},
-				{"type":"function_call","call_id":"call_ok","name":"Read","arguments":"{\"file_path\":\"/x\"}"},
-				{"type":"function_call_output","call_id":"call_bad","output":"bad output"},
-				{"type":"function_call_output","call_id":"call_ok","output":"ok output"},
-				{"role":"user","content":"continue"}],
-				"tools":[{"type":"function","name":"Read","parameters":{"type":"object"}}]}`
-		}
-		r, err := parseRequest(from, []byte(ask), false, false)
-		if err != nil {
-			t.Fatalf("%s: %v", from, err)
-		}
-		builds := map[string][]byte{
-			"responses":   buildResponses(r, "m", "api.commandcode.ai", false),
-			"chat":        buildChat(r, "m", "api.commandcode.ai", false),
-			"anthropic":   buildAnthropic(r, "m"),
-			"code assist": buildCodeAssist(r, "gemini-3-pro", "gemini"),
-		}
-		g, err := buildGemini(r, "m")
-		if err != nil {
-			t.Fatal(err)
-		}
-		builds["gemini"] = g
-		for name, out := range builds {
-			for _, gone := range []string{"call_bad", "bad output"} {
-				if bytes.Contains(out, []byte(gone)) {
-					t.Errorf("%s → %s: %q is still in the request: %s", from, name, gone, out)
-				}
-			}
-			for _, kept := range []string{"Read", "ok output", "continue"} {
-				if !bytes.Contains(out, []byte(kept)) {
-					t.Errorf("%s → %s: %q was lost with the nameless call: %s", from, name, kept, out)
-				}
-			}
-		}
-	}
-}
-
 // A request with no nameless call is read as it was.
 func TestNamedCallsUntouched(t *testing.T) {
 	ask := strings.Replace(namelessAsk, `"name":""`, `"name":"Grep"`, 1)

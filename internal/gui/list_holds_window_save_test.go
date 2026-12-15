@@ -68,7 +68,7 @@ func TestEditorWindowSetOverAHeldListFetchesIt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range providerInfo(*p, nil).Models {
+		for _, m := range providerInfo(*p).Models {
 			out["page:"+m.ID] = m.Context
 		}
 		return out

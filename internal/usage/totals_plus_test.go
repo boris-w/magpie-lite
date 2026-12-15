@@ -18,7 +18,7 @@ func TestTotalsPlusAddsEveryField(t *testing.T) {
 		case reflect.Float64:
 			f.SetFloat(float64(i) + 0.5)
 		case reflect.Pointer: // Rates, one reply's speed and one's floor
-			f.Set(reflect.ValueOf(&Rates{Speed: speedHist{{uint16(i), 1}}, Floor: speedHist{{uint16(i), 1}}}))
+			f.Set(reflect.ValueOf(&Rates{Speed: speedHist{{uint16(i), 1}}}))
 		default:
 			t.Fatalf("Totals.%s is a %s: plus and this test need it", v.Type().Field(i).Name, f.Kind())
 		}
@@ -35,7 +35,7 @@ func TestTotalsPlusAddsEveryField(t *testing.T) {
 				t.Errorf("plus left out %s: %v of %v", name, a.Float(), 2*b.Float())
 			}
 		case reflect.Pointer:
-			if r := got.Rates; r == nil || r.Speed.total() != 2 || r.Floor.total() != 2 {
+			if r := got.Rates; r == nil || r.Speed.total() != 2 {
 				t.Errorf("plus left out %s: %+v", name, r)
 			}
 		default:
@@ -51,8 +51,8 @@ func TestTotalsPlusAddsEveryField(t *testing.T) {
 func TestPartPlusIsAdd(t *testing.T) {
 	credits := 2.5
 	rows := []Row{
-		{Record: Record{Time: time.Now(), Agent: "claude", Input: 10, Output: 1200, CacheRead: 3, CacheWrite: 4, Status: 200, TTFT: 50, FirstText: 60, Millis: 3000}, Source: "log", Priced: true, Cost: 0.25},
-		{Record: Record{Agent: "codex", Input: 7, Output: 500, Reasoning: 200, Status: 200, TTFT: 900, Millis: 4000}, Source: "log"},
+		{Record: Record{Time: time.Now(), Agent: "claude", Input: 10, Output: 1200, CacheRead: 3, CacheWrite: 4, Status: 200, TTFT: 50, FirstText: 60, Millis: 3000}, Priced: true, Cost: 0.25},
+		{Record: Record{Agent: "codex", Input: 7, Output: 500, Reasoning: 200, Status: 200, TTFT: 900, Millis: 4000}},
 		{Record: Record{Agent: "opencode", Input: 5, Status: 429, Error: "limited", TTFT: 10, Millis: 20}},
 		{Record: Record{Agent: "opencode", Input: 5, Output: 9, HandedOn: true, Status: 500, Credits: &credits}},
 		{Record: Record{Agent: "claude", Input: 5, Output: 9, Tries: 2, Status: 200, TTFT: 30, FirstText: 31, Millis: 400}, Priced: true, Cost: 1e-7},

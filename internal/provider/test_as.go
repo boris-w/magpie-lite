@@ -77,7 +77,7 @@ func (p Provider) TestsAs(client string) string {
 	default:
 		return "no such client \"" + client + "\": codex or claude-code"
 	}
-	if p.Account != nil || p.DecideOnly() {
+	if p.DecideOnly() {
 		return "a signed-in account is asked as its own client already"
 	}
 	if p.IsOpenCode() || p.IsCline() || p.IsKilo() {
@@ -204,14 +204,15 @@ func clientShape(client string) http.Header {
 	return m[client].Clone()
 }
 
-// clientHeaders puts client's headers on a test request: those last seen
-// from it, else, for Codex, the ones a ChatGPT account's requests go with.
+// clientHeaders uses the last observed request shape. The Codex fallback
+// is static and requires no local client or account.
 func clientHeaders(client string, h http.Header) {
 	shape := clientShape(client)
 	if shape == nil && client == ClientCodex {
-		v := codexVersion()
-		shape = http.Header{"Version": {v}}
-		codexClientHeaders(shape, v)
+		const version = "0.169.1"
+		h.Set("Version", version)
+		h.Set("Originator", "codex_cli_rs")
+		h.Set("User-Agent", "codex_cli_rs/"+version)
 	}
 	for k, vs := range shape {
 		h[k] = vs

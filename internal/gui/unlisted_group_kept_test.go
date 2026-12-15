@@ -41,7 +41,7 @@ func TestUnlistedGroupKeptSaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	j := providerInfo(*p, nil)
+	j := providerInfo(*p)
 	if !slices.Equal(j.KeptBy["m2"], []string{"Alone"}) || len(j.KeptBy) != 1 {
 		t.Fatalf("keptBy %v, want m2 kept by Alone alone", j.KeptBy)
 	}

@@ -9,15 +9,7 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
-
-	"github.com/yetone/magpie/internal/lazyre"
 )
-
-func TestAllCompile(t *testing.T) {
-	if n := lazyre.MustAll(); n == 0 {
-		t.Fatal("no lazy patterns registered")
-	}
-}
 
 // scanDir reads a fixture skill the way the library does: every file, by
 // its place in the folder.

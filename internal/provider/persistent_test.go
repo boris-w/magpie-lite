@@ -1,8 +1,6 @@
 package provider
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -68,7 +66,6 @@ func TestPersistentOnAstraOnly(t *testing.T) {
 		{openai, "gpt-6.2-astra"}, {openai, "gpt-6.3-sol"}, {relay, "gpt-6.3-sol"},
 		{Provider{ID: "chatrelay", Chat: "https://relay.example/v1"}, "gpt-6.3-astra"},
 		{Provider{ID: "msgrelay", Anthropic: "https://relay.example"}, "gpt-6.3-astra"},
-		{Provider{ID: "copilot", Account: &Account{Agent: "copilot"}}, "gpt-6.3-astra"},
 		{Provider{ID: "bedrock", Preset: "bedrock-mantle", Responses: "https://bedrock-mantle.us-east-1.api.aws/v1"}, "gpt-6.3-astra"},
 		{Provider{ID: "vertex", Preset: VertexPreset, Chat: "https://aiplatform.googleapis.com/v1"}, "gpt-6.3-astra"},
 	} {
@@ -90,32 +87,4 @@ func TestPersistentOnAstraOnly(t *testing.T) {
 		t.Errorf("openai/gpt-6.3-astra with no levels: %v", e.Efforts)
 	}
 	// a ChatGPT account's: as the backend lists it, once
-	codex := Provider{ID: "codex", Account: &Account{Agent: "codex"}}
-	own := append(slices.Clone(withUltra), "persistent")
-	if e := entryFor(codex, catalog.Model{ID: "gpt-6.3-astra", Efforts: own}, s); !slices.Equal(e.Efforts, own) {
-		t.Fatalf("codex/gpt-6.3-astra: %v", e.Efforts)
-	}
-}
-
-// Codex sends Persistent to the ChatGPT backend as reasoning.effort
-// "disabled"; another agent that read "persistent" in the account's list
-// sends it as listed, which the backend doesn't take.
-func TestCodexBodyPersistentIsDisabled(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("CODEX_HOME", dir)
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	os.WriteFile(filepath.Join(dir, "models_cache.json"), []byte(`{"models":[{"slug":"gpt-6.3-astra","model_messages":{"instructions_template":"You are Codex."}}]}`), 0o644)
-
-	for in, want := range map[string]string{"persistent": "disabled", "disabled": "disabled", "max": "max", "ultra": "max", "high": "high"} {
-		out := codexBody([]byte(`{"model":"gpt-6.3-astra","reasoning":{"effort":"` + in + `"},"input":"hi"}`))
-		var m struct {
-			Reasoning map[string]any `json:"reasoning"`
-		}
-		if err := json.Unmarshal(out, &m); err != nil {
-			t.Fatal(err)
-		}
-		if m.Reasoning["effort"] != want {
-			t.Errorf("%s: sent %v, want %s (%s)", in, m.Reasoning["effort"], want, out)
-		}
-	}
 }

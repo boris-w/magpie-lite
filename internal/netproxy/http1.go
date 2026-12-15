@@ -173,15 +173,3 @@ func BrokeOff(err error) bool {
 	}
 	return false
 }
-
-// AgainOverHTTP1 runs get, and once more with every request under its
-// context over HTTP/1.1 (OverHTTP1) when it failed with the connection
-// broken off (BrokeOff) while ctx is live. get starts over, or goes on from
-// what it kept, as its caller does.
-func AgainOverHTTP1(ctx context.Context, get func(context.Context) error) error {
-	err := get(ctx)
-	if err == nil || ctx.Err() != nil || overHTTP1(ctx) || !BrokeOff(err) {
-		return err
-	}
-	return get(OverHTTP1(ctx))
-}

@@ -36,7 +36,6 @@ function serve(lang, posts) {
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/providers") return json(providers);
     if (url.pathname === "/api/groups") return json({ groups: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/provider/key") return json({ key: "sk-saved-one" });
     if (url.pathname === "/api/keys/add" && route.request().method() === "POST") {
       posts.push(route.request().postDataJSON());

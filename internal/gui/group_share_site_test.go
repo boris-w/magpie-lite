@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/yetone/magpie/internal/groupshare"
 	"github.com/yetone/magpie/internal/provider"
@@ -143,37 +142,5 @@ func TestGroupSharedAtALink(t *testing.T) {
 	}
 	if !strings.Contains(string(i18n), `"`+out.Said+`":`) {
 		t.Fatalf("%q is no key of i18n.js: the page would say it in English", out.Said)
-	}
-}
-
-// magpie://group?id=… (its page's Open in magpie) opens the window on
-// the Routing view with that group's preview over it: the view routing's
-// client.js reads shared= on.
-func TestGroupLinkOpensItsPreview(t *testing.T) {
-	pluginLinks.Lock()
-	pluginLinks.at = time.Time{}
-	pluginLinks.Unlock()
-	t.Cleanup(func() {
-		pluginLinks.Lock()
-		pluginLinks.at = time.Time{}
-		pluginLinks.Unlock()
-	})
-	view, ok := groupView("magpie://group?id="+sharedID, time.Now())
-	if !ok || view != "groups&shared="+sharedID {
-		t.Fatalf("groupView = %q, %v", view, ok)
-	}
-	if !strings.HasPrefix(mainURL(view, ""), "/?view=groups&shared=") {
-		t.Fatalf("the window opens at %s", mainURL(view, ""))
-	}
-	app, err := os.ReadFile("assets/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(app), `v === "routing" || v === "groups"`) {
-		t.Fatal("app.js no longer shows Routing for view=groups")
-	}
-	// a bad id opens nothing: the import stash says it can't be read
-	if v, ok := groupView("magpie://group?id=nope", time.Now().Add(time.Hour)); ok || v != "" {
-		t.Fatalf("a group link with a bad id opens %q, %v", v, ok)
 	}
 }

@@ -335,16 +335,6 @@ func (who Identity) KeyHeld() bool {
 	return who.BeforeAgent().Restricted()
 }
 
-// NamesProvider says who's accounts name some account of provider pid.
-func (who Identity) NamesProvider(pid string) bool {
-	for _, a := range who.Accounts {
-		if p, _ := cutEntry(a); p != "" && strings.EqualFold(p, pid) {
-			return true
-		}
-	}
-	return false
-}
-
 // heldTo is HeldToGroup's and HeldToAgent's rule, false when accounts
 // names none.
 func (who Identity) heldTo(accounts []string) (Identity, bool) {

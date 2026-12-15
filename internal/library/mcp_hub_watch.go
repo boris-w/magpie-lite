@@ -20,7 +20,6 @@ package library
 //     doesn't answer then has its last list kept.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,7 +57,7 @@ func (theHub) Version() string {
 		h := fnv.New64a()
 		b, _ := os.ReadFile(p)
 		h.Write(b)
-		hubRead.sum, hubRead.bridge, hubRead.v = h.Sum64(), bytes.Contains(b, []byte(`"bridge":`)), ""
+		hubRead.sum, hubRead.v = h.Sum64(), ""
 		hubRead.fi, hubRead.p = nil, p
 		if err == nil {
 			hubRead.fi = fi
@@ -67,11 +66,8 @@ func (theHub) Version() string {
 	if hubRead.v == "" || hubRead.gen != gen {
 		hubRead.v, hubRead.gen = fmt.Sprintf("%x.%d", hubRead.sum, gen), gen
 	}
-	v, bridge := hubRead.v, hubRead.bridge
+	v := hubRead.v
 	hubRead.Unlock()
-	if bridge {
-		v += "." + deadState()
-	}
 	return v
 }
 
@@ -82,30 +78,11 @@ func (theHub) Version() string {
 // whole file each time was ~1.5 MB of a live idle gateway's 5 minutes.
 var hubRead struct {
 	sync.Mutex
-	p      string
-	fi     os.FileInfo
-	sum    uint64
-	bridge bool
-	gen    int64
-	v      string // without deadState
-}
-
-// deadEvery is how long gateway.OwnDeadState is kept for the Version.
-var deadEvery = 10 * time.Second
-
-var deadRead struct {
-	sync.Mutex
-	at time.Time
-	v  string
-}
-
-func deadState() string {
-	deadRead.Lock()
-	defer deadRead.Unlock()
-	if deadRead.at.IsZero() || time.Since(deadRead.at) >= deadEvery {
-		deadRead.v, deadRead.at = gateway.OwnDeadState(), time.Now()
-	}
-	return deadRead.v
+	p   string
+	fi  os.FileInfo
+	sum uint64
+	gen int64
+	v   string // without deadState
 }
 
 // sameTools is whether two lists of a server's tools are the same.

@@ -1,8 +1,6 @@
 package library
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -226,32 +224,6 @@ func TestProjectExcludeKeepsUserLineEndingsAfterSkillRemoval(t *testing.T) {
 	}
 }
 
-// A folder outside git gets no ignore file at all; made a repository
-// later, its entries go into the new info/exclude on the next round.
-func TestProjectOutsideGit(t *testing.T) {
-	_, proj := projectLib(t)
-	os.RemoveAll(filepath.Join(proj, ".git"))
-	ok(t)(ProjectSkill(proj, "docx", []string{"claude"}))
-	if g := read(t, filepath.Join(proj, ".gitignore")); g != "node_modules/\n" {
-		t.Errorf(".gitignore: %q", g)
-	}
-	l, _ := load()
-	if l.treesChanged() {
-		t.Error("a folder outside git is synced again every round")
-	}
-	gitInit(t, proj)
-	if l, _ = load(); !l.treesChanged() {
-		t.Fatal("a folder made a repository isn't synced again")
-	}
-	keepProjectTrees()
-	if g := excluded(t, proj); !strings.Contains(g, "/.claude/skills/docx\n") {
-		t.Errorf("info/exclude: %q", g)
-	}
-	if l, _ = load(); l.treesChanged() {
-		t.Error("synced again with nothing changed")
-	}
-}
-
 func TestProjectSkillsCopied(t *testing.T) {
 	h, proj := projectLib(t)
 	ok(t)(ProjectCopy(proj, true))
@@ -348,7 +320,7 @@ func TestProjectRefusesHomeAndUnknownAgents(t *testing.T) {
 func TestProjectRefusesAnAgentsOwnFolders(t *testing.T) {
 	sandbox(t)
 	var skills, mcp *Target
-	for _, tg := range everyTarget() {
+	for _, tg := range Targets() {
 		if skills == nil && tg.Skills != "" {
 			skills = tg
 		}
@@ -395,51 +367,6 @@ func TestRemoveSkillLeavesProjects(t *testing.T) {
 	gone(t, filepath.Join(proj, ".claude/skills/pdf"))
 	if v, _ := Read(nil); len(v.Projects[0].Skills) != 0 {
 		t.Errorf("skills: %+v", v.Projects[0].Skills)
-	}
-}
-
-func TestUpdateSkillRefreshesProjects(t *testing.T) {
-	sandbox(t)
-	version := "one"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write(tarball(t, map[string]string{
-			"skills/pdf/SKILL.md":  "---\nname: pdf\ndescription: PDFs " + version + "\n---\n",
-			"skills/docx/SKILL.md": "---\nname: docx\ndescription: Word " + version + "\n---\n",
-		}))
-	}))
-	defer srv.Close()
-	old := tarballURL
-	tarballURL = func(repo, ref string) string { return srv.URL + "/" + repo + "/" + ref }
-	defer func() { tarballURL = old }()
-
-	ok(t)(InstallSkills("owner/repo", []string{"skills/pdf", "skills/docx"}, nil))
-	linked, copied := filepath.Join(t.TempDir(), "linked"), filepath.Join(t.TempDir(), "copied")
-	os.MkdirAll(linked, 0o755)
-	os.MkdirAll(copied, 0o755)
-	ok(t)(AddProject(linked))
-	ok(t)(AddProject(copied))
-	ok(t)(ProjectCopy(copied, true))
-	for _, p := range []string{linked, copied} {
-		ok(t)(ProjectSkill(p, "pdf", []string{"claude"}))
-		ok(t)(ProjectSkill(p, "docx", []string{"codex"}))
-	}
-	version = "two"
-	ok(t)(UpdateSkill("pdf", false))
-	ok(t)(UpdateSomeSkills([]string{"docx"}))
-	for _, p := range []string{linked, copied} {
-		for _, e := range []string{".claude/skills/pdf", ".agents/skills/docx"} {
-			if s := read(t, filepath.Join(p, e, "SKILL.md")); !strings.Contains(s, " two") {
-				t.Errorf("%s/%s after the update: %q", filepath.Base(p), e, s)
-			}
-		}
-	}
-	if !isLink(t, filepath.Join(linked, ".claude/skills/pdf")) || isLink(t, filepath.Join(copied, ".claude/skills/pdf")) {
-		t.Error("links and copies changed places")
-	}
-	version = "three"
-	ok(t)(UpdateSkills())
-	if s := read(t, filepath.Join(copied, ".agents/skills/docx/SKILL.md")); !strings.Contains(s, "three") {
-		t.Errorf("copy after update all: %q", s)
 	}
 }
 

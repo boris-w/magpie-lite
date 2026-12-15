@@ -5,7 +5,7 @@ import "github.com/yetone/magpie/internal/settings"
 // DeepSeekOwnAnthropic reports whether p targets DeepSeek's own Anthropic
 // API directly (not an account sign-in, not a plugin, host == api.deepseek.com).
 func (p Provider) DeepSeekOwnAnthropic() bool {
-	return p.Account == nil && !p.IsPlugin() && HostOf(p.Base(Anthropic)) == DeepSeekHost
+	return HostOf(p.Base(Anthropic)) == DeepSeekHost
 }
 
 // TakesNativeFetch says whether NativeFetch has any effect on p: p reaches

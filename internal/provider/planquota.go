@@ -5,12 +5,7 @@ package provider
 // Plan, Ollama Cloud's included allowance, a Le Chat plan's month of Mistral
 // Vibe, Synthetic's subscription plans, StepFun's Step Plan, Volcengine Ark's
 // Coding and Agent Plans, Tencent Cloud's Token Plan 企业版 and Xiaomi
-// MiMo's Token Plans — has windows of allowance like a subscription's,
-// which the vendor tells to the key (StepFun only to a sign-in,
-// stepfun_plan.go, as is the Qwen AI platform's Token Plan,
-// qianwen_plan.go; Volcengine and Tencent Cloud only to the
-// account's access key, volcengine_usage.go and tencent_usage.go): the
-// Usage page shows them beside the subscriptions'.
+// MiMo's Token Plans — can report an allowance to the gateway.
 
 import (
 	"context"
@@ -330,16 +325,6 @@ func readOpenCodeGo(b []byte) (string, []QuotaWindow, error) {
 		return "", nil, fmt.Errorf("OpenCode Go's reply has no rolling, weekly or monthly window: %s", shapeOf(b))
 	}
 	return "", out, nil
-}
-
-// OpenCodeGoAllowanceForTest is the allowance an OpenCode Go key's usage
-// reply gives routing, for the gateway's tests.
-func OpenCodeGoAllowanceForTest(reply []byte, now time.Time) Allowance {
-	_, ws, err := readOpenCodeGo(reply)
-	if err != nil {
-		return nil
-	}
-	return allowanceOf(ws, now)
 }
 
 // readSyntheticPlan reads Synthetic's GET /v2/quotas
@@ -668,7 +653,7 @@ func kimiCodeBase(base string) string {
 // its base_url, /coding/v1, with /search), "" for a provider that isn't a
 // Kimi Code plan with a key.
 func KimiCodeSearch(p Provider) string {
-	if p.Account != nil || p.Key == "" {
+	if p.Key == "" {
 		return ""
 	}
 	for _, base := range []string{p.Chat, p.Anthropic} {
@@ -1080,7 +1065,7 @@ func PlanQuotas(ctx context.Context) []SubscriptionQuota {
 	}
 	var jobs []job
 	for _, p := range All() {
-		if p.Hidden || p.Off || p.Account != nil || p.Key == "" {
+		if p.Hidden || p.Off || p.Key == "" {
 			continue
 		}
 		keys := []KeyAccount{p.first()}
@@ -1167,10 +1152,6 @@ func PlanQuotas(ctx context.Context) []SubscriptionQuota {
 	go func() { tencent <- tencentPlanQuotas(ctx) }()
 	ali := make(chan []SubscriptionQuota, 1)
 	go func() { ali <- aliPlanQuotas(ctx) }()
-	qianwen := make(chan []SubscriptionQuota, 1)
-	go func() { qianwen <- qianwenPlanQuotas(ctx) }()
-	qianfan := make(chan []SubscriptionQuota, 1)
-	go func() { qianfan <- qianfanPlanQuotas(ctx) }()
 	wg.Wait()
 	out := []SubscriptionQuota{}
 	for i, q := range got {
@@ -1183,9 +1164,7 @@ func PlanQuotas(ctx context.Context) []SubscriptionQuota {
 			out = append(out, *q)
 		}
 	}
-	// StepFun's, Volcengine's, Tencent's, Alibaba's, the Qwen AI
-	// platform's and Baidu Qianfan's, read just now too
-	for _, qs := range [][]SubscriptionQuota{<-stepfun, <-volc, <-tencent, <-ali, <-qianwen, <-qianfan} {
+	for _, qs := range [][]SubscriptionQuota{<-stepfun, <-volc, <-tencent, <-ali} {
 		for _, q := range qs {
 			out = append(out, readNow(q))
 		}
@@ -1224,9 +1203,7 @@ func (t *ZhipuTeam) normal() *ZhipuTeam {
 // TakesZhipuTeam says p is a key of Zhipu's or Z.ai's, whose editor then
 // offers the team's organization and project (#236).
 func TakesZhipuTeam(p Provider) bool {
-	if p.Account != nil {
-		return false
-	}
+
 	src, ok := planQuotaSourceOf(p)
 	return ok && strings.HasSuffix(src.url, "/api/monitor/usage/quota/limit")
 }
@@ -1241,7 +1218,7 @@ func TakesZhipuTeam(p Provider) bool {
 // a team's plan couldn't be told.
 func zhipuKeyTeamWindows(ctx context.Context, quotaURL, key string, team *ZhipuTeam) (plan string, ws []QuotaWindow, err error) {
 	roots := zhipuTeamRoots(quotaURL)
-	org, project := zhipuTeamOf(key)
+	var org, project string
 	if team != nil && team.Org != "" && team.Project != "" {
 		org, project = team.Org, team.Project
 	}

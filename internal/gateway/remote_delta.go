@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"container/list"
 	"context"
 	"crypto/sha256"
@@ -431,4 +432,54 @@ func keepTurnAsks(r *http.Request) bool {
 // magpieAsks is whether r comes from another magpie, by its User-Agent.
 func magpieAsks(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("User-Agent"), "magpie/")
+}
+
+// codexSocketItem is an item's digest as the backend and Codex both have it:
+// with neither its own id nor status (Codex sends its items back without
+// ids the backend gave), without internal_chat_message_metadata_passthrough
+// (a hop's forVendor strips it before forwarding, #10256), and nothing null,
+// an empty list, annotations or logprobs at any depth (Codex keeps none of
+// them). Only the comparison copy drops these; ordinary metadata, text,
+// arguments, call_id and encrypted_content stay strictly compared.
+func codexSocketItem(raw []byte) (itemSum, bool) {
+	var v any
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if d.Decode(&v) != nil {
+		return itemSum{}, false
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return itemSum{}, false
+	}
+	delete(m, "id")
+	delete(m, "status")
+	delete(m, "internal_chat_message_metadata_passthrough")
+	b, err := json.Marshal(codexSocketItemBare(m))
+	if err != nil {
+		return itemSum{}, false
+	}
+	return sha256.Sum256(b), true
+}
+
+func codexSocketItemBare(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if k == "annotations" || k == "logprobs" || e == nil {
+				delete(x, k)
+				continue
+			}
+			if l, ok := e.([]any); ok && len(l) == 0 {
+				delete(x, k)
+				continue
+			}
+			x[k] = codexSocketItemBare(e)
+		}
+	case []any:
+		for i, e := range x {
+			x[i] = codexSocketItemBare(e)
+		}
+	}
+	return v
 }

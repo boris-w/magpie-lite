@@ -299,47 +299,6 @@ func TestGroupAccountsAndAKeysAccounts(t *testing.T) {
 	}
 }
 
-// SaveGroup takes an account by its name or id, refuses one the provider
-// doesn't have, and a shared group carries no accounts: they are this
-// magpie's.
-func TestGroupAccountsSaved(t *testing.T) {
-	groupAccountsSetup(t)
-	if err := provider.SaveGroup(provider.Group{Name: "Bad", Members: []string{"relay/m"}, Accounts: []string{"relay/nobody"}}); err == nil {
-		t.Fatal("an account the provider lacks was saved")
-	}
-	if err := provider.SaveGroup(provider.Group{Name: "Bad", Members: []string{"relay/m"}, Accounts: []string{"nothing"}}); err == nil {
-		t.Fatal("an entry with no provider was saved")
-	}
-	work := "relay/" + provider.KeyID("sk-work")
-	if err := provider.SaveGroup(provider.Group{Name: "Work", Members: []string{"relay/m"}, Accounts: []string{work, work}}); err != nil {
-		t.Fatal(err)
-	}
-	if g, _, _ := provider.FindGroup("group/work"); len(g.Accounts) != 1 {
-		t.Fatalf("twice saved as %v", g.Accounts)
-	}
-	text, err := provider.ShareGroup("work")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(text, provider.KeyID("sk-work")) {
-		t.Fatalf("shared with its accounts: %s", text)
-	}
-	// one shared with accounts in it (by hand, or an older magpie's)
-	// is imported without them
-	text = strings.Replace(text, `"name":"Work"`, `"name":"Imported","accounts":["`+work+`"]`, 1)
-	if !strings.Contains(text, `"accounts"`) {
-		t.Fatalf("no accounts put in %s", text)
-	}
-	if _, err := provider.ImportGroup(text); err != nil {
-		t.Fatal(err)
-	}
-	for _, g := range provider.Groups() {
-		if g.Name == "Imported" && len(g.Accounts) != 0 {
-			t.Fatalf("imported with accounts %v", g.Accounts)
-		}
-	}
-}
-
 // Two groups in a group with the same model, each held to accounts of
 // its own (abcd___1 on Discord: A and B on one provider's model, each
 // group's accounts picked apart, the group over them Until used up), are

@@ -118,7 +118,7 @@ func cloneQuotaGroups(gs []QuotaGroup) []QuotaGroup {
 
 // hasQuotaGroups says p's card reads quota groups.
 func hasQuotaGroups(p Provider) bool {
-	return len(p.QuotaGroups) > 0 && p.Account == nil && p.Key != ""
+	return len(p.QuotaGroups) > 0 && p.Key != ""
 }
 
 // blocksByGroups says one of p's quota groups holds its key when used up,

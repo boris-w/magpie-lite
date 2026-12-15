@@ -350,9 +350,6 @@ func openAIUsage(raw json.RawMessage) (json.RawMessage, bool) {
 
 var finishReasonField = []byte(`"finish_reason"`)
 
-// tidyLine mends one line as the first of a stream.
-func tidyLine(line []byte) []byte { return (&chatTidy{}).line(line) }
-
 func (t *chatTidy) line(line []byte) []byte {
 	if t.dropBlank {
 		t.dropBlank = false

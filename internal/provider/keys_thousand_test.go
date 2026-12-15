@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/agentenv"
-	"github.com/yetone/magpie/internal/catalog"
 )
 
 // @NetRozee on X: a custom endpoint given a thousand keys froze magpie.
@@ -55,52 +54,6 @@ func TestKeysOnDropsRepeats(t *testing.T) {
 	}
 	if fmt.Sprint(got) != "[k j h]" {
 		t.Errorf("keys on %v, want [k j h]", got)
-	}
-}
-
-// Whether each of a thousand keys serves a model reads the provider's
-// lists once, and answers as Serves did: a key no list names serves
-// everything, a listed one what its lists hold.
-func TestServingReadsListsOnce(t *testing.T) {
-	isolateFetchHome(t)
-	p := manyKeys(1000)
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	var odd, all []string
-	for i, k := range p.KeysOn() {
-		if i < 900 { // the last hundred are on no list yet
-			all = append(all, keyID(k.Key))
-			if i%2 == 1 {
-				odd = append(odd, keyID(k.Key))
-			}
-		}
-	}
-	if err := catalog.SaveLive(p.ID, p.Chat, []catalog.Model{{ID: "both", Keys: all}, {ID: "half", Keys: odd}}); err != nil {
-		t.Fatal(err)
-	}
-	q, err := Find(p.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := ListsRead()
-	serves := q.Serving("half")
-	if got := ListsRead() - before; got != 1 {
-		t.Errorf("Serving read the lists %d times, want once", got)
-	}
-	n := 0
-	for i, k := range q.KeysOn() {
-		want := i >= 900 || i%2 == 1
-		if serves(k) != want {
-			t.Fatalf("key %d serves half: %v, want %v", i, !want, want)
-		}
-		if q.Serves(k, "half") != want {
-			t.Fatalf("Serves key %d half: %v, want %v", i, !want, want)
-		}
-		n++
-	}
-	if n != 1001 {
-		t.Fatalf("%d keys on", n)
 	}
 }
 

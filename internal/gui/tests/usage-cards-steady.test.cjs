@@ -63,7 +63,6 @@ function serve(lang, st) {
       return json({ calls: 100, errors: 0, input: 1000, output: 2000, reasoning: 0, unpriced: 0, cost: 1, bucket: "day", series, agents, models, keys: [], path: "" });
     }
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];

@@ -1,9 +1,6 @@
 package provider
 
 import (
-	"bytes"
-	"io"
-	"net/http"
 	"slices"
 
 	"github.com/yetone/magpie/internal/catalog"
@@ -68,54 +65,6 @@ func (p Provider) ZenFreeOnGo(model string) bool {
 // Go's.
 func ZenFreeOnGoURL(u string, proto Protocol) string {
 	return openCodeGoToZenFree(u, proto)
-}
-
-// zenPublicRefusal is an answer from Zen's free tier that turns the key
-// away as a key: 401, 402 (no balance on it) or 403.
-func zenPublicRefusal(status int) bool {
-	return status == http.StatusUnauthorized || status == http.StatusPaymentRequired || status == http.StatusForbidden
-}
-
-// RetryZenFreePublic asks Zen's free tier again signed out, with
-// OpenCode's public key, when it turned away (req, res), a request of an
-// OpenCode Go provider's signed with the user's key, as a key (401, 402,
-// 403): what OpenCode with no key of the user's sends, and what magpie
-// sent before it sent the key. So is one of any OpenCode provider's
-// signed with the OpenCode account's token (opencode_account.go). Zen's
-// answer to that is returned. Any other request or answer is res as it
-// was.
-func RetryZenFreePublic(p Provider, proto Protocol, req *http.Request, res *http.Response, do func(*http.Request) (*http.Response, error)) (*http.Response, error) {
-	// the OpenCode account's token turned away is refreshed before it
-	// goes again (opencode_account.go)
-	openCodeAccountRefused(req, res)
-	if res == nil || !zenPublicRefusal(res.StatusCode) || req.GetBody == nil || !p.atOpenCodeGo() && !openCodeAccountSent(req) || !zenFreeTier(req) ||
-		req.Header.Get("Authorization") == "Bearer "+OpenCodeAnonymousKey {
-		return res, nil
-	}
-	body, err := req.GetBody()
-	if err != nil {
-		return res, nil
-	}
-	sent, _ := io.ReadAll(body)
-	body.Close()
-	again := req.Clone(req.Context())
-	again.Body = io.NopCloser(bytes.NewReader(sent))
-	again.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(sent)), nil }
-	again.ContentLength = int64(len(sent))
-	// signed out, OpenCode asks no Console, so nothing it gave the key
-	// goes (opencode_console.go)
-	openCodeConsoleStrip(again.Header, openCodeSentKey(req))
-	again.Header.Set("Authorization", "Bearer "+OpenCodeAnonymousKey)
-	if again.Header.Get("x-api-key") != "" || proto == Anthropic {
-		again.Header.Set("x-api-key", OpenCodeAnonymousKey)
-	}
-	got, err := do(again)
-	if err != nil {
-		return res, nil
-	}
-	io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
-	res.Body.Close()
-	return got, nil
 }
 
 // withZenFree is ms with Zen's free models added on an OpenCode Go key

@@ -113,8 +113,6 @@ func TestEndpointCatalogOnlyItsOwn(t *testing.T) {
 		// one isn't known, so its maker's (an Anthropic base is kept as its
 		// root, models.dev's has its /v1)
 		{"an endpoint two catalogs share", Provider{ID: "mm", Key: "k", Anthropic: "https://api.minimax.io/anthropic/v1"}, "MiniMax-M3", &minimax},
-		// a subscription's account is priced as its own code says
-		{"a subscription's account", Provider{ID: "sub", Chat: amdEndpoint, Account: &Account{Agent: "codex", User: "u"}}, "Qwen3.8-27B", nil},
 	} {
 		p := normalize(c.p)
 		if c.name != "a catalog the user named" && p.EndpointCatalog() != "" {

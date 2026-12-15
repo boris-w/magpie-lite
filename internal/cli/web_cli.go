@@ -9,25 +9,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yetone/magpie/internal/agent"
-	"github.com/yetone/magpie/internal/daemon"
-	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gui"
-	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/proc"
-	"github.com/yetone/magpie/internal/stats"
 )
 
 // webAddr is where `magpie web` listens unless told: beside the gateway.
 const webAddr = "127.0.0.1:3430"
 
-// webCmd: magpie web [--addr host:port] [--lan] [--no-open] [--gateway]
+// webCmd: magpie web [--addr host:port] [--lan] [--no-open]
 // [--tls-cert <file> --tls-key <file>] —
-// the app's window in a browser, for a computer that can't show the app;
-// --gateway shows it in gateway mode (gui.WebGateway) unless Settings says
-// otherwise; with a certificate the page and the gateway are HTTPS to
-// other computers.
+// the app's window in a browser, for a computer that can't show the app.
 func webCmd(args []string) error {
 	args, err := tlsFlags(args)
 	if err != nil {
@@ -45,29 +37,15 @@ func webCmd(args []string) error {
 			lan = true
 		case a == "--no-open":
 			open = false
-		case a == "--gateway":
-			gui.WebGateway.Store(true)
 		default:
-			return fmt.Errorf("magpie web: unknown %q · magpie web [--addr host:port] [--lan] [--no-open] [--gateway] [--tls-cert <file> --tls-key <file>], MAGPIE_WEB_KEY to keep one key", a)
+			return fmt.Errorf("magpie web: unknown %q · magpie web [--addr host:port] [--lan] [--no-open] [--tls-cert <file> --tls-key <file>], MAGPIE_WEB_KEY to keep one key", a)
 		}
 	}
 	if lan && addr == webAddr {
 		_, port, _ := net.SplitHostPort(webAddr)
 		addr = "0.0.0.0:" + port
 	}
-	if !edition.GatewayOnly {
-		// the service serves the page already: its own, beside the gateway
-		// it serves, is the one to open
-		if a, k := daemon.Web(); a != "" && gateway.ServedBy().Running {
-			link := webLink(a, k)
-			fmt.Println(green.Render("●"), "the magpie service serves this page:", bold.Render(link))
-			fmt.Println(muted.Render("  magpie daemon web off turns it off"))
-			if open {
-				openInBrowser(link)
-			}
-			return nil
-		}
-	}
+
 	// the app serves this page on this port already (Settings › Network
 	// and sharing › Browser access): its own is the one to open
 	if a, k := gui.AppPage(); a != "" && samePort(a, addr) && answers(a) {
@@ -98,28 +76,8 @@ func webCmd(args []string) error {
 		drainOnSignal(gui.ServedGateway(), sig)
 		w.Close()
 	})()
-	if w.ServesGateway() {
-		if !edition.GatewayOnly {
-			// a Remote magpie's skills and prompts, as the app's KeepLinked
-			// reads them (frankittee); another magpie serving the gateway
-			// (the app, the service) reads them itself
-			go library.KeepBorrowing(context.Background(), 30*time.Second)
-		}
-	} else if edition.GatewayOnly {
+	if !w.ServesGateway() {
 		fmt.Println(muted.Render("  this page is not serving the gateway at " + gateway.URL() + ". Check the port in Settings or set MAGPIE_ADDR to a free address."))
-	} else {
-		// another magpie has the gateway (the service, magpie serve, the
-		// app): this page shows its settings and accounts, read from the
-		// same files, and takes the gateway up when that one stops
-		o := gateway.ServedBy()
-		who := "another magpie"
-		if o.Version != "" {
-			who += " (" + o.Version + ")"
-		}
-		fmt.Println(muted.Render("  the gateway on " + gateway.URL() + " is served by " + who + "; this page shows the same settings and accounts, and serves the gateway once that one stops"))
-		if st, err := daemon.Get(); err == nil && st.Running {
-			fmt.Println(muted.Render("  to have the service serve this page itself: magpie daemon web on"))
-		}
 	}
 	printWeb(w)
 	if open {
@@ -252,13 +210,7 @@ func serveCmd(args []string) error {
 	if web == "" {
 		return serve()
 	}
-	if !edition.GatewayOnly {
-		go stats.Run(version, "serve")
-		// the models a Remote magpie's agents are on, as the app follows them
-		go agent.KeepFollowingRemote(context.Background(), 30*time.Second)
-		// and a Remote magpie's skills and prompts (frankittee)
-		go library.KeepBorrowing(context.Background(), 30*time.Second)
-	}
+
 	w, err := gui.StartWeb(web, version)
 	if err != nil {
 		return err

@@ -18,7 +18,7 @@ func TestKeyRouting(t *testing.T) {
 	if who, _ := Authenticate(secret); who.Routing != "" {
 		t.Fatal("a new key has a routing:", who.Routing)
 	}
-	for in, want := range map[string]string{"rotate": "rotate", "Usage": "usage", "smart": "smart", "free": "free", "fit": "fit", "free-cheap": "free-cheap", "drain": "drain", "acme/sticky": "acme/sticky", "follow": "", "": ""} {
+	for in, want := range map[string]string{"rotate": "rotate", "Usage": "usage", "smart": "smart", "free": "free", "fit": "fit", "free-cheap": "free-cheap", "drain": "drain", "follow": "", "": ""} {
 		if _, err := Update("routing-key", Change{Key: id, Routing: in}); err != nil {
 			t.Fatal(in, err)
 		}
@@ -27,7 +27,7 @@ func TestKeyRouting(t *testing.T) {
 		}
 	}
 	Update("routing-key", Change{Key: id, Routing: "rotate"})
-	for _, bad := range []string{"manual", "sideways", "a/b/c"} {
+	for _, bad := range []string{"manual", "sideways", "acme/sticky", "a/b/c"} {
 		if _, err := Update("routing-key", Change{Key: id, Routing: bad}); err == nil {
 			t.Fatalf("%q was taken", bad)
 		}

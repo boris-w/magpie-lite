@@ -43,7 +43,7 @@ func TestImageModelsHidden(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		info := providerInfo(*p, nil)
+		info := providerInfo(*p)
 		if !slices.Equal(info.HiddenDrawers, p.HiddenDrawers) {
 			t.Fatalf("the editor is shown %v, saved %v", info.HiddenDrawers, p.HiddenDrawers)
 		}

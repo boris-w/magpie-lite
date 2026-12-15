@@ -39,7 +39,7 @@ func TestProviderInfoListsAudioModels(t *testing.T) {
 	if err := settings.Save(settings.Settings{ModelIDs: map[string]string{"relay/read-aloud": "voice-vendor"}, ModelNames: map[string]string{"relay/read-aloud": "My voice"}}); err != nil {
 		t.Fatal(err)
 	}
-	b, err := json.Marshal(providerInfo(p, nil))
+	b, err := json.Marshal(providerInfo(p))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,30 +166,5 @@ func TestProviderListPreviewsAudioModels(t *testing.T) {
 	}
 	if len(provider.All()) != 0 {
 		t.Fatal("previewing audio models saved the provider")
-	}
-}
-
-func TestProviderInfoListsCodexDictation(t *testing.T) {
-	sandboxHome(t)
-	p := provider.Provider{
-		ID:        "codex",
-		Name:      "ChatGPT",
-		Responses: provider.CodexBase,
-		Account:   &provider.Account{Agent: "codex", User: "me@example.com"},
-	}
-	b, err := json.Marshal(providerInfo(p, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got struct {
-		TranscribeIDs []string          `json:"transcribeIds"`
-		AudioNames    map[string]string `json:"audioNames"`
-		APIModels     bool              `json:"apiModels"`
-	}
-	if err := json.Unmarshal(b, &got); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(got.TranscribeIDs, []string{provider.CodexTranscriber}) || got.AudioNames[provider.CodexTranscriber] != "Dictation" || !got.APIModels {
-		t.Fatalf("providerInfo(codex) = %s, want codex-transcribe (Dictation) and apiModels=true", b)
 	}
 }

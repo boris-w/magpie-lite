@@ -73,7 +73,6 @@ function server(lang, state, posts) {
       if (what === "subagents/agents") state.subagents = set(state.subagents);
       return json({ ...lib(state), result: { changed: [] } });
     }
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });

@@ -83,7 +83,6 @@ function serve(lang, web, st, log) {
       if ("panel" in b) st.noSavingsPanel = !b.panel;
       return json(settings());
     }
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/gateway/trace") {
       if (url.searchParams.get("wait")) return new Promise(() => {});
       return json({ mine: true, now: new Date().toISOString(), seq: 0, totals: { requests: 0, rerouted: 0, errors: 0 }, routes: [] });

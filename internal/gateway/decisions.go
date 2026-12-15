@@ -121,14 +121,12 @@ func (d *decisionRequest) counted(b []byte) Usage {
 // API with a key (a ChatGPT sign-in's backend has no such route), Azure
 // OpenAI, Vercel AI Gateway, or another magpie, which routes it on.
 func canDecide(p provider.Provider) bool {
-	if p.IsPlugin() {
-		return false
-	}
+
 	if p.IsRemoteMagpie() || p.IsAzure() {
 		return true
 	}
 	base := p.Base(provider.Chat)
-	return p.Account == nil && p.Key != "" && (provider.HostOf(base) == "api.openai.com" || catalog.VercelGateway(base))
+	return p.Key != "" && (provider.HostOf(base) == "api.openai.com" || catalog.VercelGateway(base))
 }
 
 // servesDecision is servesKind's for the Decisions API: a provider that

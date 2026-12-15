@@ -23,13 +23,13 @@ package provider
 import (
 	"bytes"
 	"fmt"
+	"github.com/yetone/magpie/internal/lazyre"
 	"io"
 	"net/http"
 	"slices"
 	"strconv"
 
 	"github.com/yetone/magpie/internal/catalog"
-	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // OpenCodeListEvery is how often, as RefreshEvery writes it, the gateway
@@ -43,7 +43,7 @@ const OpenCodeListEvery = "6h"
 // openCodeCatalog is the models.dev catalog of the OpenCode gateway p is
 // at, opencode-go or opencode; "" for any other provider.
 func (p Provider) openCodeCatalog() string {
-	if p.Account != nil || p.IsPlugin() || !p.IsOpenCode() {
+	if !p.IsOpenCode() {
 		return ""
 	}
 	for _, u := range []string{p.Chat, p.Responses, p.Anthropic, p.Gemini} {
@@ -64,11 +64,6 @@ func (p Provider) withoutOpenCodeDeprecated(ms []catalog.Model) []catalog.Model 
 	}
 	return slices.DeleteFunc(slices.Clone(ms), func(m catalog.Model) bool { return catalog.Deprecated(cat, m.ID) })
 }
-
-// openCodeReplacement is the model OpenCode's 410 for a deprecated model
-// names in its place: "Model hungerg-free has been deprecated. Use step-5
-// instead."
-var openCodeReplacement = lazyre.New(`(?i)\bmodel (\S+) has been deprecated\.?\s*use (\S+?) instead`)
 
 // OpenCodeReplacement adds to an OpenCode gateway's 410 for a deprecated
 // model the name magpie serves its replacement by, when p lists it:
@@ -102,3 +97,8 @@ func OpenCodeReplacement(p Provider, res *http.Response) *http.Response {
 	res.Header.Set("Content-Length", strconv.Itoa(len(b)))
 	return res
 }
+
+// openCodeReplacement is the model OpenCode's 410 for a deprecated model
+// names in its place: "Model hungerg-free has been deprecated. Use step-5
+// instead."
+var openCodeReplacement = lazyre.New(`(?i)\bmodel (\S+) has been deprecated\.?\s*use (\S+?) instead`)

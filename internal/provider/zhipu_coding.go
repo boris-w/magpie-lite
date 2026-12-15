@@ -153,7 +153,7 @@ func withMessage(b []byte, msg string) []byte {
 // is then asked again at the plan's endpoint as this one was.
 func LearnZhipuCoding(p Provider, from string) {
 	coding, ok := ZhipuCodingBase(from)
-	if !ok || p.ID == "" || p.Account != nil {
+	if !ok || p.ID == "" {
 		return
 	}
 	learnMu.Lock()
@@ -167,7 +167,7 @@ func LearnZhipuCoding(p Provider, from string) {
 		if q.ID != p.ID {
 			continue
 		}
-		if q.Account != nil || len(q.Keys) > 0 || q.Key != p.Key || strings.TrimRight(q.Chat, "/") != strings.TrimRight(from, "/") {
+		if len(q.Keys) > 0 || q.Key != p.Key || strings.TrimRight(q.Chat, "/") != strings.TrimRight(from, "/") {
 			return
 		}
 		q.Chat = coding
@@ -199,7 +199,7 @@ const ZhipuSearchPath = "/api/mcp/web_search_prime/mcp"
 // go, and the MCP server serves only a plan's key. A key of another plan
 // than p's (KeyAccount.Plan) is asked at its own: see ZhipuSearchKeys.
 func ZhipuCodingSearch(p Provider) string {
-	if p.Account != nil || p.Key == "" {
+	if p.Key == "" {
 		return ""
 	}
 	b := strings.TrimRight(strings.TrimSpace(p.Chat), "/")
@@ -213,7 +213,7 @@ func ZhipuCodingSearch(p Provider) string {
 // (ZhipuSearchKeys has one), read from the keys themselves: the gateway
 // asks it for every request, and KeysOn is counted per list.
 func ZhipuSearches(p Provider) bool {
-	if p.Key == "" || p.Account != nil {
+	if p.Key == "" {
 		return false
 	}
 	if ZhipuCodingSearch(p) != "" {

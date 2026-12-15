@@ -14,8 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tidwall/gjson"
-
 	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gwtool"
@@ -52,14 +50,6 @@ const searchLimitNote = "No more searches: answer with what was found."
 // searchSpentLine is added to the instructions of a provider that hands
 // its calls on one a round (oneCallARound) once its searches are spent.
 const searchSpentLine = "The web searches for this turn are spent. Answer the request from what they found, and cite the pages you use."
-
-// oneCallARound says p holds its model's turn live across the calls it
-// asks for and hands them on one a round, the rest of a batch held until
-// each is answered: agy-cli, whose agy runs a reply's parallel calls one
-// by one through its MCP server (#7264).
-func oneCallARound(p provider.Provider) bool {
-	return p.PluginProvider() == "agy-cli"
-}
 
 // searchTimeout is how long a search's vendor has to answer; a model's
 // search (modelSearch) has it from when its request went out, each try's
@@ -136,20 +126,8 @@ func searchesItself(p provider.Provider, proto provider.Protocol) bool {
 	// its upstream does (#2027), on an API it has an address for: one with
 	// only a Chat address is a plugin's (chatPluginSearches), never a
 	// custom provider's. Another sign-in's Searches is never read.
-	saidTo := saidToSearch(p) && (proto == provider.Anthropic || proto == provider.Responses) && p.Base(proto) != "" ||
-		proto == provider.Chat && chatPluginSearches(p)
-	if p.Account != nil {
-		// Grok by its id: moved to its plugin, its account is the plugin's;
-		// its plugin beside the built-in (grok-plugin) by the plugin's id.
-		// Copilot's /responses runs web_search itself for every model it
-		// serves there: gpt-5.3-codex, gpt-5.4-mini, gpt-6-luna, grok-4.7
-		// and mai-code-1.1-flash each answered a request offering it with
-		// web_search_call items and cited pages (2026-10-17, a real
-		// account). Translated for magpie's search instead, Codex's every
-		// turn on Copilot lost the relay (echo_ts on Discord).
-		return (p.Account.Agent == "codex" || p.Account.Agent == "copilot" || p.ID == "grok" || p.PluginProvider() == "grok") && proto == provider.Responses ||
-			p.IsPlugin() && saidTo
-	}
+	saidTo := saidToSearch(p) && (proto == provider.Anthropic || proto == provider.Responses) && p.Base(proto) != ""
+
 	if saidTo {
 		return true
 	}
@@ -165,46 +143,10 @@ func saidToSearch(p provider.Provider) bool {
 	return p.Searches || provider.PresetSearches(p)
 }
 
-// chatPluginSearches is whether p is a plugin provider whose only API is
-// chat completions and whose config hook says its upstream runs a client's
-// web search by itself (Cursor's, feature-detected via magpie.chatSearches).
-func chatPluginSearches(p provider.Provider) bool {
-	return p.IsPlugin() && p.Searches && p.Base(provider.Chat) != "" &&
-		p.Base(provider.Anthropic) == "" && p.Base(provider.Responses) == "" &&
-		p.Base(provider.Gemini) == "" && p.Base(provider.CodeAssist) == ""
-}
-
 // googleAccount is a Google sign-in, Gemini CLI's or Antigravity's, which
 // asks Code Assist; a plugin's is left to the plugin.
 func googleAccount(p provider.Provider) bool {
-	return p.Account != nil && (p.Account.Agent == "gemini" || p.Account.Agent == "antigravity") && !p.IsPlugin()
-}
-
-// codeAssistSearches is whether model, on a Google sign-in, searches with
-// Google by itself: Gemini runs googleSearch on Code Assist, but not beside
-// function tools — Antigravity turns the two down together, 400 "Please
-// enable tool_config.include_server_side_tool_invocations to use Built-in
-// tools with Function calling", with that flag set in toolConfig too — so
-// only a request that declares none (searchesFor). One that does is given
-// magpie's search, which the account answers itself (ownSearcher, #757).
-func codeAssistSearches(p provider.Provider, proto provider.Protocol, model string) bool {
-	return proto == provider.CodeAssist && (googleAccount(p) || googlePlugin(p)) && searchModel(model)
-}
-
-// googlePlugin is a plugin whose models are spoken to on Code Assist
-// (its npm @ai-sdk/google) at Google's own host: the Antigravity plugin's
-// account asks daily-cloudcode-pa.googleapis.com, which runs googleSearch
-// for Gemini as a built-in Google sign-in's Code Assist does. Left to
-// magpie's search, a Gemini client's googleSearch never reached it, and
-// the web_search function magpie offered in its place kept the client's
-// URL context out too (daoche_wuzui on X). A plugin at another host is
-// not known to.
-func googlePlugin(p provider.Provider) bool {
-	if !p.IsPlugin() || p.Base(provider.CodeAssist) == "" {
-		return false
-	}
-	h := strings.ToLower(provider.HostOf(p.PluginAPI()))
-	return h == "googleapis.com" || strings.HasSuffix(h, ".googleapis.com")
+	return false
 }
 
 // geminiKeySearches is a provider asked with a key at Google AI Studio's
@@ -215,7 +157,7 @@ func googlePlugin(p provider.Provider) bool {
 // which the provider answers itself (searchesOwn), so the searches spend
 // the user's own Gemini API credit. No other vendor's API is read as one.
 func geminiKeySearches(p provider.Provider) bool {
-	return p.Account == nil && !p.IsPlugin() && !p.IsVertex() && searchesItself(p, provider.Gemini)
+	return !p.IsVertex() && searchesItself(p, provider.Gemini)
 }
 
 // searchModel is a model Code Assist runs googleSearch for: Gemini's, not
@@ -234,7 +176,7 @@ func searchesFor(p provider.Provider, proto provider.Protocol, model string, req
 	if searchesModel(p, proto, model) {
 		return true
 	}
-	return codeAssistSearches(p, proto, model) && (len(req.Tools) == 0 || req.ToolChoice == "none")
+	return false
 }
 
 // searchesModel is searchesItself for one model: a Remote magpie searches
@@ -242,8 +184,7 @@ func searchesFor(p provider.Provider, proto provider.Protocol, model string, req
 // a plugin's upstream for the models it marks (searchTool: the Command
 // Code plan's, #1836), on their Anthropic or Responses API.
 func searchesModel(p provider.Provider, proto provider.Protocol, model string) bool {
-	return searchesItself(p, proto) || proto != provider.Gemini && remoteSearch(p, model) != "" || modelSearches(p, proto, model) ||
-		provider.PluginSearchTool(p, proto, model)
+	return searchesItself(p, proto) || proto != provider.Gemini && remoteSearch(p, model) != "" || modelSearches(p, proto, model)
 }
 
 // searchModels are the models a provider runs web_search for only for some
@@ -270,7 +211,7 @@ var searchModelsHosts = map[string]string{"api.commandcode.ai": "commandcode"}
 // zero-data-retention header (x-cmd-zdr: cmd_zdr_unsupported_tool), so a
 // provider sent that header searches for none.
 func modelSearches(p provider.Provider, proto provider.Protocol, model string) bool {
-	if p.Account != nil || p.Base(proto) == "" {
+	if p.Base(proto) == "" {
 		return false
 	}
 	id := p.Preset
@@ -291,22 +232,10 @@ func modelSearchesAny(p provider.Provider, model string) bool {
 	return slices.ContainsFunc(p.Speaks(), func(proto provider.Protocol) bool { return modelSearches(p, proto, model) })
 }
 
-// pluginSearches is whether p's plugin says model searches the web by
-// itself when asked in plain words (m.searches, as catalog.Model's
-// WebSearch "native"): the gateway asks it with no search tool, and takes
-// what it says with the links in it (searchWith).
-func pluginSearches(p provider.Provider, model string) bool {
-	if !p.IsPlugin() {
-		return false
-	}
-	i := slices.IndexFunc(p.Available(), func(m catalog.Model) bool { return m.ID == model })
-	return i >= 0 && p.Available()[i].WebSearch == searchNative
-}
-
 // searchesAlone is whether model of p searches by itself where the rest
 // of p's models don't: one of searchModels, or a plugin's it marks.
 func searchesAlone(p provider.Provider, model string) bool {
-	return modelSearchesAny(p, model) || pluginSearches(p, model)
+	return modelSearchesAny(p, model)
 }
 
 // partSearcher is a provider of searchModels that searches by itself for
@@ -317,10 +246,8 @@ func searchesAlone(p provider.Provider, model string) bool {
 // searcher picker and magpie's own pick (01huadalang on Discord), and so
 // was every plugin's, Trae's search model among them (01huadalang, 10-20).
 func partSearcher(p provider.Provider) bool {
-	if p.IsPlugin() {
-		return slices.ContainsFunc(p.Available(), func(m catalog.Model) bool { return m.WebSearch == searchNative })
-	}
-	if p.Account != nil || slices.ContainsFunc([]provider.Protocol{provider.Anthropic, provider.Responses, provider.Chat}, func(proto provider.Protocol) bool { return searchesItself(p, proto) }) {
+
+	if slices.ContainsFunc([]provider.Protocol{provider.Anthropic, provider.Responses, provider.Chat}, func(proto provider.Protocol) bool { return searchesItself(p, proto) }) {
 		return false
 	}
 	if _, ok := searchModels[p.Preset]; ok {
@@ -355,32 +282,13 @@ func searchAsked(proto provider.Protocol, body []byte) bool {
 	return f.ok && f.search
 }
 
-// chatWebSearchAsked is whether a Chat body asks for web search in Chat's
-// own fields (web_search_options, or a web_search* tool), which a Chat
-// plugin reads as sent; Google's tool shapes go translated instead, into
-// web_search_options.
-func chatWebSearchAsked(body []byte) bool {
-	if !bodyHas(body, "web_search") {
-		return false
-	}
-	if opt := gjson.GetBytes(body, "web_search_options"); opt.Exists() && opt.Type != gjson.Null {
-		return true
-	}
-	for _, t := range gjson.GetBytes(body, "tools").Array() {
-		if strings.HasPrefix(t.Get("type").String(), "web_search") {
-			return true
-		}
-	}
-	return false
-}
-
 // searchedForIt is whether a relayed request's web search is done by magpie
 // for the provider, which can't be relayed: a body offering it to a model
 // that doesn't search by itself. What is known of the provider is asked
 // first: Codex offers web_search on every turn, and each relayed turn was
 // parsed whole to learn it, for a provider that searches by itself.
 func searchedForIt(ctx context.Context, p provider.Provider, from provider.Protocol, model string, body []byte) bool {
-	chatTranslated := from == provider.Chat && !p.IsRemoteMagpie() && !(chatPluginSearches(p) && chatWebSearchAsked(body))
+	chatTranslated := from == provider.Chat && !p.IsRemoteMagpie()
 	return (chatTranslated || !searchesModel(p, from, model) || magpieSearches(ctx, p)) && searchAsked(from, body)
 }
 
@@ -420,12 +328,7 @@ func searchRank(p provider.Provider) int {
 	switch {
 	case claudeAccount(p):
 		return 0
-	case p.Account != nil && p.Account.Agent == "codex":
-		return 1
-	case p.Account != nil && p.Account.Agent == "copilot":
-		// it searches for its own models only: another's searches would
-		// spend its premium requests, which no one asked for
-		return -1
+
 	case searchesItself(p, provider.Anthropic):
 		return 2
 	case searchesItself(p, provider.Responses):
@@ -449,7 +352,7 @@ func searchRank(p provider.Provider) int {
 // (provider.AskedOnly): never a searcher magpie picks by itself, nor one
 // whose search another magpie may pick by itself (webSearchOf).
 func askedOnlySearcher(p provider.Provider) bool {
-	return p.IsPlugin() && provider.AskedOnly(p.PluginProvider())
+	return false
 }
 
 // manualRelayRank is after every provider magpie picks or falls back to by
@@ -526,10 +429,6 @@ func autoSearcherReady() (provider.Provider, string, bool, bool) {
 		if m == "" || have && (bestReady && !ready || ready == bestReady && r >= top) {
 			continue
 		}
-		if codexSearches(p) {
-			// by the backend's search, which spends no model's tokens
-			m = codexSearchModel
-		}
 		best, model, top, bestReady, have = p, m, r, ready, true
 	}
 	if have {
@@ -576,9 +475,6 @@ func namedSearcher(v string) (*provider.Provider, string, string) {
 	case provider.KimiCodeSearch(p) != "":
 		// it searches with no model
 		return &p, "", ""
-	case model == codexSearchModel && codexSearches(p):
-		// by the ChatGPT backend's search
-		return &p, codexSearchModel, ""
 	}
 	if model != "" && slices.ContainsFunc(searcherModels(p), func(m catalog.Model) bool { return m.ID == model }) && searchableModel(p, model) {
 		return &p, model, ""
@@ -615,7 +511,7 @@ func Searchers() []SearcherChoice {
 		if len(ms) == 0 {
 			continue
 		}
-		out = append(out, SearcherChoice{Provider: p, Small: searcherModel(p), Models: ms, rank: r, ManualOnly: manualOnly, Own: googleAccount(p) || geminiKeySearches(p), Search: codexSearches(p)})
+		out = append(out, SearcherChoice{Provider: p, Small: searcherModel(p), Models: ms, rank: r, ManualOnly: manualOnly, Own: googleAccount(p) || geminiKeySearches(p)})
 	}
 	slices.SortStableFunc(out, func(a, b SearcherChoice) int { return cmp.Compare(a.rank, b.rank) })
 	return out
@@ -665,34 +561,11 @@ type SearcherChoice struct {
 func RelaysSaidToSearch() []provider.Provider {
 	var out []provider.Provider
 	for _, p := range provider.All() {
-		if saidToSearch(p) && p.On() && searchRank(p) < 0 && !chatPluginSearches(p) {
+		if saidToSearch(p) && p.On() && searchRank(p) < 0 {
 			out = append(out, p)
 		}
 	}
 	return out
-}
-
-// smallModel is the provider's cheapest small model of a vendor that
-// searches well, or its cheapest, or its first; only among those keep
-// holds, when it is given. Only a model the user enabled is picked (what
-// agents are offered, Exposed), never one of the rest of the vendor's
-// list: OpenRouter turned away an unpicked anthropic/claude-haiku-5.5 for
-// the user's region (JonahFu on X).
-func smallModel(p provider.Provider, keep func(catalog.Model) bool) string {
-	id, _ := smallReady(p, keep, provider.Chat)
-	return id
-}
-
-// smallReady is smallModel of the models routing would still find an
-// account or key with allowance for, asked on from (spentModel), and
-// ready true; else smallModel of them all, and ready false. A model out
-// of its allowance is only picked when every other is (#1801: Image
-// recognition kept describing with an account out of its allowance, each
-// image refused 429), and so is one whose every account has to be signed
-// in again (provider.SignInNeeded).
-func smallReady(p provider.Provider, keep func(catalog.Model) bool, from provider.Protocol) (string, bool) {
-	c, ready := smallReadyOf(p, smallCands(p, keep), from)
-	return c.id, ready
 }
 
 // smallReadyOf is smallReady of cs, ranked as rankSmall ranks them: the
@@ -710,7 +583,7 @@ func smallReadyOf(p provider.Provider, cs []smallCand, from provider.Protocol) (
 			// every account of p signed out, none is asked: a Claude
 			// sign-in Anthropic refused stayed Image recognition's first
 			// pick, and each image failed on it (@freefcw on X)
-			return c, !p.SignInNeeded()
+			return c, true
 		}
 	}
 	return cs[0], false
@@ -726,21 +599,6 @@ type smallCand struct {
 	large bool
 }
 
-// smallCands is the provider's models smallModel picks among, of those
-// keep holds, in the order it picks them (rankSmall). What the user said
-// of a model named in full (ImageOverride) is their word that the ID is
-// the vendor's own, not one of the shapes guessed at below: their model
-// stays in the pool though its ID carries a namespace colon (a relay's
-// cn:deepseek-v4.1-flash, #4359) or one of the words, and keep has said
-// whether it sees. Only their "it sees" lifts the guess: a "takes no
-// images" says nothing of whether the ID is a vendor's model, and keeps
-// the guess as it was. An ID that starts a group, a found group or, on a
-// subscription, what magpie wrote into its agent, is magpie's own shape
-// whatever the user said of it, and stays out.
-func smallCands(p provider.Provider, keep func(catalog.Model) bool) []smallCand {
-	return smallCandsOf(p, p.Exposed(), keep)
-}
-
 // smallCandsOf is smallCands of exposed, p.Exposed() as the caller read
 // it.
 func smallCandsOf(p provider.Provider, exposed []catalog.Model, keep func(catalog.Model) bool) []smallCand {
@@ -751,7 +609,7 @@ func smallCandsOf(p provider.Provider, exposed []catalog.Model, keep func(catalo
 			continue
 		}
 		// a subscription's list can have what magpie wrote into its agent
-		if strings.HasPrefix(m.ID, provider.GroupPrefix) || strings.HasPrefix(m.ID, provider.AutoPrefix) || (p.Account != nil && strings.Contains(m.ID, "/")) {
+		if strings.HasPrefix(m.ID, provider.GroupPrefix) || strings.HasPrefix(m.ID, provider.AutoPrefix) {
 			continue
 		}
 		if sees, said := provider.ImageOverrideIn(s, p.ID, m.ID); !said || !sees {
@@ -759,11 +617,6 @@ func smallCandsOf(p provider.Provider, exposed []catalog.Model, keep func(catalo
 			if strings.ContainsAny(l, ":~") || slices.ContainsFunc([]string{"nano", "lite", "image", "audio", "tts", "embed", "free"}, func(w string) bool { return strings.Contains(l, w) }) {
 				continue
 			}
-		}
-		if m.ID == provider.CodexAutoReview {
-			// Codex's reviewer, priced free for the reviews it runs, not
-			// a model to ask anything else of
-			continue
 		}
 		if m.Price == nil {
 			// a subscription's list carries no prices: Codex's starts
@@ -795,9 +648,6 @@ type smallKey struct {
 // must hold of a model by the model and the provider alone.
 func keptSmallCands(p provider.Provider, kind string, keep func(catalog.Model) bool) []smallCand {
 	k := smallKey{kind: kind, id: p.ID}
-	if a := p.Account; a != nil {
-		k.agent, k.user, k.plan, k.home = a.Agent, a.User, a.Plan, a.Home
-	}
 	// p is All's: its list as the catalog's entries read it this minute
 	return smallKept.get(k, func() []smallCand { return smallCandsOf(p, p.KeptExposed(), keep) })
 }
@@ -965,7 +815,7 @@ func (s *Server) webSearch(ctx context.Context, query string) (string, []Hit, er
 var errNoSearcher = errors.New("no provider that can search the web, nor a search API, is set up in magpie")
 
 // errSearchOff is a search asked of magpie while plugins/search is off.
-var errSearchOff = errors.New("magpie's web search is off: turn Web search on in magpie's Plugins › Built-in")
+var errSearchOff = errors.New("web search is off › Built-in")
 
 // searchServed is whether plugins/search serves magpie's web search here
 // (the gateway's tool point, gwtool): off, magpie neither offers its
@@ -1080,9 +930,6 @@ func (s *Server) modelSearch(ctx context.Context, query string) (string, []Hit, 
 // turnModel is what c searches with when magpie picks it: a ChatGPT
 // account by the backend's search, another by its small model.
 func turnModel(c SearcherChoice) string {
-	if c.Search {
-		return codexSearchModel
-	}
 	return c.Small
 }
 
@@ -1220,7 +1067,7 @@ func SearcherFailed() (SearchFailure, bool) {
 // allowance, or searches with no model (a Kimi Code plan's service, a
 // ChatGPT account by the backend's search).
 func searcherSpent(p provider.Provider, model string) error {
-	if model == "" || model == codexSearchModel || provider.KimiCodeSearch(p) != "" {
+	if model == "" || provider.KimiCodeSearch(p) != "" {
 		return nil
 	}
 	back, spent := spentModel(p, model, provider.Anthropic, time.Now())
@@ -1458,19 +1305,10 @@ func textCallRound(ask round) round {
 // searchReply turn (e.g. DeepSeek's Fetch API).
 type fetchRoundFunc func(ctx context.Context, a fetchArgs) (string, error)
 
-// searchReply answers req through ask, running the searches its model
-// asks for (when search) and the advisor calls (req.Advisor,
-// advisor_serve.go), and asking it again with what they gave; the client
-// sees one reply. The first round's failure is a status, as another
-// provider may take over.
-func (s *Server) searchReply(w http.ResponseWriter, r *http.Request, from provider.Protocol, p provider.Provider, req *Request, usage *Usage, ask round, search bool) (int, string) {
-	return s.searchReplyWith(w, r, from, p, req, usage, ask, search, nil)
-}
-
 // searchReplyWith is searchReply with an optional gateway-managed web_fetch
 // runner (e.g. DeepSeek's Fetch API).
 func (s *Server) searchReplyWith(w http.ResponseWriter, r *http.Request, from provider.Protocol, p provider.Provider, req *Request, usage *Usage, ask round, search bool, fetchFn fetchRoundFunc) (int, string) {
-	ctx, cancel := context.WithCancel(withWebAccess(context.WithValue(r.Context(), searchForKey{}, &CallFor{Agent: callerOf(r).agent, Model: unprefixed(req.Model)}), req.WebAccess))
+	ctx, cancel := context.WithCancel(context.WithValue(r.Context(), searchForKey{}, &CallFor{Agent: callerOf(r).agent, Model: unprefixed(req.Model)}))
 	defer cancel()
 	ctx = withAdviseFor(ctx, r.Header)
 	q := *req
@@ -1498,7 +1336,7 @@ func (s *Server) searchReplyWith(w http.ResponseWriter, r *http.Request, from pr
 	events := make(chan Event, 16)
 	go func() {
 		defer close(events)
-		s.searchRounds(ctx, &q, tool.Name, fetchT.Name, fetchFn, oneCallARound(p), first, ask, events)
+		s.searchRounds(ctx, &q, tool.Name, fetchT.Name, fetchFn, false, first, ask, events)
 	}()
 	return relay(w, r, from, p.Name, req, events, usage, cancel, nil, func(string, string, bool) {})
 }

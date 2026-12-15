@@ -5,11 +5,13 @@ package main
 import (
 	_ "embed"
 
+	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/cli"
-	"github.com/yetone/magpie/internal/edition"
+	"github.com/yetone/magpie/internal/gwbudget"
+	"github.com/yetone/magpie/internal/gwmw"
+	"github.com/yetone/magpie/internal/masking"
 	"github.com/yetone/magpie/internal/notices"
-
-	_ "github.com/yetone/magpie/plugins/all/lite"
+	"github.com/yetone/magpie/internal/routes"
 )
 
 // version is set at build time: -ldflags "-X main.version=…" (Makefile,
@@ -24,7 +26,13 @@ var version = "dev"
 var thirdParty string
 
 func main() {
-	edition.UseGatewayOnly()
 	notices.Text = thirdParty
+	// These gateway services are always part of Lite. Key limits and
+	// masking still use the policies chosen for each request.
+	gwbudget.Limit(budget.Limiter{})
+	gwmw.Mask(masking.Masker{})
+	for name, strategy := range routes.Builtin {
+		routes.Register(name, strategy)
+	}
 	cli.Main(version)
 }

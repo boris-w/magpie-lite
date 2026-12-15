@@ -29,7 +29,6 @@ import (
 
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/netproxy"
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -293,7 +292,7 @@ func installCmd(ctx context.Context, spec, npx, dir string, own map[string]strin
 	}
 	cmd := proc.CommandContext(ctx, npm, "install", "--prefix", dir, "--no-save", "--no-package-lock", "--no-audit", "--no-fund", "--loglevel=error", spec)
 	cmd.Dir = dir
-	cmd.Env = withVars(plugin.NPMEnv(netproxy.EnvDownloads(os.Environ())), own)
+	cmd.Env = withVars(netproxy.EnvDownloads(os.Environ()), own)
 	return cmd
 }
 
@@ -310,7 +309,7 @@ func npxEnv(command string, env []string, own map[string]string) []string {
 			return env
 		}
 	}
-	return plugin.NPMEnv(env)
+	return env
 }
 
 // withVars is env with each of vars set, in place of what env had under
@@ -334,35 +333,6 @@ func withVars(env []string, vars map[string]string) []string {
 		out = append(out, k+"="+vars[k])
 	}
 	return out
-}
-
-// npmOver is what an npm install run through runInstaller, which starts
-// from magpie's environment, is given over it: the npm registry in use
-// and plugin downloads' proxy, as installCmd's npm has them (#8233).
-// What base has and those take out is emptied first (npm passes over an
-// empty npm_config_*, and an empty proxy is none), then what they set, so
-// the last of a name wins where names are one in any case (Windows).
-func npmOver(base []string) []string {
-	want := plugin.NPMEnv(netproxy.EnvDownloads(base))
-	keys, kvs := map[string]bool{}, map[string]bool{}
-	for _, kv := range want {
-		k, _, _ := strings.Cut(kv, "=")
-		keys[k], kvs[kv] = true, true
-	}
-	var gone, set []string
-	had := map[string]bool{}
-	for _, kv := range base {
-		had[kv] = true
-		if k, _, _ := strings.Cut(kv, "="); k != "" && !keys[k] {
-			gone = append(gone, k+"=")
-		}
-	}
-	for _, kv := range want {
-		if !had[kv] {
-			set = append(set, kv)
-		}
-	}
-	return append(gone, set...)
 }
 
 type npmError struct {

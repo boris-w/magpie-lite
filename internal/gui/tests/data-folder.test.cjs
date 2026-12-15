@@ -44,7 +44,6 @@ function serve(lang, posts, state) {
     if (pathname === "/api/settings") return json(settings);
     if (pathname === "/api/usage/quotas") return json([]);
     if (pathname === "/api/groups") return json({ groups: [], models: [] });
-    if (pathname === "/api/plugins") return json({ plugins: [] });
     if (pathname === "/api/davsync") return json({ on: false });
     if (pathname === "/api/autobackup") return json({ on: false, hours: 24, keep: 7, dir: "~/backups", backups: [] });
     if (pathname === "/api/datafolder") return json(state.view);

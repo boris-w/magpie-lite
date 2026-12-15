@@ -920,84 +920,6 @@ func TestUpstreamNameWildcardStandsWhereverItStands(t *testing.T) {
 	}
 }
 
-// A name given for a provider's every model is not one id for all of them: an
-// Antigravity account is asked for the variant its effort picks, and the name
-// goes with that variant. Filling the "*" in with the model magpie knows
-// would send one id whatever level is asked for, so the effort stops choosing
-// and a relay that serves gemini-3.7-flash-high is asked for the base id it
-// has no answer for.
-func TestUpstreamNameFollowsTheAntigravityVariant(t *testing.T) {
-	fresh(t)
-	var raw []catalog.Model
-	for _, l := range []string{"gemini-3.7-flash-high - Gemini 3.7 Flash (High)", "gemini-3.7-flash-low - Gemini 3.7 Flash (Low)",
-		"gemini-3.7-flash-medium - Gemini 3.7 Flash (Medium)"} {
-		id, name, _ := strings.Cut(l, " - ")
-		raw = append(raw, catalog.Model{ID: id, Name: name})
-	}
-	if err := catalog.SaveLive("antigravity", "", raw); err != nil {
-		t.Fatal(err)
-	}
-	// a wire name is given for a model the provider really serves, so
-	// magpie must be able to find the provider that serves it. The account
-	// is built at runtime and its id is reserved (Save refuses it), so the
-	// test registers the provider under that id in the file directly: the
-	// model a name is keyed by is the family the live list stands for.
-	putProvider(t, map[string]any{
-		"id": "antigravity", "name": "Antigravity", "key": "k",
-		"chat": "https://antigravity.test/v1",
-	})
-	if err := provider.SetUpstreamName("antigravity/*", "vendor-c/*"); err != nil {
-		t.Fatal(err)
-	}
-	ask := func(agent, model, effort string) string {
-		t.Helper()
-		p := provider.Provider{ID: "antigravity", Name: "Antigravity", Account: &provider.Account{Agent: agent}}
-		r := codeAssistRequest(t)
-		r.Thinking, r.Effort = false, effort
-		return modelOf(codeAssistBody(p, r, model, settings.Load().ModelWires))
-	}
-
-	// the level the effort picked is in the name it is asked for by
-	for _, c := range []struct{ effort, want string }{
-		{"high", "vendor-c/gemini-3.7-flash-high"},
-		{"medium", "vendor-c/gemini-3.7-flash-medium"},
-		{"low", "vendor-c/gemini-3.7-flash-low"},
-		{"", "vendor-c/gemini-3.7-flash-high"},
-	} {
-		if got := ask("antigravity", "gemini-3.7-flash", c.effort); got != c.want {
-			t.Errorf("at %q the vendor is asked for %q; want %q — each level by its own name", c.effort, got, c.want)
-		}
-	}
-
-	// a name given for the model itself is that model's, whichever variant
-	// answers for it: the exact key still wins over the provider's
-	if err := provider.SetUpstreamName("antigravity/gemini-3.7-flash", "vendor-c/flash"); err != nil {
-		t.Fatal(err)
-	}
-	for _, effort := range []string{"high", "low"} {
-		if got := ask("antigravity", "gemini-3.7-flash", effort); got != "vendor-c/flash" {
-			t.Errorf("the model's own name at %q: %q; want vendor-c/flash", effort, got)
-		}
-	}
-
-	// a Gemini CLI account has no variants, so the model magpie knows is
-	// what is asked for, under the provider's name
-	if err := provider.SetUpstreamName("antigravity/gemini-3.7-flash", ""); err != nil {
-		t.Fatal(err)
-	}
-	if got := ask("gemini", "gemini-3.7-flash", "high"); got != "vendor-c/gemini-3.7-flash" {
-		t.Errorf("a Gemini CLI account: %q; want vendor-c/gemini-3.7-flash", got)
-	}
-
-	// and with no name given, the envelope goes out as it was built
-	if err := provider.SetUpstreamName("antigravity/*", ""); err != nil {
-		t.Fatal(err)
-	}
-	if got := ask("antigravity", "gemini-3.7-flash", "low"); got != "gemini-3.7-flash-low" {
-		t.Errorf("with nothing given: %q; want the variant as it is", got)
-	}
-}
-
 // A turn's route and its ledger row are two views of the one call, so they
 // have to judge it against one name: on an Antigravity account the call
 // goes out under the variant of the model the effort picks, so a relay that
@@ -1150,40 +1072,6 @@ func TestRouteJudgesTheUpstreamNameByTheAccountAndNotByTheProvidersId(t *testing
 	answers = "vendor-c/gemini-3.7-flash-low"
 	if r := turn(); !r.Swapped {
 		t.Errorf("the relay answered with a level's id: the route says swapped %v", r.Swapped)
-	}
-}
-
-// The id an Antigravity envelope is named with is the id a ledger reads the
-// vendor's reply back against, so it is one rule and not two: a model of the
-// family and one of the family's own variant ids — an id a pick or an
-// agent's model list kept from before the families were one model — each go
-// out at, and are judged against, the same id at every level.
-func TestAntigravityEnvelopeIsNamedAsTheLedgerJudgesIt(t *testing.T) {
-	fresh(t)
-	var raw []catalog.Model
-	for _, l := range []string{"gemini-3.7-flash-high - High", "gemini-3.7-flash-low - Low", "gemini-3.7-flash-medium - Medium"} {
-		id, name, _ := strings.Cut(l, " - ")
-		raw = append(raw, catalog.Model{ID: id, Name: name})
-	}
-	if err := catalog.SaveLive("antigravity", "", raw); err != nil {
-		t.Fatal(err)
-	}
-	for _, model := range []string{"gemini-3.7-flash", "gemini-3.7-flash-high", "gemini-3.7-flash-low"} {
-		for _, effort := range []string{"high", "medium", "low", "minimal", "xhigh", ""} {
-			sent := codeAssistID(model, effort, "antigravity")
-			judged := provider.SentNameIn(nil, "antigravity", model, effort)
-			if sent != judged {
-				t.Errorf("%s at %q goes out as %q and is judged against %q", model, effort, sent, judged)
-			}
-			if usage.Swapped(sent, sent) {
-				t.Errorf("%s at %q: the id the call goes out under is read as another model answering", model, effort)
-			}
-		}
-	}
-	// and a Gemini CLI account is asked for the model magpie knows, which is
-	// what its ledger row reads back too
-	if got := codeAssistID("gemini-3.7-flash", "high", "gemini"); got != "gemini-3.7-flash" {
-		t.Errorf("a Gemini CLI account is asked for %q; want the model magpie knows", got)
 	}
 }
 

@@ -13,7 +13,6 @@ import (
 // key's Gemini (googleSearch) were listed as "magpie", and the other
 // magpie's searcher picker had Codex's models alone.
 func TestRemoteListSaysNativeForEverySearcher(t *testing.T) {
-	claude := provider.Provider{ID: "claude", Name: "Claude", Account: &provider.Account{Agent: "claude", User: "u@example.com"}}
 	studio := provider.Provider{ID: "google", Name: "Google Gemini", Chat: provider.AIStudioChat, Gemini: provider.AIStudioGemini, Key: "k"}
 	vertex := provider.Provider{ID: "google-vertex", Name: "Google Vertex AI", Preset: provider.VertexPreset, Key: "k",
 		Vertex: &provider.Vertex{Location: "global"}}
@@ -23,8 +22,6 @@ func TestRemoteListSaysNativeForEverySearcher(t *testing.T) {
 		model string
 		want  string
 	}{
-		{claude, "claude-haiku-5-5", searchNative},
-		{claude, "claude-opus-5-5", searchNative},
 		{studio, "gemini-4-carbon", searchNative},
 		// googleSearch is Gemini's: an image model on the key doesn't
 		// search, and is searched for by this magpie
@@ -41,7 +38,4 @@ func TestRemoteListSaysNativeForEverySearcher(t *testing.T) {
 	}
 	// a routing group is one this magpie searches for, whatever its
 	// members do
-	if got := webSearchOf(provider.Entry{Provider: &claude, Model: "claude-haiku-5-5", Group: "auto/fast"}, true); got != searchMagpie {
-		t.Errorf("a group of Claude's: web_search %q, want %q", got, searchMagpie)
-	}
 }

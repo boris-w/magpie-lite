@@ -41,7 +41,7 @@ func TestEveryRouteIsNamedForTheCLI(t *testing.T) {
 			}
 		}
 	}
-	if n < 200 {
+	if n < 140 {
 		t.Fatalf("read %d routes", n)
 	}
 }

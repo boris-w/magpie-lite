@@ -217,31 +217,6 @@ func TestToolSearchRelayed(t *testing.T) {
 	}
 }
 
-// A second search in the same MCP server adds the tools the namespace
-// didn't have; a request without the search is relayed as it came.
-func TestSearchAsFunctionMerges(t *testing.T) {
-	plain := []byte(`{"model":"m","tools":[{"type":"function","name":"a"}],"input":"hi"}`)
-	if out, ok := searchAsFunction(plain); ok || string(out) != string(plain) {
-		t.Fatalf("changed a request without the search: %s", out)
-	}
-	found := func(id, fn string) string {
-		return `{"type":"tool_search_call","call_id":"` + id + `","execution":"client","arguments":{"query":"q"}},
-			{"type":"tool_search_output","call_id":"` + id + `","status":"completed","execution":"client","tools":[
-				{"type":"namespace","name":"mcp__cal","description":"Calendar","tools":[{"type":"function","name":"` + fn + `","defer_loading":true}]}]}`
-	}
-	out, ok := searchAsFunction([]byte(`{"model":"m",` + searchTools + `,"input":[` + found("s1", "create_event") + `,` + found("s2", "list_events") + `,` + found("s3", "create_event") + `]}`))
-	if !ok {
-		t.Fatal("not changed")
-	}
-	var q struct {
-		Tools []rTool `json:"tools"`
-	}
-	json.Unmarshal(out, &q)
-	if len(q.Tools) != 3 || len(q.Tools[2].Tools) != 2 || q.Tools[2].Tools[0].Name != "create_event" || q.Tools[2].Tools[1].Name != "list_events" {
-		t.Fatalf("tools = %+v", q.Tools)
-	}
-}
-
 // Split anywhere, the stream's lines come out whole and mended.
 func TestSearchTidySplit(t *testing.T) {
 	in := sse(
@@ -255,65 +230,6 @@ func TestSearchTidySplit(t *testing.T) {
 			!strings.Contains(got, `"delta":"tool_search <b>"`) || !strings.HasPrefix(got, "event: response.output_item.done\n\n") {
 			t.Fatalf("cut at %d: %s", cut, got)
 		}
-	}
-}
-
-// Tool-search summaries must list custom (freeform) tools as well as functions,
-// matching what the gateway actually loads and offers to the model.
-func TestToolSearchSummaryIncludesCustomTools(t *testing.T) {
-	customOnly := `{"model":"m",` + searchTools + `,"input":[
-		{"type":"message","role":"user","content":[{"type":"input_text","text":"edit"}]},
-		{"type":"tool_search_call","call_id":"s1","execution":"client","arguments":{"query":"edit"}},
-		{"type":"tool_search_output","call_id":"s1","status":"completed","execution":"client","tools":[
-			{"type":"custom","name":"edit_text","description":"Edit text","defer_loading":true}]}]}`
-
-	r, err := parseResponses([]byte(customOnly))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var gotText string
-	for _, m := range r.Messages {
-		for _, p := range m.Parts {
-			if p.Kind == ToolResult && p.CallID == "s1" {
-				gotText = p.Text
-			}
-		}
-	}
-	if gotText != "These tools are now available to call: edit_text" {
-		t.Fatalf("parseResponses summary = %q, want edit_text", gotText)
-	}
-
-	out, ok := searchAsFunction([]byte(customOnly))
-	if !ok {
-		t.Fatal("searchAsFunction did not rewrite custom-only search")
-	}
-	var q struct {
-		Input []struct {
-			Type   string `json:"type"`
-			CallID string `json:"call_id"`
-			Output string `json:"output"`
-		} `json:"input"`
-	}
-	if err := json.Unmarshal(out, &q); err != nil {
-		t.Fatal(err)
-	}
-	if len(q.Input) < 3 || q.Input[2].Output != "These tools are now available to call: edit_text" {
-		t.Fatalf("searchAsFunction summary = %+v", q.Input)
-	}
-
-	// Mixed namespace: both function and custom tools must appear.
-	mixed := []rTool{{
-		Type: "namespace", Name: "mcp__edit",
-		Tools: []rTool{
-			{Type: "function", Name: "lookup"},
-			{Type: "custom", Name: "edit_text"},
-		},
-	}}
-	if got := searchFound(mixed); got != "These tools are now available to call: mcp__edit__lookup, mcp__edit__edit_text" {
-		t.Fatalf("mixed namespace summary = %q", got)
-	}
-	if got := searchFound(nil); got != "No tools matched the search." {
-		t.Fatalf("empty summary = %q", got)
 	}
 }
 

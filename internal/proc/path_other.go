@@ -130,39 +130,8 @@ var ProxyVars = []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy
 // the Dock didn't see (timwangdev on X). Only read (LoginEnvKnown).
 var RegistryVars = []string{"BUN_CONFIG_REGISTRY", "NPM_CONFIG_REGISTRY", "npm_config_registry"}
 
-// GeminiKeyVars are the Gemini API variables the login shell is asked for
-// beside them: Antigravity's CLI on a key of the user's own
-// ("modelProvider": "gemini") reads its key and endpoint from the
-// environment a terminal gives it, which magpie opened from the Dock
-// doesn't have, and the Providers page offers that key (provider's
-// readAgySettings). Only read (LoginEnv), never set in magpie's
-// environment: the programs magpie starts don't get them.
-var GeminiKeyVars = []string{"GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"}
-
-// shellVars are the variables shellProbe asks for, in its order. Claude
-// Code's provider switches (agentenv.ClaudeProviders) are only read, as the
-// proxy variables are.
-var shellVars = slices.Concat(agentenv.Vars, ProxyVars, agentenv.ClaudeProviders, RegistryVars, GeminiKeyVars)
-
-// LoginEnv is the value a terminal opened now has for k, one of
-// agentenv.Vars, ProxyVars, agentenv.ClaudeProviders, RegistryVars or
-// GeminiKeyVars: the login shell's, asked as LoginPath asks and with it;
-// "" when the shell has none for it or doesn't say.
-func LoginEnv(k string) string {
-	LoginPath()
-	login.Lock()
-	defer login.Unlock()
-	return login.vars[k]
-}
-
-// LoginEnvKnown is what the login shell last said of k (UserPath or
-// LoginPath asked it), "" when it hasn't been asked or had none; it never
-// asks the shell itself, so a path every page takes doesn't wait on one.
-func LoginEnvKnown(k string) string {
-	login.Lock()
-	defer login.Unlock()
-	return login.vars[k]
-}
+// Read only paths, package registries and network proxy settings.
+var shellVars = slices.Concat(agentenv.Vars, ProxyVars, RegistryVars)
 
 // loginSaid is login.vars as last stored, for LoginEnvSaid.
 var loginSaid atomic.Pointer[map[string]string]
@@ -442,17 +411,6 @@ func askShellRaw(sh, flags, probe string) string {
 	cmd.Env = append(os.Environ(), "MAGPIE_SHELL_PROBE=1")
 	out, _ := cmd.Output()
 	return string(out)
-}
-
-// ShellPath is the PATH the shell sh (zsh, bash, fish) has in a terminal
-// opened now, whether or not it is the login shell; nil when it doesn't
-// say within a few seconds.
-func ShellPath(sh string) []string {
-	p, _ := askShell(sh)
-	if p == "" {
-		return nil
-	}
-	return filepath.SplitList(p)
 }
 
 // shellMark tells shellEnv's answer apart from whatever the profile prints.

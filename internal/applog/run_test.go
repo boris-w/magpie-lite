@@ -1,18 +1,13 @@
 package applog
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"os"
-	"os/exec"
-	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/yetone/magpie/internal/appdir"
 )
 
 // childEnv has the test binary, started again by an unended-run test,
@@ -71,109 +66,6 @@ func TestRunChild(t *testing.T) {
 		time.Sleep(time.Minute)
 	}
 	os.Exit(3)
-}
-
-// runChild runs the test binary as an app run that ends as how says, and
-// answers its pid once it has ended; a run that hangs is killed, as Task
-// Manager would.
-func runChild(t *testing.T, how string) int {
-	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(exe, "-test.run=^TestRunChild$", "-test.count=1")
-	cmd.Env = append(os.Environ(), childEnv+"="+how)
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	if strings.HasPrefix(how, "hang") {
-		sc := bufio.NewScanner(out)
-		for sc.Scan() && !strings.Contains(sc.Text(), "ready") {
-		}
-		if err := cmd.Process.Kill(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	go func() { _, _ = bufio.NewReader(out).WriteTo(discard{}) }()
-	_ = cmd.Wait()
-	return cmd.Process.Pid
-}
-
-type discard struct{}
-
-func (discard) Write(p []byte) (int, error) { return len(p), nil }
-
-// A run that ended without quitting is said so by the next start, with
-// how it ended as far as anything recorded it: a crash of Go's own by its
-// trace's first line, a quit that never finished, and one killed from
-// outside by having left nothing. A run that quit leaves no such line.
-// Each is a real process, ended as the app would be (Yuanshennbon32 on X:
-// magpie "quits by itself" on Windows, and app.log had nothing).
-func TestUnendedRunSaidByNextStart(t *testing.T) {
-	// a fatal error's reason goes to stderr alone, which the child, as an
-	// app opened from its launcher, has none of: on Windows stderr is
-	// pointed at the log (crash_windows.go), elsewhere the trace is named
-	fatal := func(reason string) string {
-		if runtime.GOOS == "windows" {
-			return "it crashed: fatal error: " + reason + " (its trace is above)"
-		}
-		return "it crashed: a fatal error, whose reason went to stderr (its trace is above)"
-	}
-	for _, c := range []struct {
-		how, want string
-	}{
-		{"panic", "it crashed: panic: a panic nothing recovered (its trace is above)"},
-		{"fatal", fatal("stack overflow")},
-		{"maps", fatal("concurrent map writes")},
-		{"hang", "nothing of its own was recorded, so it was ended from outside"},
-		{"hang-quitting", "it began to quit at"},
-		{"quit", ""},
-		{"second", ""},
-	} {
-		t.Run(c.how, func(t *testing.T) {
-			t.Cleanup(Stop)
-			_ = os.Remove(Path())
-			pid := runChild(t, c.how)
-			if _, err := Start("0.1.test", "app"); err != nil {
-				t.Fatal(err)
-			}
-			got := read(t, Path())
-			line := ""
-			for l := range strings.Lines(got) {
-				if strings.Contains(l, " ended without quitting") {
-					line = l
-				}
-			}
-			if c.want == "" {
-				quit := strings.Contains(got, "magpie 0.1.child (pid ") && strings.Contains(got, "ended: quit")
-				if line != "" || c.how == "quit" && !quit {
-					t.Fatalf("a run that quit, or a second launch:\n%s", got)
-				}
-			} else {
-				head := "magpie 0.1.child (app, pid " + itoa(pid) + ", started "
-				if !strings.Contains(line, head) || !strings.Contains(line, c.want) {
-					t.Fatalf("want a line with %q and %q; the log:\n%s", head, c.want, got)
-				}
-			}
-			if _, err := os.Stat(markPath(appdir.Logs(), pid)); !os.IsNotExist(err) {
-				t.Errorf("the ended run's marker is still there: %v", err)
-			}
-			// said once: the start after says nothing of it again
-			Stop()
-			if _, err := Start("0.1.test", "app"); err != nil {
-				t.Fatal(err)
-			}
-			if n := strings.Count(read(t, Path()), "pid "+itoa(pid)+", started"); c.want != "" && n != 1 {
-				t.Errorf("said %d times, want once", n)
-			}
-		})
-	}
 }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }

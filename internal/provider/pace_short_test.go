@@ -115,38 +115,3 @@ func TestShortRatio(t *testing.T) {
 		t.Fatalf("told before measured: %v", r)
 	}
 }
-
-// routing takes a window's whole from the reading, else the one kept
-// across its reset (KeptWhole), so a measured ratio decides the pace.
-func TestRoutedAllowanceKeepsWholes(t *testing.T) {
-	now := time.Now()
-	old := KeptWhole
-	t.Cleanup(func() { KeptWhole = old })
-	var asked []string
-	KeptWhole = func(card, user, line string) *WindowHolds {
-		asked = append(asked, card+"/"+user+"/"+line)
-		if line == "5 hours" {
-			return &WindowHolds{Tokens: 1_000_000}
-		}
-		return nil
-	}
-	ws := []QuotaWindow{
-		{Name: "5 hours", Used: 88, ResetsAt: ptr(now.Add(4*time.Hour + 30*time.Minute)), Span: 5 * time.Hour},
-		{Name: "Week", Used: 40, ResetsAt: ptr(now.Add(100 * time.Hour)), Span: 7 * 24 * time.Hour, Holds: &WindowHolds{Tokens: 20_000_000}},
-	}
-	q := SubscriptionQuota{Provider: "ChatGPT", User: "a@x.com", Windows: ws}
-	a, ok := routedAllowance("codex", "a@x.com", q, now)
-	if !ok {
-		t.Fatal("no allowance")
-	}
-	if q.Windows[0].Holds != nil {
-		t.Fatal("the reading was written to")
-	}
-	if len(asked) != 1 || asked[0] != "ChatGPT/a@x.com/5 hours" {
-		t.Fatalf("asked %v", asked)
-	}
-	// 20:1 measured: 12 / 20 / 4.5h
-	if p, _ := a.Pace("gpt-5.6-sol", now); math.Abs(p-12/20.0/4.5) > 1e-9 {
-		t.Fatalf("pace %v, want the measured 1:20's %v", p, 12/20.0/4.5)
-	}
-}

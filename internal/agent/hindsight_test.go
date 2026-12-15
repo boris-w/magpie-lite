@@ -31,17 +31,3 @@ func TestHindsightIsNamed(t *testing.T) {
 		t.Errorf("Hindsight has no icon file: %v", err)
 	}
 }
-
-// A memory backend is a client, not a configurable agent row
-func TestHindsightHasNoAgentConfig(t *testing.T) {
-	a, _ := FindIn(ClientsIn(nil), "hindsight")
-	if a == nil {
-		t.Fatal("Hindsight isn't a client")
-	}
-	if a.Bin != "" || a.Path != "" || len(a.Fields) != 0 {
-		t.Fatalf("client unexpectedly has an editable agent config: %+v", a)
-	}
-	if a, _ := FindIn(All(), "hindsight"); a != nil {
-		t.Fatal("Hindsight became a configurable agent row")
-	}
-}

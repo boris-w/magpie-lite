@@ -41,7 +41,7 @@ func TestProviderModelCarriesWholeWindow(t *testing.T) {
 	}
 	rows := func(p provider.Provider) map[string]modelJSON {
 		out := map[string]modelJSON{}
-		for _, m := range providerInfo(p, nil).Models {
+		for _, m := range providerInfo(p).Models {
 			out[m.ID] = m
 		}
 		return out

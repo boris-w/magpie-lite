@@ -156,9 +156,7 @@ func SetEndpointPriceRate(id string, endpoint Protocol, rate *float64) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return fmt.Errorf("%s is a subscription: a price rate of an API's own is for a provider of API keys", p.Name)
-	}
+
 	if !slices.Contains(p.RateEndpoints(), endpoint) {
 		return fmt.Errorf("%s has no %s API", p.Name, endpoint)
 	}
@@ -182,9 +180,7 @@ func SetEndpointPriceRate(id string, endpoint Protocol, rate *float64) error {
 // normalEndpointPriceRates is p's rates as they are kept: for the APIs it
 // has, rates that are rates; nil for none, and for a subscription.
 func normalEndpointPriceRates(p Provider) map[string]float64 {
-	if p.Account != nil {
-		return nil
-	}
+
 	var out map[string]float64
 	for k, r := range p.EndpointPriceRates {
 		pr, err := ParseEndpoint(k)

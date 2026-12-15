@@ -280,7 +280,7 @@ func namesOutput(proto provider.Protocol, body []byte) bool {
 // against api.deepseek.com on 2026-10-27: deepseek-flash, effort none, no
 // limit: incomplete at 8192; max_output_tokens 393216: completed at 17602.
 func shortByDefault(p provider.Provider) bool {
-	return p.VendorHost() == "api.deepseek.com"
+	return p.Host() == "api.deepseek.com"
 }
 
 // withOwnOutput is body, in proto's words, asking p's model for the reply
@@ -315,8 +315,7 @@ func fillsOutput(p provider.Provider, to provider.Protocol) bool {
 	if to == provider.Anthropic {
 		return true
 	}
-	return (to == provider.Chat || to == provider.Responses) &&
-		(p.Account == nil || p.IsPlugin())
+	return (to == provider.Chat || to == provider.Responses)
 }
 
 // outputFieldRefused is a request error about the reply limit itself
@@ -511,7 +510,7 @@ func (s *Server) refitOverOutput(ctx context.Context, p provider.Provider, to pr
 // default and count thoughts in max_tokens on both its public and
 // enterprise endpoints.
 func thinksByDefault(p provider.Provider, model string) bool {
-	if strings.HasSuffix(p.VendorHost(), "tencentmaas.com") && strings.Contains(strings.ToLower(model), "deepseek") {
+	if strings.HasSuffix(p.Host(), "tencentmaas.com") && strings.Contains(strings.ToLower(model), "deepseek") {
 		return true
 	}
 	return googleGemini(p, model) && geminiThinksByDefault(model)
@@ -530,13 +529,11 @@ func googleGemini(p provider.Provider, model string) bool {
 	if !strings.Contains(strings.ToLower(model), "gemini") {
 		return false
 	}
-	if p.Account != nil && p.Account.Agent == "copilot" {
-		return true
-	}
-	h := strings.ToLower(p.VendorHost())
+
+	h := strings.ToLower(p.Host())
 	return h == "googleapis.com" || strings.HasSuffix(h, ".googleapis.com") ||
 		h == "githubcopilot.com" || strings.HasSuffix(h, ".githubcopilot.com") ||
-		p.IsVertex() || googleAccount(p) || googlePlugin(p)
+		p.IsVertex()
 }
 
 // geminiThinksByDefault is whether a Gemini model thinks at length on a

@@ -169,33 +169,6 @@ func TestUnseenReasoningTimedFromTheRequest(t *testing.T) {
 	}
 }
 
-// Codex's own models through the ChatGPT backend: a turn whose reasoning
-// is sealed and unsummarized, then a tool call, is timed from the request
-// too, where before it told no speed.
-func TestCodexBackendUnseenReasoningTimedFromTheRequest(t *testing.T) {
-	setup(t, provider.Chat, &fake{t: t})
-	v := &thinking{lead: unseenLead, paced: paced{events: []string{
-		`~data: {"type":"response.output_item.added","item":{"type":"function_call","call_id":"c1","name":"check"}}`,
-		`~data: {"type":"response.function_call_arguments.delta","delta":"{\"path\":"}`,
-		`~data: {"type":"response.function_call_arguments.delta","delta":"\"a.go\"}"}`,
-		`data: {"type":"response.completed","response":{"id":"r1","status":"completed","output":[],"usage":{"input_tokens":5,"output_tokens":420,"output_tokens_details":{"reasoning_tokens":400}}}}`,
-	}, gap: 150 * time.Millisecond}}
-	chatgpt(t, v.ServeHTTP)
-	if code, body := codexPost(t, `{"model":"gpt-5.5","stream":true,"input":"hi"}`); code != 200 {
-		t.Fatalf("%d %s", code, body)
-	}
-	u := lastUsage(t)
-	if u.TTFT < unseenLead.Milliseconds()*3/4 || u.Reasoning != 400 {
-		t.Fatalf("%+v", u)
-	}
-	if u.FirstReasoning <= 0 || u.FirstReasoning > u.TTFT-unseenLead.Milliseconds()/2 {
-		t.Fatalf("sealed reasoning timed from %d ms, the first content %d: %+v", u.FirstReasoning, u.TTFT, u)
-	}
-	if n, w := u.Decode(); n != 420 || w != u.Millis-u.FirstReasoning {
-		t.Fatalf("speed %d/%d; want all 420 over the %d ms from the request: %+v", n, w, u.Millis-u.FirstReasoning, u)
-	}
-}
-
 // What a stream showed of its reasoning, in every protocol, beside what
 // its vendor counted (unseenReasoning).
 func TestUnseenReasoningEvidence(t *testing.T) {

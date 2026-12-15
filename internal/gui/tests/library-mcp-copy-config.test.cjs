@@ -64,7 +64,6 @@ function server(lang, state, posts, copied) {
     }
     if (url.pathname === "/api/copy") { copied.push(req.postDataJSON().text); return json({}); }
     if (url.pathname.startsWith("/api/library/") && req.method() === "POST") return route.fulfill({ status: 500, body: "nothing else is written" });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });
@@ -141,6 +140,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator("#status").filter({ hasText: w("{agent} can't take {names} from a project's file", { agent: "Codex", names: "web" }) }).waitFor();
         assert.deepEqual(posts.shift(), { agent: "codex", names: ["web"] });
         assert.equal(copied.length, 1, "an empty file was copied");
+
+        // A long error message can overlap the next dialog's footer in German.
+        await page.mouse.move(10, 10);
+        await page.locator("#status.err").waitFor({ state: "hidden", timeout: 17000 });
 
         // a server's own editor has it too
         await v.locator(".lib-serverhead .lib-select").click();

@@ -55,7 +55,6 @@ function serve(lang) {
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json(state);
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/providers") return json(providers);
     if (url.pathname === "/api/groups") return json({ models: routed, pools: [], deciders: [], found: false, groups: [group] });
     if (url.pathname === "/api/gateway/trace") {
@@ -134,7 +133,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         b.textContent = "model";
         document.body.append(b);
         const opt = (provider, id, label) => ({ value: provider + "/" + id, label, note: provider, icon: "generic", group: provider, ref: provider + "/" + id });
-        openPicker({ id: "", name: "", fields: [] }, { key: "tellTest", label: "model", value: "", onPick: () => {}, options: [
+        openPicker({ key: "tellTest", label: "model", value: "", onPick: () => {}, options: [
           opt("Our Free Model", "buddy/deepseek-v4.1-flash", "DeepSeek-V4.1-Flash"),
           opt("Our Free Model", "cline/deepseek-v4.1-flash", "DeepSeek-V4.1-Flash"),
           opt("Our Free Model", "buddy/glm-5.2", "GLM-5.2"),
@@ -157,7 +156,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await page.evaluate((tail) => {
         const b = document.querySelector("#tellAnchor");
         const opt = (id) => ({ value: id, label: "DeepSeek V4.1 Flash", icon: "generic", group: "Routing groups", ref: id, free: true });
-        openPicker({ id: "alma", name: "Alma", fields: [] }, { key: "tellCrowd", label: "model", value: "", onPick: () => {}, options: [opt("auto/" + tail), opt(tail)] }, b, { stopPropagation() {} });
+        openPicker({ key: "tellCrowd", label: "model", value: "", onPick: () => {}, options: [opt("auto/" + tail), opt(tail)] }, b, { stopPropagation() {} });
       }, tail);
       await page.locator("#list li:not(.group) .mtell").nth(1).waitFor();
       const crowd = await page.locator("#list li:not(.group)").evaluateAll((ls) => ls.map((l) => {

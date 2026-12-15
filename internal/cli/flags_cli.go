@@ -5,10 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/yetone/magpie/internal/agent"
-	"github.com/yetone/magpie/internal/claudetui"
-	"github.com/yetone/magpie/internal/codexrelay"
 )
 
 // knownFlags is every flag a magpie command takes, by its name before any
@@ -81,9 +77,6 @@ func notFlags(words []string, what string) error {
 // in the library, and a provider's model edits (-id takes one out).
 func passesWords(args []string) bool {
 	switch args[0] {
-	case "mcp", "fast-tools", "claude-mcp-helper", claudetui.Command, claudetui.StatusCommand, codexrelay.Command,
-		"statusline", "tool", "tools", agent.DryRunArg:
-		return true
 	case "library", "lib":
 		return len(args) > 2 && args[1] == "mcp" && (args[2] == "add" || args[2] == "here")
 	case "provider":

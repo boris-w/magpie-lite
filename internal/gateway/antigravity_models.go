@@ -133,35 +133,6 @@ func antigravityOwn(shown []provider.Entry, start string) (int, []string) {
 	return s, antigravityLevels(shown[s].Efforts)
 }
 
-// AntigravityMenuModels is how many models the app's menu takes:
-// AntigravityMenuMax, less the entries the levels of the model it starts
-// on take beyond its first (antigravityFit).
-func AntigravityMenuModels() int {
-	shown, _ := provider.CatalogFor("antigravity")
-	_, own := antigravityOwn(shown, antigravityStartNow())
-	return AntigravityMenuMax - max(len(own)-1, 0)
-}
-
-// AntigravityUnleveled are the models the app's menu lists once by their
-// id though they have levels to pick (antigravityFit gave their levels no
-// room), by the names its picker shows them by. Its picker then has no
-// effort for them, while the ones before them have, with the same
-// efforts on in magpie (Neo on Discord): the Agents page names them.
-func AntigravityUnleveled() []string {
-	shown, _ := provider.CatalogFor("antigravity")
-	var out, labels []string
-	for _, p := range antigravityFit(shown, antigravityStartNow()) {
-		if len(p.levels) > 0 || antigravityLevels(shown[p.i].Efforts) == nil {
-			continue
-		}
-		if labels == nil {
-			labels = provider.LabelsFor("antigravity", shown)
-		}
-		out = append(out, labels[p.i])
-	}
-	return out
-}
-
 // antigravityStartNow is AntigravityStart's model, "" without one.
 func antigravityStartNow() string {
 	if AntigravityStart == nil {
@@ -218,35 +189,6 @@ func antigravityLevels(efforts []string) []string {
 		return nil
 	}
 	return out
-}
-
-// AntigravityModel is the id Antigravity's app is started on for ref, a
-// model or routing group of magpie's (without a level): ref at want, fitted
-// to the levels the app's picker offers it (antigravityFit), else at the
-// level the picker itself starts it on, medium or its weakest; ref as it
-// is when the picker offers it none, as its catalog lists it so.
-func AntigravityModel(ref, want string) string {
-	shown, _ := provider.CatalogFor("antigravity")
-	var levels []string
-	for _, p := range antigravityFit(shown, ref) {
-		if shown[p.i].ID == ref {
-			levels = p.levels
-		}
-	}
-	if len(levels) == 0 {
-		return ref
-	}
-	l := ""
-	if want != "" {
-		l = fitEffort(strings.ToLower(want), levels)
-	}
-	if !slices.Contains(levels, l) {
-		l = levels[0]
-		if slices.Contains(levels, "medium") {
-			l = "medium"
-		}
-	}
-	return ref + ":" + l
 }
 
 // antigravityEntry is e as the app's catalog lists it, by id and name.

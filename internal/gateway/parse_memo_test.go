@@ -3,8 +3,6 @@ package gateway
 import (
 	"bytes"
 	"context"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -26,79 +24,6 @@ func parseMemoBody(tag string) []byte {
 		`{"role":"user","content":"fix it"},` +
 		`{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"path":"a"}}]},` +
 		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"` + strings.Repeat("line of a file\\n", 4000) + `"}]}]}`)
-}
-
-// The turn count (turnOf) and the folder (dirOf, tellWorkPlace) of a
-// request being served are read from one parse of its body, not one each:
-// each decoded every message and tool output of a long conversation again
-// (yg6888 on X: ~1 GB). What they say is what a parse of their own says.
-func TestReadersOfAHeldBodyParseItOnce(t *testing.T) {
-	ctx, done := context.WithCancel(context.Background())
-	defer done()
-	body := parseMemoBody(t.Name())
-	holdBody(ctx, body)
-
-	want, err := parse(provider.Anthropic, bytes.Clone(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantDir := "/work/" + t.Name()
-	if workDir(want) != wantDir {
-		t.Fatalf("the fixture's folder reads %q", workDir(want))
-	}
-	wantTurn, wantWithin := turnIn(want)
-	var turn int
-	var within bool
-	var dir string
-	h := http.Header{}
-	readers := allocated(func() {
-		turn, within = turnOf(provider.Anthropic, body)
-		dir = dirOf(provider.Anthropic, body)()
-		tellWorkPlace(h, provider.Anthropic, body)
-	})
-	if turn != wantTurn || within != wantWithin || turn != 1 || !within {
-		t.Fatalf("turnOf = %d %v, a parse of its own says %d %v", turn, within, wantTurn, wantWithin)
-	}
-	if dir != wantDir {
-		t.Fatalf("dirOf = %q, want %q", dir, wantDir)
-	}
-	if got, _ := url.PathUnescape(h.Get(provider.WorkDirHeader)); got != wantDir {
-		t.Fatalf("tellWorkPlace said %q, want %q", got, wantDir)
-	}
-	whole := allocated(func() { parse(provider.Anthropic, body) })
-	// Under -race, sync.Pool drops a quarter of what is put in it, and
-	// workDirIn's regexps take their matchers (~37 KB for this body) from
-	// one, so the readers' bytes swing by whole matchers: 1.3× to 2.1×
-	// a parse over five tries, against a parse's steady 135 KB.
-	if !raceOn && readers > whole*3/2 {
-		t.Fatalf("turnOf, dirOf and tellWorkPlace allocate %d bytes on a held body, a parse %d: they parse it each", readers, whole)
-	}
-	// and again, nothing: what was read is kept while the body is held
-	if again := allocated(func() { turnOf(provider.Anthropic, body); dirOf(provider.Anthropic, body)() }); again > whole/8 {
-		t.Fatalf("a held body's second readers allocate %d bytes, a parse %d", again, whole)
-	}
-
-	// another protocol's reading of the same bytes is its own
-	if got, want := factsOf(provider.Chat, body), readFacts(provider.Chat, body); got != want {
-		t.Fatalf("a held body read as Chat says %+v, a parse of its own %+v", got, want)
-	}
-	if got := factsOf(provider.Anthropic, body); got.dir != wantDir || got.turn != 1 {
-		t.Fatalf("read as Messages again after Chat: %+v", got)
-	}
-	// a body not held, of the same bytes, is parsed afresh: nothing says
-	// its memory isn't written over
-	clone := bytes.Clone(body)
-	var fresh atomic.Bool
-	seen := func(b []byte) {
-		if unsafe.SliceData(b) == unsafe.SliceData(clone) {
-			fresh.Store(true)
-		}
-	}
-	factsParsed.Store(&seen)
-	defer factsParsed.Store(nil)
-	if factsOf(provider.Anthropic, clone); !fresh.Load() {
-		t.Fatal("a body not held wasn't read: it got a held body's facts")
-	}
 }
 
 // What is kept goes when the request ends, so the body's memory, given to

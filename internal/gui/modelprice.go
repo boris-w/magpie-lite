@@ -136,7 +136,6 @@ func modelPriceRoutes(mux *http.ServeMux) {
 			}
 		}
 		// the Sessions tab's stats are priced when they are read
-		forgetStats()
 		writeJSON(rw, anyModelPrice(model))
 	})
 }

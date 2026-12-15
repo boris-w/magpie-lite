@@ -14,13 +14,11 @@ package library
 // Read at egoist/oi 83bb6e91.
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 
@@ -186,26 +184,4 @@ func oiSecretValue(v string) bool {
 func oiAuthValue(v string) bool {
 	l := strings.ToLower(v)
 	return strings.HasPrefix(l, "bearer ") || strings.HasPrefix(l, "basic ")
-}
-
-// oiMCPKey is the object magpie keeps oi's servers under in path: "" for
-// the format's servers, or mcpServers in a file that has those and no
-// servers, which oi would read in their place.
-func oiMCPKey(path string) string {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	var top map[string]json.RawMessage
-	if json.Unmarshal(b, &top) != nil {
-		return ""
-	}
-	if _, ok := top["servers"]; ok {
-		return ""
-	}
-	var m map[string]json.RawMessage
-	if raw, ok := top["mcpServers"]; ok && json.Unmarshal(raw, &m) == nil && m != nil {
-		return "mcpServers"
-	}
-	return ""
 }

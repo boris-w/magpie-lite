@@ -53,8 +53,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-
-	"github.com/yetone/magpie/internal/edition"
 )
 
 const (
@@ -87,16 +85,6 @@ func Portable() string {
 		}
 	})
 	return portable
-}
-
-// UseExecutable decides again as if magpie ran from exe ("" for an
-// installed magpie, whatever runs): for tests.
-func UseExecutable(exe string) {
-	once.Do(func() {})
-	portable = ""
-	if exe != "" {
-		portable = Resolve(exe)
-	}
 }
 
 // Resolve is the data folder of a magpie run from exe, or "" when it isn't
@@ -218,10 +206,9 @@ func sameAny(dir string, dirs []string) bool {
 // A separate root keeps an installed Magpie's provider files, settings
 // and caches untouched. Portable installations still use their own data/.
 func folderName() string {
-	if edition.GatewayOnly {
-		return "magpie-lite"
-	}
-	return "magpie"
+
+	return "magpie-lite"
+
 }
 
 // installed is the folder an installed magpie keeps its files in, or ""
@@ -363,31 +350,9 @@ func WebView() string {
 	if runtime.GOOS != "windows" {
 		return ""
 	}
-	if edition.GatewayOnly {
-		return filepath.Join(Cache(), "webview2")
-	}
-	exe, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	return noted(filepath.Join(filepath.Dir(exe), WebViewNote))
-}
 
-// WebViewNote is the file beside an installed Windows magpie naming the
-// webview profile it keeps, the one it had where it was downloaded.
-const WebViewNote = "webview-profile"
+	return filepath.Join(Cache(), "webview2")
 
-// noted is the absolute folder the note at path names, "" when there is
-// no such note.
-func noted(path string) string {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	if p := strings.TrimSpace(string(b)); filepath.IsAbs(p) {
-		return p
-	}
-	return ""
 }
 
 // SystemCache is the cache folder the OS names for magpie

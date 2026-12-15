@@ -50,8 +50,6 @@ func TestSignsWithAccessKey(t *testing.T) {
 	noSecret := bed
 	noSecret.SecretAccessKey = ""
 	volc := Provider{ID: "volcengine", Chat: "https://ark.cn-beijing.volces.com/api/coding/v3", AccessKeyID: "AK", SecretAccessKey: "SK"}
-	acct := bed
-	acct.Account = &Account{}
 	for _, c := range []struct {
 		name string
 		p    Provider
@@ -63,7 +61,6 @@ func TestSignsWithAccessKey(t *testing.T) {
 		{"an API key wins", withKey, false},
 		{"no Secret", noSecret, false},
 		{"Volcengine's plan key", volc, false},
-		{"an account", acct, false},
 	} {
 		if got := c.p.SignsWithAccessKey(); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
@@ -168,21 +165,6 @@ func TestBedrockSignMatchesBotocore(t *testing.T) {
 	}
 	if got := req.Header.Get("Authorization"); got != "Bearer ABSKbedrock" || req.Header.Get("X-Amz-Date") != "" {
 		t.Fatalf("with a key: %v", req.Header)
-	}
-}
-
-// The session token, which no form sends back, stays through a sync of the
-// same access key from a magpie that had none, and goes with another key.
-func TestKeepSecretsSessionToken(t *testing.T) {
-	here := Provider{ID: "bedrock", AccessKeyID: "ASIA1", SecretAccessKey: "SK1", SessionToken: "tok"}
-	if got := KeepSecrets(Provider{ID: "bedrock", AccessKeyID: "ASIA1", SecretAccessKey: "SK1"}, here, false); got.SessionToken != "tok" {
-		t.Fatalf("same key: %q", got.SessionToken)
-	}
-	if got := KeepSecrets(Provider{ID: "bedrock", AccessKeyID: "ASIA2", SecretAccessKey: "SK2"}, here, false); got.SessionToken != "" {
-		t.Fatalf("another key took this one's token: %q", got.SessionToken)
-	}
-	if got := KeepSecrets(Provider{ID: "bedrock"}, here, true); got.AccessKeyID != "ASIA1" || got.SecretAccessKey != "SK1" || got.SessionToken != "tok" {
-		t.Fatalf("without keys: %+v", got)
 	}
 }
 

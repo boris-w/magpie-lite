@@ -9,7 +9,6 @@ package provider
 import (
 	"context"
 	"strings"
-	"sync/atomic"
 	"time"
 )
 
@@ -34,24 +33,11 @@ func AccountWindow(account, name string, now time.Time) (start, reset time.Time,
 
 var accountWindowVia = accountWindow
 
-// AccountWindowVia has AccountWindow answer with f until restore is
-// called: a test's accounts and windows, with no reading and no vendor.
-func AccountWindowVia(f func(account, name string, now time.Time) (start, reset time.Time, known bool)) (restore func()) {
-	was := accountWindowVia
-	accountWindowVia = f
-	return func() { accountWindowVia = was }
-}
-
 func accountWindow(account, name string, now time.Time) (start, reset time.Time, known bool) {
 	pid, user, ok := strings.Cut(account, "/")
 	if !ok || pid == "" || user == "" || strings.TrimSpace(name) == "" {
 		return time.Time{}, time.Time{}, false
 	}
-	defer func() {
-		if !known {
-			readAccountWindows(now)
-		}
-	}()
 	c := &lastQuotas
 	c.Lock()
 	c.load()
@@ -100,26 +86,11 @@ func AccountWindowUsed(account, name string, stop float64, now time.Time) (used 
 
 var accountWindowUsedVia = accountWindowUsed
 
-// AccountWindowUsedVia has AccountWindowUsed answer with f until restore
-// is called: a test's shares, with no reading and no vendor.
-func AccountWindowUsedVia(f func(account, name string, stop float64, now time.Time) (used float64, reset time.Time, known bool)) (restore func()) {
-	was := accountWindowUsedVia
-	accountWindowUsedVia = f
-	return func() { accountWindowUsedVia = was }
-}
-
 func accountWindowUsed(account, name string, stop float64, now time.Time) (used float64, reset time.Time, known bool) {
 	pid, user, ok := strings.Cut(account, "/")
 	if !ok || pid == "" || user == "" || strings.TrimSpace(name) == "" {
 		return 0, time.Time{}, false
 	}
-	var readAt time.Time
-	defer func() {
-		age := now.Sub(readAt)
-		if !known || age >= 10*time.Minute || (age >= time.Minute && used >= stop-20) {
-			readAccountWindows(now)
-		}
-	}()
 	c := &lastQuotas
 	c.Lock()
 	c.load()
@@ -128,7 +99,6 @@ func accountWindowUsed(account, name string, stop float64, now time.Time) (used 
 	if !had {
 		return 0, time.Time{}, false
 	}
-	readAt = e.At
 	for _, w := range e.Q.Windows {
 		// a text row's Used is no reading
 		if w.Text || !sameWindowName(w, name) {
@@ -182,7 +152,7 @@ type KeyWindow struct {
 func KeyWindows(ctx context.Context, now time.Time) []KeyWindow {
 	var out []KeyWindow
 	names := AccountNames()
-	for _, q := range SubscriptionUsage(ctx) {
+	for _, q := range Allotted(ctx) {
 		if q.User == "" || q.From != "" || q.GatewayKey != nil {
 			continue
 		}
@@ -208,24 +178,3 @@ func KeyWindows(ctx context.Context, now time.Time) []KeyWindow {
 
 // accountWindowsAsked is when readAccountWindows last began a read,
 // UnixNano.
-var accountWindowsAsked atomic.Int64
-
-// readAccountWindows reads the accounts' allowances again in the
-// background, at most once a minute, without waiting for it.
-var readAccountWindows = func(now time.Time) {
-	last := accountWindowsAsked.Load()
-	if now.UnixNano()-last < int64(time.Minute) && now.UnixNano() >= last {
-		return
-	}
-	if accountWindowsAsked.CompareAndSwap(last, now.UnixNano()) {
-		go readAccounts() // never under the caller's locks
-	}
-}
-
-// readAccounts begins a read of every account's allowances and waits
-// for nothing.
-var readAccounts = func() {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	SubscriptionUsage(ctx)
-}

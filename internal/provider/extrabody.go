@@ -73,25 +73,6 @@ func (e *ExtraBody) UnmarshalJSON(b []byte) error {
 // system prompt and instructions, its tools.
 var ExtraBodyReserved = []string{"model", "stream", "messages", "input", "contents", "system", "systemInstruction", "system_instruction", "instructions", "tools"}
 
-// codexOwned are the fields of a ChatGPT account's request that extraBody
-// can't set beside ExtraBodyReserved: codexBody sets them on every request
-// as Codex CLI does (tool_choice the client's own when it sent one), and
-// the backend turns a request away without them
-// (store true, a request that keeps nothing without its sealed reasoning).
-var codexOwned = []string{"store", "tool_choice", "include"}
-
-// extraBodyTakes says p's requests take extraBody's fields, and which
-// fields beside ExtraBodyReserved it can't set.
-func (p Provider) extraBodyTakes() (owned []string, ok bool) {
-	switch {
-	case p.Account == nil:
-		return nil, true
-	case p.Account.Agent == "codex":
-		return codexOwned, true
-	}
-	return nil, false
-}
-
 // SessionPlaceholder is what a string value of extraBody writes for the
 // conversation's id.
 const SessionPlaceholder = "${sessionId}"
@@ -151,8 +132,7 @@ func cleanExtraBody(e ExtraBody) ExtraBody {
 // ${threadId}, its Subagent for ${subagentId}. A body that isn't a JSON
 // object goes as it came.
 func (p Provider) WithExtraBody(body []byte, c Conversation) []byte {
-	owned, takes := p.extraBodyTakes()
-	if len(p.ExtraBody) == 0 || !takes {
+	if len(p.ExtraBody) == 0 {
 		return body
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
@@ -164,7 +144,7 @@ func (p Provider) WithExtraBody(body []byte, c Conversation) []byte {
 	changed := false
 	for k, raw := range p.ExtraBody {
 		n, forced := extraName(k)
-		if n == "" || slices.Contains(ExtraBodyReserved, n) || slices.Contains(owned, n) {
+		if n == "" || slices.Contains(ExtraBodyReserved, n) {
 			continue
 		}
 		if _, has := m[n]; has && !forced {
@@ -196,9 +176,6 @@ func (p Provider) WithExtraBody(body []byte, c Conversation) []byte {
 // provider is sent at it when it is Ultrafast: fast is never sent slower
 // than the user asked of the provider (the gateway's member tries).
 func (p Provider) ExtraTier() (tier string, forced bool) {
-	if _, takes := p.extraBodyTakes(); !takes {
-		return "", false
-	}
 	for k, raw := range p.ExtraBody {
 		n, f := extraName(k)
 		if n != "service_tier" {

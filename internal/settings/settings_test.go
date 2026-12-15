@@ -45,18 +45,6 @@ func TestRoundTrip(t *testing.T) {
 	if Save(Settings{Currency: "eur"}) == nil {
 		t.Fatal("bad currency accepted")
 	}
-	if Load().SessionTerminal != "" {
-		t.Fatal("the system handler should be the default")
-	}
-	if err := Save(Settings{SessionTerminal: "com.mitchellh.ghostty"}); err != nil || Load().SessionTerminal != "com.mitchellh.ghostty" {
-		t.Fatalf("session terminal not kept: %v", err)
-	}
-	if err := Save(Settings{SessionTerminal: "system"}); err != nil || Load().SessionTerminal != "system" {
-		t.Fatalf("system terminal not kept: %v", err)
-	}
-	if Save(Settings{SessionTerminal: "Ghostty; rm -rf /"}) == nil {
-		t.Fatal("bad terminal app id accepted")
-	}
 	// the text size is the system's default until one of the sizes is chosen
 	if Save(Settings{}) != nil || Load().TextSize != DefaultTextSize() {
 		t.Fatalf("default text size: %+v", Load())
@@ -73,33 +61,6 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if filepath.Base(Path()) != "settings.json" {
 		t.Fatal(Path())
-	}
-	if Save(Settings{CodexWarmup: "week"}) != nil || Load().CodexWarmup != "week" {
-		t.Fatal("codex warm-up not kept")
-	}
-	if Save(Settings{CodexWarmup: "off"}) != nil || Load().CodexWarmup != "" {
-		t.Fatal("off is off")
-	}
-	if Save(Settings{CodexWarmup: "daily"}) == nil {
-		t.Fatal("bad codex warm-up accepted")
-	}
-	if Save(Settings{ClaudeWarmup: "all"}) != nil || Load().ClaudeWarmup != "all" {
-		t.Fatal("claude warm-up not kept")
-	}
-	if Save(Settings{ClaudeWarmup: "hourly"}) == nil {
-		t.Fatal("bad claude warm-up accepted")
-	}
-	// a time of day to start the 5-hour windows at, as 06:00 however given
-	if Save(Settings{CodexWarmAt: "6:00", ClaudeWarmAt: "21:30:00"}) != nil || Load().CodexWarmAt != "06:00" || Load().ClaudeWarmAt != "21:30" {
-		t.Fatalf("warm-up times not kept: %+v", Load())
-	}
-	for _, bad := range []string{"25:00", "6am", "06:60"} {
-		if Save(Settings{CodexWarmAt: bad}) == nil {
-			t.Fatalf("bad time %q accepted", bad)
-		}
-	}
-	if Save(Settings{}) != nil || Load().CodexWarmAt != "" {
-		t.Fatal("no time is off")
 	}
 	// the menu bar's usage: every 3 minutes unless told, left or used
 	if s := Load(); s.TrayUsageEvery != 3 || s.QuotaLeft {
@@ -142,48 +103,26 @@ func TestMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	Migrate()
-	fi, err := os.Stat(filepath.Join(cfg, "magpie", "providers.json"))
+	fi, err := os.Stat(filepath.Join(cfg, "magpie-lite", "providers.json"))
 	if err != nil || runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 { // Windows has no such bits
 		t.Fatalf("providers.json not copied with its mode: %v %v", fi, err)
 	}
-	if _, err := os.Stat(filepath.Join(cfg, "magpie", "sub", "x")); err != nil {
+	if _, err := os.Stat(filepath.Join(cfg, "magpie-lite", "sub", "x")); err != nil {
 		t.Fatal("nested file not copied")
 	}
 	if _, err := os.Stat(old); err != nil {
 		t.Fatal("the old folder must stay")
 	}
-	if _, err := os.Stat(filepath.Join(cache, "magpie")); err == nil {
+	if _, err := os.Stat(filepath.Join(cache, "magpie-lite")); err == nil {
 		t.Fatal("no old cache, so no new one")
 	}
 	// a second run must not touch an existing folder
-	if err := os.WriteFile(filepath.Join(cfg, "magpie", "providers.json"), []byte("new"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg, "magpie-lite", "providers.json"), []byte("new"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	Migrate()
-	if b, _ := os.ReadFile(filepath.Join(cfg, "magpie", "providers.json")); string(b) != "new" {
+	if b, _ := os.ReadFile(filepath.Join(cfg, "magpie-lite", "providers.json")); string(b) != "new" {
 		t.Fatal("existing folder overwritten")
-	}
-}
-
-func TestArrange(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	s := Settings{AgentOrder: []string{"codex", "gone", "claude", "codex"}, AgentsHidden: []string{"crush"}}
-	if err := Save(s); err != nil {
-		t.Fatal(err)
-	}
-	s = Load()
-	if strings.Join(s.AgentOrder, ",") != "codex,gone,claude" {
-		t.Fatalf("order kept as %v", s.AgentOrder)
-	}
-	// an agent the order doesn't name follows, in the order it came
-	shown, hidden := Arrange(s, []string{"claude", "gemini", "crush", "codex", "pi"}, func(x string) string { return x })
-	if strings.Join(shown, ",") != "codex,claude,gemini,pi" || strings.Join(hidden, ",") != "crush" {
-		t.Fatalf("arranged %v, hidden %v", shown, hidden)
-	}
-	// the rest of the settings leave it as it is
-	s.Theme = "dark"
-	if Save(s) != nil || len(Load().AgentsHidden) != 1 {
-		t.Fatal("arrangement lost")
 	}
 }
 
@@ -321,7 +260,6 @@ func TestSettingsPageSaveKeepsWhatOtherPagesSet(t *testing.T) {
 		t.Fatal(err)
 	}
 	cur := Load()
-	in.AgentOrder, in.AgentsHidden, in.AgentsShown = cur.AgentOrder, cur.AgentsHidden, cur.AgentsShown
 	in.Window = cur.Window
 	in.Visible = cur.Visible
 	CarryPerModel(&in, &cur)
@@ -556,53 +494,5 @@ func TestDefaultTextSize(t *testing.T) {
 	}
 	if orig() != want {
 		t.Fatalf("on %s the default is %d, want %d", runtime.GOOS, orig(), want)
-	}
-}
-
-// The models folder is this computer's: settings that come from another
-// computer's sync keep the one set here, and it is saved and cleared on its
-// own.
-func TestRedactModelDirKept(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := SetRedactModelDir("/models"); err != nil {
-		t.Fatal(err)
-	}
-	cur := Load()
-	if cur.RedactModelDir != "/models" {
-		t.Fatalf("not saved: %q", cur.RedactModelDir)
-	}
-	from := Settings{RedactModelDir: "D:\\their-disk"}
-	from.KeepOwn(cur)
-	if from.RedactModelDir != "/models" {
-		t.Fatalf("a sync took the folder: %q", from.RedactModelDir)
-	}
-	if err := SetRedactModelDir(""); err != nil || Load().RedactModelDir != "" {
-		t.Fatalf("cleared: %v %q", err, Load().RedactModelDir)
-	}
-}
-
-// Where Privacy Filter runs is this computer's too: a GPU's id from
-// another computer's sync names a card this one may not have.
-func TestRedactModelDeviceKept(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := SetRedactModelDevice("Vulkan1"); err != nil {
-		t.Fatal(err)
-	}
-	cur := Load()
-	if cur.RedactModelDevice != "Vulkan1" {
-		t.Fatalf("not saved: %q", cur.RedactModelDevice)
-	}
-	from := Settings{RedactModelDevice: "cpu"}
-	from.KeepOwn(cur)
-	if from.RedactModelDevice != "Vulkan1" {
-		t.Fatalf("a sync took the device: %q", from.RedactModelDevice)
-	}
-	none := Settings{}
-	none.KeepOwn(Settings{})
-	if none.RedactModelDevice != "" {
-		t.Fatalf("unset became %q", none.RedactModelDevice)
-	}
-	if err := SetRedactModelDevice(""); err != nil || Load().RedactModelDevice != "" {
-		t.Fatalf("cleared: %v %q", err, Load().RedactModelDevice)
 	}
 }

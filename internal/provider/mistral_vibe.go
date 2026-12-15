@@ -47,7 +47,7 @@ var mistralAsking struct {
 // so does a key whose kind whoami hasn't told: which budget a key spends
 // is the key's, and a Studio key's request isn't made Vibe's on a guess.
 func (p Provider) VibeAttributed(ctx context.Context, url string, body []byte) []byte {
-	if p.Account != nil || p.IsPlugin() || p.Key == "" || !(p.Preset == "mistral" || p.Host() == "api.mistral.ai") {
+	if p.Key == "" || !(p.Preset == "mistral" || p.Host() == "api.mistral.ai") {
 		return body
 	}
 	path, _, _ := strings.Cut(url, "?")
@@ -172,12 +172,4 @@ func insertAfter(body []byte, i int, member string) []byte {
 	out = append(out, body[:i+1]...)
 	out = append(out, member+sep...)
 	return append(out, body[i+1:]...)
-}
-
-// MistralKeyKindForTest has whoami's answer for key known as kind ("chat",
-// "api"), and forgets it when restore is called.
-func MistralKeyKindForTest(key, kind string) (restore func()) {
-	h := sha256.Sum256([]byte(key))
-	mistralKeyKinds.Store(h, kind)
-	return func() { mistralKeyKinds.Delete(h) }
 }

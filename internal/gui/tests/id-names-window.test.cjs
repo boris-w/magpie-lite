@@ -37,7 +37,6 @@ function serve(lang) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light", textSize: 100, idNames: true } });
     if (url.pathname === "/api/settings") return json({ lang, theme: "light", textSize: 100, idNames: true, plainOwnNames: true, version: "0.1.400", gateway: "http://127.0.0.1:3425" });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/providers") return json(providers());
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [], models: [] });

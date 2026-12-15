@@ -434,19 +434,6 @@ func setModelImage(ref string, images *bool) (bool, error) {
 	return true, nil
 }
 
-// SetModelAPI says which one of a provider's APIs a model is asked on —
-// chat, responses, anthropic or gemini — for a relay whose one key serves some of
-// its models on one and others on another (01huadalang on Discord: 有的供应商
-// 一个 api 里有很多模型但是不同协议); "" leaves it to the vendor's list and
-// the URLs the provider has, as before. It must be an API the provider has
-// a URL for: a preset's or a subscription's as well as a custom
-// provider's, when it has more than one (01huadalang: OpenCode Go's
-// deepseek-v4.1-flash answers on Responses too, and magpie asked it on
-// chat alone).
-func SetModelAPI(ref, api string) error {
-	return touchedIf(setModelAPI(ref, api))
-}
-
 func setModelAPI(ref, api string) (bool, error) {
 	p, model, err := splitRef(ref)
 	if err != nil {
@@ -543,7 +530,7 @@ func (p Provider) TakesDecideAPI() bool {
 // DecideAPIKind reports whether p is a provider whose models could be set
 // to be asked on System One once it has a URL for it there.
 func (p Provider) DecideAPIKind() bool {
-	return p.Account == nil && !p.IsRemoteMagpie() && !p.IsVertex()
+	return !p.IsRemoteMagpie() && !p.IsVertex()
 }
 
 // decideSet reports whether the user set p's model to be asked on System
@@ -1283,11 +1270,6 @@ func SuffixMode() string { return suffixModeOf(settings.Load(), "") }
 // own mode (AgentSuffix), else SuffixMode.
 func SuffixModeFor(agent string) string { return suffixModeOf(settings.Load(), agent) }
 
-// AgentSuffix is the agent's own mode, "" when it follows every agent's.
-func AgentSuffix(agent string) string {
-	return settings.Shared().AgentSuffix[suffixKey(agent)]
-}
-
 // suffixKey is the id an agent's own mode is kept by: a WSL copy and a
 // named profile (omp#work) keep their lists by the agent's, as
 // Agent.ListsFor does
@@ -1315,40 +1297,6 @@ func suffixModeOf(s settings.Settings, agent string) string {
 		return SuffixOwn
 	}
 	return SuffixOn
-}
-
-// SetAgentSuffix gives the agent of that id a Provider in model names of
-// its own, mode (SuffixOn, SuffixOwn, SuffixOff, SuffixID or SuffixFirst), over the one for every
-// agent; "" takes it away, and the agent follows that one again. The
-// agents are told when it changes.
-func SetAgentSuffix(agent, mode string) error {
-	agent = suffixKey(agent)
-	if agent == "" {
-		return errors.New("no agent")
-	}
-	switch mode {
-	case "", SuffixOn, SuffixOwn, SuffixOff, SuffixID, SuffixFirst:
-	default:
-		return fmt.Errorf("provider in model names: on, own, off, id, first or \"\" for every agent's, not %q", mode)
-	}
-	s := settings.Load()
-	if s.AgentSuffix[agent] == mode {
-		return nil
-	}
-	s.AgentSuffix = maps.Clone(s.AgentSuffix)
-	if mode == "" {
-		delete(s.AgentSuffix, agent)
-	} else {
-		if s.AgentSuffix == nil {
-			s.AgentSuffix = map[string]string{}
-		}
-		s.AgentSuffix[agent] = mode
-	}
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	catalog.Touched()
-	return nil
 }
 
 // SetSuffixMode has the agents' model lists name models as mode says (see
@@ -1385,68 +1333,6 @@ func SetSuffixMode(mode string) error {
 	return nil
 }
 
-// SetCodexAgentsV1 turns settings.CodexAgentsV1 on or off, and has Codex's
-// lists written and asked for again.
-func SetCodexAgentsV1(on bool) error {
-	s := settings.Load()
-	if s.CodexAgentsV1 == on {
-		return nil
-	}
-	s.CodexAgentsV1 = on
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	catalog.Touched()
-	return nil
-}
-
-// SetCodexAutoReview sets settings.CodexAutoReview, the model Codex's
-// auto-review runs on ("" for Codex's own pick), and has Codex's lists
-// written and asked for again.
-func SetCodexAutoReview(id string) error {
-	s := settings.Load()
-	if s.CodexAutoReview == id {
-		return nil
-	}
-	s.CodexAutoReview = id
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	catalog.Touched()
-	return nil
-}
-
-// SetCodexImages sets settings.CodexImages, where Codex's own image tool
-// draws: "" on the ChatGPT accounts, settings.CodexImagesSession on the
-// conversation's provider, or an image model's id.
-func SetCodexImages(id string) error {
-	s := settings.Load()
-	if s.CodexImages == id {
-		return nil
-	}
-	s.CodexImages = id
-	return settings.Save(s)
-}
-
-// SetCodexAsyncCompact sets Codex's background compaction
-// (settings.CodexAsyncCompact) and the share of a model's window it starts
-// at, 1–100 or 0 for Codex's own, and has Codex's config written again.
-func SetCodexAsyncCompact(on bool, percent int) error {
-	if percent < 0 || percent > 100 {
-		return fmt.Errorf("Codex compacts in the background past 1 to 100%% of a model's window, not %d%%", percent)
-	}
-	s := settings.Load()
-	if s.CodexAsyncCompact == on && s.CodexAsyncCompactPercent == percent {
-		return nil
-	}
-	s.CodexAsyncCompact, s.CodexAsyncCompactPercent = on, percent
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	catalog.Touched()
-	return nil
-}
-
 // SetFullContext turns settings.FullContext on or off: Codex and Claude
 // Code are told a model's whole window, or the working one, again. Either
 // way Default window (settings.DefaultWindow) is off.
@@ -1475,15 +1361,6 @@ func setWholeWindow(on, listed bool) error {
 	return nil
 }
 
-// SetPlainNames has the agents' model lists name models by their names
-// alone (see Labels), or with their providers' again, and the agents told.
-func SetPlainNames(on bool) error {
-	if on {
-		return SetSuffixMode(SuffixOff)
-	}
-	return SetSuffixMode(SuffixOn)
-}
-
 // ModelNames are the names the user gave the provider's models, by model id.
 func (p Provider) ModelNames() map[string]string {
 	out := map[string]string{}
@@ -1494,10 +1371,6 @@ func (p Provider) ModelNames() map[string]string {
 	}
 	return out
 }
-
-// EffortsOf is the reasoning levels one of a provider's listed models has,
-// before any the user left out.
-func EffortsOf(m catalog.Model) []string { return effortsOf(m) }
 
 // serves reports whether model is one of the provider's, listed or exposed:
 // a name given to a model it doesn't have would never be shown.
@@ -1558,21 +1431,6 @@ func UpstreamNameIn(wires map[string]string, pid, model string) string {
 		return model
 	}
 	return strings.ReplaceAll(n, "*", model)
-}
-
-// UpstreamNameAs is UpstreamName for a request that goes out asking for sent,
-// which is not always the model magpie knows: an Antigravity account is asked
-// for the variant of it the effort picks, and that is the id the body carries.
-// The two levels of the lookup are kept apart, since they are about different
-// things. A name given for the model itself is the model's, whichever variant
-// answers for it, so a "*" in it is that model and not the variant: the vendor
-// is asked for the model by the name its owner gave, as it is everywhere else
-// in magpie, and not for a "*" it never heard of. A "*" in the provider's own
-// name is whatever the request is going out under, so one name for a provider
-// asks for gemini-3.7-flash-high and gemini-3.7-flash-low each by its own,
-// rather than for the one id whatever level the effort picked.
-func UpstreamNameAs(p Provider, model, sent string) string {
-	return UpstreamNameAsIn(settings.Load().Wires(), p.ID, model, sent)
 }
 
 // UpstreamNameAsIn is UpstreamNameAs over a settings' ModelWires already
@@ -1784,9 +1642,6 @@ func SetUpstreamName(ref, name string) error {
 	if model != "*" && !p.serves(model) {
 		return fmt.Errorf("%s has no model %s (magpie provider %s lists them)", p.ID, model, p.ID)
 	}
-	if p.asksOwnBackend() {
-		return fmt.Errorf("%s is %s's own account: magpie asks it for the model by the id it knows, so there is no upstream name to give it", p.Name, p.Account.Agent)
-	}
 	s := settings.Load()
 	if s.ModelWires == nil {
 		s.ModelWires = map[string]string{}
@@ -1889,28 +1744,4 @@ func (p Provider) UpstreamNames() map[string]string {
 		}
 	}
 	return out
-}
-
-// asksOwnBackend reports whether p is a signed-in account magpie reaches
-// through that agent's own backend rather than through a vendor API: the
-// request goes out carrying the model id the agent already knows, with no
-// model field for magpie to name differently, so a wire name given for one
-// of its models would never be sent. It is the account dispatch in
-// internal/gateway that decides which agents those are, so this and that
-// have to keep saying the same thing — a name accepted for an account the
-// gateway asks its own way is a name never sent — and
-// TestAsksOwnBackendAgreesWithTheGatewayDispatch reads the dispatch itself
-// rather than a list written out a second time to keep them so.
-//
-// Codex is deliberately not among them: it is served by the ChatGPT backend
-// (codex_backend.go), which has no provider id to key a name by.
-func (p Provider) asksOwnBackend() bool {
-	if p.Account == nil {
-		return false
-	}
-	switch p.Account.Agent {
-	case "claude":
-		return true
-	}
-	return false
 }

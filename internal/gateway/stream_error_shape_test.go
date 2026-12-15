@@ -113,7 +113,7 @@ func TestMalformedStreamErrorsFailTheReply(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			shapeUpstream(t, c.proto, c.body)
-			code, body := post(t, "/backend-api/codex/responses", shapeRequest)
+			code, body := post(t, "/v1/responses", shapeRequest)
 			typ, status, msg, _ := responsesEnd(body)
 			if code == 200 && (typ != "response.failed" || status != "failed") {
 				t.Fatalf("ended %s %q, want response.failed: %s", typ, status, body)
@@ -176,7 +176,7 @@ func TestWellFormedStreamsStillComplete(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			n := shapeUpstream(t, provider.Anthropic, c.body)
-			code, body := post(t, "/backend-api/codex/responses", shapeRequest)
+			code, body := post(t, "/v1/responses", shapeRequest)
 			typ, status, _, got := responsesEnd(body)
 			if code != 200 || typ != "response.completed" || status != "completed" || got != c.text {
 				t.Fatalf("%d %s %q text %q, want completed with %q: %s", code, typ, status, got, c.text, body)

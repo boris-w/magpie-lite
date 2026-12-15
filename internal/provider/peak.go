@@ -74,7 +74,7 @@ func (p Provider) PeakOf(model string) catalog.Peak {
 		if !looked {
 			urls = buf[:0]
 			for _, u := range [...]string{p.Chat, p.Responses, p.Anthropic} {
-				if strings.TrimSpace(u) != "" && !strings.HasPrefix(u, pluginBase) {
+				if strings.TrimSpace(u) != "" {
 					urls = append(urls, u)
 				}
 			}
@@ -91,14 +91,4 @@ func (p Provider) PeakOf(model string) catalog.Peak {
 		}
 	}
 	return ""
-}
-
-// HourBilled is whether some vendor may bill a call to model by the hour
-// it is made at (catalog.Peak): a DeepSeek model, which every model
-// peakBills names is, and every model DeepSeek's own API serves
-// (TestHourBilledCoversEveryPeakBill). The Sessions page counts the
-// tokens of a call made in peak hours apart only for these, so a session
-// of other models keeps no more than it did.
-func HourBilled(model string) bool {
-	return strings.Contains(strings.ToLower(model), "deepseek")
 }

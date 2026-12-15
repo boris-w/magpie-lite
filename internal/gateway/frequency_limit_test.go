@@ -50,22 +50,6 @@ func TestShortResetIsARateLimit(t *testing.T) {
 	}
 }
 
-// The reporter's 429 rests its provider about the minute it says, not
-// the quarter hour of a plan used up.
-func TestShortResetRestsWhatItSays(t *testing.T) {
-	old := allowances
-	defer func() { allowances = old }()
-	allowances = func(string) map[string]provider.Allowance { return nil }
-	s := &Server{}
-	c := candidate{p: provider.Provider{ID: "lan"}, model: "m", rest: "lan#k"}
-	clearRest(c.restKey())
-	t.Cleanup(func() { clearRest(c.restKey()) })
-	r := s.restAfter(c, 429, http.Header{}, []byte(`{"error":{"message":"`+frequencyLimited+`"}}`))
-	if d := time.Until(r.Until); r.Why != failRate || d > time.Minute || d < 50*time.Second {
-		t.Fatalf("rests %v by %s (%s), want about a minute as a rate limit", d, r.By, r.Why)
-	}
-}
-
 // The reporter's 429, with the Retry-After magpie gives it from its words
 // (keepRetry), is waited out within the minute a lone provider waits by
 // default (singlePatience), and asked again when the vendor said: the

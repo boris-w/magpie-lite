@@ -2,9 +2,7 @@ package update
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,38 +52,6 @@ func comText(launcher []byte, exe string) []byte {
 	out = append(out, 0)
 	out = append(out, name...)
 	return append(out, comMagic...)
-}
-
-// comTarget is the program name in a magpie.com's last bytes, "" when it
-// has none.
-func comTarget(b []byte) string {
-	if !bytes.HasSuffix(b, []byte(comMagic)) {
-		return ""
-	}
-	b = b[:len(b)-len(comMagic)]
-	return string(b[bytes.LastIndexByte(b, 0)+1:])
-}
-
-// comRuns says whether cmd is a magpie.com beside exe that runs it.
-func comRuns(cmd, exe string) bool {
-	if !strings.EqualFold(filepath.Base(cmd), comName) || !strings.EqualFold(filepath.Dir(cmd), filepath.Dir(exe)) {
-		return false
-	}
-	f, err := os.Open(cmd)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || st.Size() < int64(len(comMagic)) {
-		return false
-	}
-	n := min(st.Size(), 1024)
-	b := make([]byte, n)
-	if _, err := f.ReadAt(b, st.Size()-n); err != nil {
-		return false
-	}
-	return strings.EqualFold(comTarget(b), filepath.Base(exe))
 }
 
 // comOwner says whether exe is the program a magpie.com in its folder
@@ -177,20 +143,6 @@ func onPath(dir, path string) bool {
 func exists(p string) bool {
 	_, err := statPath(p)
 	return err == nil
-}
-
-// present is whether p is there: an error when that is unknown (Stat
-// failed for a reason other than its not being there, such as a folder
-// that may not be looked into).
-func present(p string) (bool, error) {
-	_, err := statPath(p)
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.Is(err, fs.ErrNotExist):
-		return false, nil
-	}
-	return false, err
 }
 
 // statPath is os.Stat; tests make it fail.

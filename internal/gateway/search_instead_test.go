@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 )
 
 // pickedSearchSetup is a search for glm/glm-flash, which can't search, with
@@ -64,87 +63,6 @@ func searchForGLM(t *testing.T, s *Server) {
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body)))
 	if rec.Code != 200 {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
-	}
-}
-
-// The searcher picked in Settings that fails, or answers without
-// searching, gives way to no other provider: Gearclickist on Discord
-// picked Grok, whose grok-4.7 answered without searching, and every search
-// went on to Codex's gpt-6-astra, a pricier model never picked. The model
-// is told the search failed, Settings says why (SearcherFailed), and only
-// the search APIs, when set up, search in its place.
-func TestPickedSearcherIsNotHandedOn(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		failing bool
-	}{{"answered without searching", false}, {"failed", true}} {
-		t.Run(tc.name, func(t *testing.T) {
-			ds, next, result := pickedSearchSetup(t, tc.failing, provider.Anthropic)
-			st := settings.Load()
-			st.Searcher = "ds/deepseek-flash"
-			if err := settings.Save(st); err != nil {
-				t.Fatal(err)
-			}
-
-			s := New()
-			searchForGLM(t, s)
-			if got := next.searches(); len(got) != 0 {
-				t.Fatalf("another provider searched in place of the picked one: %q", got)
-			}
-			if r := result(); strings.Contains(r, "22/17℃") || !strings.Contains(r, "no other provider searches in its place") {
-				t.Fatalf("the model was told %q", r)
-			}
-			for _, r := range s.Trace(context.Background(), 0, 0).Routes {
-				if r.Kind == "web_search" && strings.HasPrefix(r.Model, "ds2/") {
-					t.Fatalf("a web search row for ds2: %+v", r)
-				}
-			}
-			f, ok := SearcherFailed()
-			if !ok || f.Searcher != "ds/deepseek-flash" || f.At.IsZero() {
-				t.Fatalf("SearcherFailed = %+v %v", f, ok)
-			}
-			if tc.failing && (f.NotSearched || f.NothingFound || !strings.Contains(f.Why, "invalid tools: web_search")) {
-				t.Fatalf("SearcherFailed = %+v, want the picked searcher's error", f)
-			}
-			if !tc.failing && (!f.NotSearched || f.NothingFound || f.Why != "") {
-				t.Fatalf("SearcherFailed = %+v, want answered without searching", f)
-			}
-
-			// a search API set up searches in its place, still not ds2
-			apis := newSearchAPIs(t)
-			if err := provider.SetSearchAPI(apis.api("tavily", "tvly-k")); err != nil {
-				t.Fatal(err)
-			}
-			searchForGLM(t, New())
-			if strings.Join(apis.asked, "|") != "tavily: 今天上海天气" || len(next.searches()) != 0 {
-				t.Fatalf("search APIs asked %q, ds2 %q", apis.asked, next.searches())
-			}
-			if r := result(); !strings.Contains(r, "go1.27.1") {
-				t.Fatalf("the model was told %q", r)
-			}
-
-			// another pick says nothing of it, and a search by it clears it
-			st.Searcher = "ds2"
-			if err := settings.Save(st); err != nil {
-				t.Fatal(err)
-			}
-			if f, ok := SearcherFailed(); ok {
-				t.Fatalf("another searcher picked, SearcherFailed = %+v", f)
-			}
-			if !tc.failing {
-				st.Searcher = "ds/deepseek-flash"
-				if err := settings.Save(st); err != nil {
-					t.Fatal(err)
-				}
-				ds.mu.Lock()
-				ds.blind = false
-				ds.mu.Unlock()
-				searchForGLM(t, New())
-				if f, ok := SearcherFailed(); ok {
-					t.Fatalf("the picked searcher searched, SearcherFailed = %+v", f)
-				}
-			}
-		})
 	}
 }
 

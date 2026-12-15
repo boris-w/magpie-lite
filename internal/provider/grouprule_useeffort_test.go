@@ -32,25 +32,3 @@ func TestCleanRulesUseEffort(t *testing.T) {
 		}
 	}
 }
-
-// Typed: use-effort=<level>, read back the same; a bad level or a pause
-// with one is refused.
-func TestParseRuleUseEffort(t *testing.T) {
-	g := Group{ID: "g", Members: []string{"zhipu/glm-5.3", "kimi/k3"}, Classifier: "zhipu/glm-5.3"}
-	r, _, _, err := ParseRule(g, RuleWords(`use=k3 use-effort=High intent="simple questions"`))
-	if err != nil || r.Use != "kimi/k3" || r.UseEffort != "high" {
-		t.Fatalf("%+v %v", r, err)
-	}
-	if got := r.Line(); got != `use=kimi/k3 use-effort=high intent="simple questions"` {
-		t.Fatal(got)
-	}
-	again, _, _, err := ParseRule(g, RuleWords(r.Line()))
-	if err != nil || again.UseEffort != "high" {
-		t.Fatalf("%+v %v", again, err)
-	}
-	for _, bad := range []string{"use=k3 use-effort=huge tokens=1k", "use=k3 use-effort=on tokens=1k", "pause=k3 use-effort=low time=09:00-10:00"} {
-		if _, _, _, err := ParseRule(g, RuleWords(bad)); err == nil {
-			t.Errorf("%s parsed", bad)
-		}
-	}
-}

@@ -8,42 +8,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// list walks a Toolhelp snapshot for the processes named prefix*, case
-// aside, and reads each one's command line from the process itself. It
-// used to ask WMI through a new PowerShell each time, which cost a .NET
-// start and a WMI query every few seconds while a Codex daemon was
-// watched (#3467); this takes no child process and no WMI. A process
-// whose command line isn't readable (another user's, a protected one)
-// is listed with its id alone, as WMI listed it.
-func list(ctx context.Context, prefix string) ([]Process, error) {
-	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer windows.CloseHandle(snap)
-	prefix = strings.ToLower(prefix)
-	var ps []Process
-	e := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
-	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		name := windows.UTF16ToString(e.ExeFile[:])
-		if e.ProcessID == 0 || !strings.HasPrefix(strings.ToLower(name), prefix) {
-			continue
-		}
-		ps = append(ps, Process{PID: int(e.ProcessID), Args: commandLine(e.ProcessID)})
-	}
-	if err != windows.ERROR_NO_MORE_FILES {
-		return nil, err
-	}
-	return ps, nil
-}
-
-// CommandLine is the command line process pid was started with, "" when
-// it can't be read.
-func CommandLine(pid int) string { return commandLine(uint32(pid)) }
-
 // commandLine is a process's command line as it was started, "" when it
 // can't be read.
 func commandLine(pid uint32) string {

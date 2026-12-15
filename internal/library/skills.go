@@ -24,7 +24,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/skillscan"
 	"github.com/yetone/magpie/internal/source"
@@ -35,7 +34,6 @@ import (
 // the agents that get it.
 type Skill struct {
 	Name   string  `json:"name"`
-	Bundle string  `json:"bundle,omitempty"` // the plugin it came with (plugin.go)
 	Source *Source `json:"source,omitempty"`
 	// Shared is the folder another computer links the skill from, when
 	// this computer links its own (skill_os.go): Collect carries it in
@@ -312,7 +310,7 @@ func ours(p, name string) bool {
 	// a link in a WSL distro is read there (linkTarget), Windows can't;
 	// one to magpie's copy in the distro is magpie's (wsl_skills.go)
 	if to, ok := linkTarget(p); ok {
-		return samePlace(to, skillDir(name)) || inWSLStore(to, name)
+		return samePlace(to, skillDir(name))
 	}
 	fi, err := os.Lstat(p)
 	if err != nil || linkEntry(fi) {
@@ -555,15 +553,7 @@ func unlink(p string) error {
 		return nil
 	}
 	if linkEntry(fi) {
-		err := os.Remove(p)
-		// a link a WSL distro has can't be removed from Windows: the
-		// distro removes it
-		if err != nil {
-			if _, ok := wslReadlink(p); ok {
-				return agent.WSLRemoveLink(p)
-			}
-		}
-		return err
+		return os.Remove(p)
 	}
 	return os.RemoveAll(p)
 }
@@ -986,20 +976,6 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 		// takes (skill_specname.go)
 		as := l.nameIn(t, sharers, s.Name)
 		cp := cp || as != ""
-		// in a WSL distro, magpie's one copy there is what the agent's
-		// link leads to (wsl_skills.go): made, or made again, first
-		if t.Store != "" && !cp {
-			if made, err := l.storeSkill(t, s.Name); err != nil {
-				res.fail(id, "skill:"+s.Name, err)
-				if ours(p, s.Name) && !slices.Contains(mine, s.Name) {
-					mine = append(mine, s.Name)
-				}
-				continue
-			} else if made && ours(p, s.Name) && linked(p) {
-				// what its link leads to is new
-				res.changed(id)
-			}
-		}
 		// kept in ~/.agents/skills under another name (sharedEntry): the
 		// agent whose folder that is has it there already, and a link by
 		// this name too would be the skill twice for every reader of it
@@ -1051,11 +1027,7 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 			// (#896), unless no link can be made here (Windows without the
 			// right to), where the copy stays
 			if ours(p, s.Name) && !cp && !linked(p) {
-				rl := relink
-				if t.Store != "" {
-					rl = l.wslRelink(t)
-				}
-				if ok, err := rl(id, p, s.Name); err != nil {
+				if ok, err := relink(id, p, s.Name); err != nil {
 					res.fail(id, "skill:"+s.Name, err)
 					continue
 				} else if ok {
@@ -1124,8 +1096,6 @@ func (l *Library) syncSkills(t *Target, res *Result, all []*Target) {
 		put := link
 		if cp {
 			put = func(p, name string) error { return copyInAs(p, name, as) }
-		} else if t.Store != "" {
-			put = func(p, name string) error { return agent.WSLSymlink(t.Agent, filepath.Join(t.Store, name), p) }
 		}
 		if err := put(p, s.Name); err != nil {
 			res.fail(id, "skill:"+s.Name, err)
@@ -1697,17 +1667,6 @@ func skillsCommand(input string) string {
 	return input
 }
 
-// ProbeSkills looks for skills at what the user typed: a GitHub repository
-// (or a folder in one), any other git repository (GitLab, one on a
-// company's own server; fetched with the user's git), a folder on this
-// machine, or a skills CLI command for one of them.
-//
-// Each skill offered carries its check, for the page's picks: the probe
-// kept for installing is left as it was.
-func ProbeSkills(input string) (*Probe, error) {
-	return ProbeSkillsCtx(context.Background(), input)
-}
-
 // ProbeSkillsCtx is ProbeSkills whose download ctx stops, and whose
 // job (WithDownload) is told how far it has come.
 func ProbeSkillsCtx(ctx context.Context, input string) (*Probe, error) {
@@ -1824,14 +1783,6 @@ func cachedProbeFor(ctx context.Context, input, name string) (*Probe, error) {
 		}
 	}
 	return probeSkills(ctx, input, name)
-}
-
-// InstallSkills adds the skills at those paths of the source to the library
-// and gives them to the agents named. One the library has already, or
-// one whose name is taken, is left as it is and said in the result; the
-// others are installed all the same.
-func InstallSkills(input string, paths, agents []string) (*Result, error) {
-	return InstallSkillsCtx(context.Background(), input, paths, agents)
 }
 
 // InstallSkillsCtx is InstallSkills whose download, when its probe is
@@ -2254,13 +2205,6 @@ func UpdateSkill(name string, replace bool) (*Result, error) {
 // (takesAll), said in Installed.
 func UpdateSkills() (*Result, error) { return updateSkills(nil, lookInWhole) }
 
-// UpdateSomeSkills is UpdateSkills for the skills named only: those a
-// check found GitHub to have changed. It adds nothing: a folder's new
-// skills come in with Update all, or by their IDs (UpdateSomeSkillsAdding).
-func UpdateSomeSkills(names []string) (*Result, error) {
-	return UpdateSomeSkillsAdding(names, nil)
-}
-
 // UpdateSomeSkillsAdding is UpdateSomeSkills that also takes in, in the
 // same change, the new skills of those IDs that a check found in a
 // folder the user took whole (NewSkill.Auto): the page's Update counts
@@ -2402,9 +2346,6 @@ func updatable(s *Skill) bool {
 	if s.Source.remote() {
 		return true
 	}
-	if _, ok := ccSwitchOrigin(s); ok {
-		return true
-	}
 	_, ok := lockOrigin(s)
 	return ok
 }
@@ -2480,14 +2421,7 @@ func (f *fetcher) prepare(s *Skill) (*skillUpdate, error) {
 	name := s.Name
 	src, adopt := s.Source, false
 	if !src.remote() {
-		// one CC Switch installed from GitHub becomes the library's own,
-		// fetched from there, leaving CC Switch's folder as it is
-		o, ok := ccSwitchOrigin(s)
-		if !ok {
-			// one the skills CLI installed does too, fetched from where
-			// its lock says it came (#4645)
-			o, ok = lockOrigin(s)
-		}
+		o, ok := lockOrigin(s)
 		if !ok {
 			return nil, fmt.Errorf("%s isn't from GitHub or a git repository; it's kept as it is", name)
 		}
@@ -2667,20 +2601,6 @@ func skillsAgents(names, agents []string, on bool) (*Result, error) {
 		}
 		return nil
 	})
-}
-
-// RemoveSkill takes a skill out of the library and every agent; its folder
-// is kept aside with the backups, never just deleted.
-func RemoveSkill(name string) (*Result, error) {
-	return RemoveSkillsHow([]string{name}, true)
-}
-
-// RemoveSkills takes the skills named out of the library and every agent
-// in one write (#449), each as RemoveSkill does: the folders kept aside
-// together, in one backup, and a folder of the user's only unlinked. One
-// that can't be taken out stays, and is said in Unremoved.
-func RemoveSkills(names []string) (*Result, error) {
-	return RemoveSkillsHow(names, true)
 }
 
 // RemoveSkillsHow is RemoveSkills, with keep false deleting the library's
@@ -3470,27 +3390,6 @@ func putBack(s *Skill) (bool, error) {
 	return true, nil
 }
 
-// RemoveFoundSkill takes a skill the agents have of their own out of every
-// agent that has it (#1303), without bringing it into the library first:
-// each agent's folder, and its copies of the very same files, go to the
-// backups; its links are taken away. Its entry in the shared
-// ~/.agents/skills, or a folder of it left in the library's own, goes to
-// the backups too, as agents read those. A folder elsewhere that the
-// agents only linked to is left where it is, and so is another skill by
-// that name (Others): that is another skill.
-func RemoveFoundSkill(name string) (*Result, error) {
-	return RemoveFoundSkillsHow([]string{name}, true)
-}
-
-// RemoveFoundSkills takes the skills named, of those the agents have of
-// their own, out of every agent in one change, each exactly as
-// RemoveFoundSkill takes one (wongxy on Discord: 批量删除). One that can't
-// be taken out stays, and is said in Unremoved; the others go all the
-// same. Only when none went does the change fail, with the first reason.
-func RemoveFoundSkills(names []string) (*Result, error) {
-	return RemoveFoundSkillsHow(names, true)
-}
-
 // RemoveFoundSkillsHow is RemoveFoundSkills, with keep false deleting the
 // skills' folders rather than moving them to the backups. Links are only
 // taken away either way: a folder they lead to stays.
@@ -3884,3 +3783,22 @@ func sameFile(a, b string) (same, sure bool) {
 
 // SkillPath is where a library skill's folder is.
 func SkillPath(name string) string { return skillDir(name) }
+
+// ProbeSkills looks for skills at what the user typed: a GitHub repository
+// (or a folder in one), any other git repository (GitLab, one on a
+// company's own server; fetched with the user's git), a folder on this
+// machine, or a skills CLI command for one of them.
+//
+// Each skill offered carries its check, for the page's picks: the probe
+// kept for installing is left as it was.
+func ProbeSkills(input string) (*Probe, error) {
+	return ProbeSkillsCtx(context.Background(), input)
+}
+
+// InstallSkills adds the skills at those paths of the source to the library
+// and gives them to the agents named. One the library has already, or
+// one whose name is taken, is left as it is and said in the result; the
+// others are installed all the same.
+func InstallSkills(input string, paths, agents []string) (*Result, error) {
+	return InstallSkillsCtx(context.Background(), input, paths, agents)
+}

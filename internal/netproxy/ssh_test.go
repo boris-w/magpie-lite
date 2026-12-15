@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -149,32 +148,6 @@ func TestSSHProxySaysWhyItFailed(t *testing.T) {
 	}
 }
 
-// The tunnel's SOCKS end takes only magpie's own login: another program
-// on this computer can't send through the user's server.
-func TestSSHProxyLocalEndNeedsItsLogin(t *testing.T) {
-	clearProxyEnv(t)
-	srv := sshtest.Start(t, sshtest.Options{User: "root", Pass: "pw"})
-	saveProxies(t, settings.NamedProxy{ID: "pxlocal", Name: "VPS", URL: srv.URL, User: "root", Pass: "pw"})
-	addr, ok := settings.ResolveProxy("@pxlocal")
-	u, err := url.Parse(addr)
-	if !ok || err != nil || u.Scheme != "socks5h" || u.User == nil {
-		t.Fatalf("resolved to %q (%v)", addr, err)
-	}
-	if c, err := DialSOCKS(context.Background(), u, "vendor.example:80"); err != nil {
-		t.Fatalf("with its login: %v", err)
-	} else {
-		c.Close()
-	}
-	for _, who := range []*url.Userinfo{nil, url.UserPassword("magpie", "guess")} {
-		bad := *u
-		bad.User = who
-		if c, err := DialSOCKS(context.Background(), &bad, "vendor.example:80"); err == nil {
-			c.Close()
-			t.Fatalf("the SOCKS end let %v in", who)
-		}
-	}
-}
-
 // An SSH server typed where an HTTP or SOCKS proxy goes says so, from
 // the bytes a real check reads off it. A real OpenSSH's banner has a
 // space, which Go reads as an HTTP status line with a bad code; the
@@ -218,19 +191,5 @@ func TestProxyFailureNamesAnSSHServer(t *testing.T) {
 func TestInlineSSHAddressRefused(t *testing.T) {
 	if err := settings.CheckProxy("ssh://203.0.113.5:22"); err == nil || !strings.Contains(err.Error(), "saved proxy") {
 		t.Fatalf("CheckProxy(ssh://) = %v", err)
-	}
-}
-
-// A backup without keys leaves an SSH proxy's password and private key
-// out; a sync without keys keeps this computer's.
-func TestSSHSecretsStayHome(t *testing.T) {
-	p := settings.NamedProxy{ID: "px1", Name: "VPS", URL: "ssh://203.0.113.5:22", User: "root", Pass: "pw", Key: "KEY", HostKey: "ssh-ed25519 AAAA"}
-	out := settings.WithoutProxyPasswords([]settings.NamedProxy{p})[0]
-	if out.Pass != "" || out.Key != "" || out.HostKey != p.HostKey {
-		t.Fatalf("stripped: %+v", out)
-	}
-	merged := settings.MergeProxies([]settings.NamedProxy{p}, []settings.NamedProxy{out}, false)[0]
-	if merged.Pass != "pw" || merged.Key != "KEY" {
-		t.Fatalf("a sync without keys lost them: %+v", merged)
 	}
 }

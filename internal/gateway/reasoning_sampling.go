@@ -89,12 +89,6 @@ func ownSampling(ctx context.Context) bool {
 // OpenAI's: its API with a key (not a relay), Azure OpenAI, or a Copilot
 // account, which serves OpenAI's models under their own names.
 func openAIRules(p provider.Provider, to provider.Protocol) bool {
-	if copilotAccount(p) {
-		return true
-	}
-	if p.Account != nil {
-		return false // a plugin, or another subscription
-	}
 	return p.IsAzure() || provider.OpenAIHost(provider.HostOf(p.Base(to)))
 }
 

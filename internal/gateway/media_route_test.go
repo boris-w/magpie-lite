@@ -91,58 +91,6 @@ func TestImageIsOnRouting(t *testing.T) {
 	}
 }
 
-func TestFailedImageIsOnRouting(t *testing.T) {
-	grokSignedIn(t)
-	newGrokMedia(t)
-	s := New()
-	code, _, raw := postImages(t, s, "/v1/images/generations", "application/json", `{"model":"grok/grok-imagine-image","prompt":"REFUSED"}`)
-	if code != 400 {
-		t.Fatalf("%d %s", code, raw)
-	}
-	tr, _ := oneSideRoute(t, s, "generate_content")
-	if tr.Provider != "grok" || tr.Status != 400 || !strings.Contains(tr.Error, "moderation") || len(tr.Tries) != 1 || tr.Tries[0].ID != "grok" || tr.Tries[0].Status != 400 {
-		t.Fatalf("route %+v", tr)
-	}
-}
-
-func TestVideoIsOnRoutingOnce(t *testing.T) {
-	grokSignedIn(t)
-	newGrokMedia(t)
-	s := New()
-	code, obj, raw, _ := request(t, s, "POST", "/v1/videos", "application/json", `{"model":"grok/grok-imagine-video","prompt":"a kite sways"}`)
-	if code != 200 {
-		t.Fatalf("%d %s", code, raw)
-	}
-	id, _ := obj["id"].(string)
-	// generate_video's polls and its download are the same video
-	for range 3 {
-		if code, _, raw, _ = request(t, s, "GET", "/v1/videos/"+id, "", ""); code != 200 {
-			t.Fatalf("poll %d %s", code, raw)
-		}
-	}
-	if code, _, raw, _ = request(t, s, "GET", "/v1/videos/"+id+"/content", "", ""); code != 200 {
-		t.Fatalf("content %d %s", code, raw)
-	}
-	tr, _ := oneSideRoute(t, s, "generate_content")
-	if tr.Provider != "grok" || tr.Model != "grok/grok-imagine-video" || tr.Status != 200 || len(tr.Tries) != 1 || tr.Tries[0].ID != "grok" || tr.Tries[0].Model != "grok-imagine-video" {
-		t.Fatalf("route %+v", tr)
-	}
-}
-
-func TestRefusedVideoIsOnRouting(t *testing.T) {
-	grokSignedIn(t)
-	newGrokMedia(t)
-	s := New()
-	code, _, raw, _ := request(t, s, "POST", "/v1/videos", "application/json", `{"model":"grok/grok-imagine-video","prompt":"TOOLONG"}`)
-	if code != 400 {
-		t.Fatalf("%d %s", code, raw)
-	}
-	tr, _ := oneSideRoute(t, s, "generate_content")
-	if tr.Status != 400 || !strings.Contains(tr.Error, "Duration") || len(tr.Tries) != 1 || tr.Tries[0].Status != 400 {
-		t.Fatalf("route %+v", tr)
-	}
-}
-
 func TestEmbeddingAndRerankAreOnRouting(t *testing.T) {
 	for _, tc := range []struct{ path, op, body, model string }{
 		{"/v1/embeddings", "embeddings", `{"model":"lib/embed-1","input":["hello"]}`, "embed-1"},

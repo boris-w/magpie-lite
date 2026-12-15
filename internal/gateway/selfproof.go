@@ -95,9 +95,3 @@ func SelfProof(nonce string) string {
 	m.Write([]byte(nonce))
 	return hex.EncodeToString(m.Sum(nil))
 }
-
-// IsSelfProof says proof is this magpie's answer to nonce.
-func IsSelfProof(nonce, proof string) bool {
-	want := SelfProof(nonce)
-	return want != "" && hmac.Equal([]byte(want), []byte(proof))
-}

@@ -28,13 +28,6 @@ func ModelSystemPrompt(pid, model string) string {
 // maxModelSystemPrompt bounds one model's system prompt.
 const maxModelSystemPrompt = 64 << 10
 
-// SetModelSystemPrompt gives a provider's model, spelt "provider/model",
-// the system prompt text, in place of the one it had; "" takes it away.
-func SetModelSystemPrompt(ref, text string) error {
-	_, err := setModelSystemPrompt(ref, text)
-	return err
-}
-
 func setModelSystemPrompt(ref, text string) (bool, error) {
 	p, model, err := splitRef(ref)
 	if err != nil {

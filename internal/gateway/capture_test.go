@@ -46,6 +46,8 @@ func TestCaptureResponseWriterPreservesResponse(t *testing.T) {
 // share in the Recent-calls ring; another conversation's start, or one
 // that differs only in its last byte before the cut, gets its own.
 func TestRecentCallsShareACutStart(t *testing.T) {
+	fresh(t)
+	optInRequestText(t)
 	s := &Server{}
 	start := strings.Repeat("system and history ", callBodyLimit/19+1)[:callBodyLimit]
 	keep := func(body string) string {

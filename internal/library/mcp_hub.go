@@ -87,7 +87,7 @@ const HubDirect = "direct"
 // user keeps direct (Server.Hub), and Image, Artifacts and Vision for an agent
 // in WSL, which run through interop with its distro's paths (mcpFile.side).
 func inHub(s *Server, id string) bool {
-	return s.Hub != HubDirect && (!usesWSLPaths(s) || !strings.Contains(id, "@wsl:"))
+	return s.Hub != HubDirect
 }
 
 // ServerHub shares a server through the hub, or keeps it each agent's own
@@ -153,11 +153,6 @@ func (l *Library) hubServerFor(t *Target) *Server {
 	// alone, a Pi asked about a repository never saw DeepWiki (11-01)
 	if t.MCP != nil && t.MCP.Format == fmtPiNative {
 		s.about = gateway.HubLine(hubAbouts(ss))
-		for _, a := range ss {
-			for _, n := range ownDirect(a) {
-				s.direct = append(s.direct, gateway.HubToolName(a.Name, n))
-			}
-		}
 	}
 	return s
 }
@@ -335,75 +330,49 @@ func hubServers(agentID string) []*Server {
 // is the agent in that project: the global set with the project's own
 // servers added and those it turns off left out.
 func (l *Library) hubServers(agentID string) []*Server {
-	out, _ := l.givenTo(agentID)
+	out := l.givenTo(agentID)
 	return out
 }
 
 // givenTo are the servers agentID is given from l: through the hub
 // (hubServers), and each one's own entry while the hub is on (direct,
 // none for the hub's own address, which no agent is).
-func (l *Library) givenTo(agentID string) (hub, direct []*Server) {
+func (l *Library) givenTo(agentID string) (hub []*Server) {
 	id, key, scoped := strings.Cut(agentID, gateway.HubProjectSep)
 	var p *Project
-	var given map[string][]string // the project's servers, its plugins' too
 	if scoped {
 		p = l.projectByKey(key)
 	}
-	if p != nil {
-		_, given, _ = l.withPlugins(p)
-	}
-	natives := l.claudeHubNatives(id, p)
 	for _, s := range l.MCP {
 		on := id == "" && !s.Hidden || slices.Contains(s.Agents, id)
 		if p != nil {
 			if slices.Contains(p.ServersOff[s.Name], id) {
 				on = false
-			} else if !s.Hidden && slices.Contains(given[s.Name], id) {
+			} else if !s.Hidden && slices.Contains(p.Servers[s.Name], id) {
 				on = true
 			}
 		}
-		if _, ok := natives[s.Bundle]; ok && s.Bundle != "" {
-			on = false // Claude Code runs the plugin's own
-		}
 		if on && inHub(s, id) {
 			hub = append(hub, s)
-		} else if on && id != "" && !s.Hidden {
-			direct = append(direct, s)
 		}
 	}
 	sort.SliceStable(hub, func(i, j int) bool { return hub[i].Name < hub[j].Name })
-	return hub, direct
+	return hub
 }
 
 // hubGiven are the servers the hub gives agentID (hubServers) and those
 // the agent is given directly beside it (givenTo).
-func hubGiven(agentID string) (hub, direct []*Server) {
+func hubGiven(agentID string) (hub []*Server) {
 	l, err := load()
 	if err != nil || !l.MCPHub {
-		return nil, nil
+		return nil
 	}
 	return l.givenTo(agentID)
 }
 
 func (theHub) Servers(agentID string) []gateway.HubServer {
-	ss, direct := hubGiven(agentID)
-	out := hubAbouts(ss)
-	// a Remote magpie's router is told of without the tools the agent has
-	// from this Library's own servers (twinTools): its instructions name
-	// only what it adds
-	own := ownPrefixes(ss, nil, direct)
-	dead := map[string]bool{}
-	if slices.ContainsFunc(ss, func(s *Server) bool { return s.Bridge != "" }) {
-		for i, s := range ss {
-			out[i].Tools = slices.DeleteFunc(out[i].Tools, func(t gateway.HubToolNote) bool { return deadOwn(s, t.Name, dead) })
-		}
-	}
-	for i := range out {
-		if out[i].Bridge && len(own) > 0 {
-			out[i].Tools = slices.DeleteFunc(out[i].Tools, func(t gateway.HubToolNote) bool { return twinTool(t.Name, own) && !dead[t.Name] })
-		}
-	}
-	return out
+	ss := hubGiven(agentID)
+	return hubAbouts(ss)
 }
 
 // hubAbouts are ss as an agent is told of them.
@@ -420,64 +389,7 @@ func hubAbouts(ss []*Server) []gateway.HubServer {
 // another magpie's router (keepsSession), and magpie's image, memory,
 // sessions, settings and mailbox servers.
 func hereOnly(s *Server) bool {
-	return keepsSession(s) || isSelf(s) || isMemory(s) || isSessions(s) || isSettings(s) || isMailbox(s)
-}
-
-// isMailbox is whether s is magpie's own mailbox server (`magpie mcp
-// mailbox`), where this computer's agents write to each other.
-func isMailbox(s *Server) bool {
-	return !s.Remote() && len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "mailbox"
-}
-
-// isSettings is whether s is magpie's own settings server (`magpie mcp
-// settings`), which reads how this computer's magpie is set up and changes
-// it.
-func isSettings(s *Server) bool {
-	return !s.Remote() && len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "settings"
-}
-
-// isSessions is whether s is magpie's own sessions server (`magpie mcp
-// sessions`), which reads this computer's user's conversations.
-func isSessions(s *Server) bool {
-	return !s.Remote() && len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "sessions"
-}
-
-// isMemory is whether s is magpie's own memory server (`magpie mcp
-// memory`), which holds what is known about this computer's user.
-func isMemory(s *Server) bool {
-	return !s.Remote() && len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "memory"
-}
-
-// ownRoute is the gateway's own route that serves what s, one of magpie's
-// own servers that passes each call on to it, does (HubServer's Own): ""
-// for any other server. It is known by its arguments, as isSelf knows it.
-func ownRoute(s *Server) string {
-	if s.Plugin != "" || s.Remote() || len(s.Args) < 2 || s.Args[0] != "mcp" {
-		return ""
-	}
-	switch s.Args[1] {
-	case "image":
-		return gateway.ImageMCPPath
-	case "vision":
-		return gateway.VisionMCPPath
-	case "search":
-		return gateway.SearchMCPPath
-	}
-	return ""
-}
-
-// wantsCaller is whether a call of tool on s is made with the calling
-// agent's roots and name (imageMeta): magpie's image and memory servers,
-// and Magpie Artifacts' publish, which keeps who published a version and
-// the folder it worked in, so a comment on the page goes back to that
-// agent's session. The router runs `magpie mcp artifacts` once, in
-// magpie's own folder, so its bridge names neither (czr on Discord: a
-// page Pi published through the router was sent to Claude Code, in the
-// user's home). Its other tools read no folder and keep no agent.
-// Magpie Mailbox's post keeps the agent that posted and its folder, as
-// publish does; reading keeps nothing.
-func wantsCaller(s *Server, tool string) bool {
-	return isSelf(s) || isMemory(s) || (serverKey(s) == artifactsKey && tool == artifactPublish) || (isMailbox(s) && tool == "post")
+	return keepsSession(s) || ownServer(s)
 }
 
 // visitorServers are ss without those the hub's caller of ctx isn't
@@ -491,14 +403,13 @@ func visitorServers(ctx context.Context, ss []*Server) []*Server {
 }
 
 func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
-	ss, direct := hubGiven(agentID)
+	ss := hubGiven(agentID)
 	ss = visitorServers(ctx, ss)
 	if gateway.FromRouter(ctx) {
 		// another magpie's router: not given a Remote magpie's back
 		ss = slices.DeleteFunc(ss, func(s *Server) bool { return s.Bridge != "" })
 	}
 	lists := make([][]gateway.HubTool, len(ss))
-	listed := make([]bool, len(ss))
 	var wg sync.WaitGroup
 	for i, s := range ss {
 		wg.Add(1)
@@ -507,42 +418,25 @@ func (theHub) Tools(ctx context.Context, agentID string) []gateway.HubTool {
 			var ts []map[string]json.RawMessage
 			var says serverSays
 			var err error
-			if s.Plugin != "" {
-				ts, err = pluginHubTools(ctx, s)
-			} else {
-				b := backendOf(s)
-				ts, err = b.tools(ctx)
-				says = b.said()
-			}
+			b := backendOf(s)
+			ts, err = b.tools(ctx)
+			says = b.said()
 			if err != nil {
 				return
 			}
-			listed[i] = true
 			noteCard(s, says, ts)
 			for _, t := range ts {
 				var name string
 				if json.Unmarshal(t["name"], &name) != nil || name == "" || slices.Contains(s.DisabledTools, name) {
 					continue
 				}
-				lists[i] = append(lists[i], gateway.HubTool{Server: s.Name, Tool: name, Spec: t, Roots: wantsCaller(s, name), Wait: s.callWait()})
+				lists[i] = append(lists[i], gateway.HubTool{Server: s.Name, Tool: name, Spec: t, Wait: s.callWait()})
 			}
 		}()
 	}
 	wg.Wait()
-	own := ownPrefixes(ss, listed, direct)
-	// one of magpie's own tools that can only say how to set it up gives
-	// way to a Remote magpie's router that listed beside it (deadOwn)
-	dead := map[string]bool{}
-	if slices.ContainsFunc(ss, func(s *Server) bool { return s.Bridge != "" && listed[slices.Index(ss, s)] }) {
-		for i, s := range ss {
-			lists[i] = slices.DeleteFunc(lists[i], func(t gateway.HubTool) bool { return deadOwn(s, t.Tool, dead) })
-		}
-	}
 	var out []gateway.HubTool
-	for i, l := range lists {
-		if ss[i].Bridge != "" && len(own) > 0 {
-			l = slices.DeleteFunc(l, func(t gateway.HubTool) bool { return twinTool(t.Tool, own) && !dead[t.Tool] })
-		}
+	for _, l := range lists {
 		out = append(out, l...)
 	}
 	return out
@@ -568,25 +462,11 @@ func (theHub) Call(ctx context.Context, agentID, server, tool string, args json.
 		return nil, errors.New("the tool is turned off in magpie's Library")
 	}
 	var meta map[string]any
-	if wantsCaller(s, tool) {
-		meta = imageMeta(gateway.HubCallerOf(ctx))
-	}
-	if c := gateway.HubCallerOf(ctx); c.Base != "" && serverKey(s) == artifactsKey {
-		// an agent on another computer is given links at the address it
-		// reaches magpie at, not this computer's 127.0.0.1 (#7890)
-		if meta == nil {
-			meta = map[string]any{}
-		}
-		meta[gateway.HubBaseMeta] = c.Base
-	}
 	if c := gateway.HubCallerOf(ctx); c.Session != "" && keepsSession(s) {
 		if meta == nil {
 			meta = map[string]any{}
 		}
 		meta[gateway.HubSessionMeta] = c.Session
-	}
-	if s.Plugin != "" {
-		return pluginHubCall(ctx, gateway.HubAgentOf(agentID), s, tool, args)
 	}
 	return backendOf(s).call(ctx, tool, args, meta)
 }
@@ -601,19 +481,7 @@ func keepsSession(s *Server) bool {
 		u, err := url.Parse(s.URL)
 		return err == nil && strings.HasPrefix(u.Path, gateway.HubMCPAll)
 	}
-	return len(s.Args) >= 2 && s.Args[0] == "mcp" && s.Args[1] == "browser"
-}
-
-// imageMeta is the _meta a call of magpie's image or memory server, or
-// Magpie Artifacts' publish, is made with:
-// the calling agent's roots, which it saves into, and its name, which its
-// requests go under.
-func imageMeta(c gateway.HubCaller) map[string]any {
-	m := map[string]any{gateway.HubRootsMeta: append([]string{}, c.Roots...)}
-	if c.Client != "" {
-		m[gateway.HubClientMeta] = c.Client
-	}
-	return m
+	return false
 }
 
 func (theHub) Stop() { hubStopAll() }
@@ -1136,7 +1004,7 @@ func dialHub(ctx context.Context, s *Server, changed func()) (hubConn, error) {
 	}
 	o := checkOpening("", map[string]any{"elicitation": map[string]any{}})
 	if s.Transport == "stdio" {
-		o.key = stdioKey(s, "")
+		o.key = stdioKey(s)
 	}
 	op, h := openServer(ctx, o, func(ctx context.Context, _ int, method string, params any) (*rpcMsg, *ServerHealth) {
 		if s.Transport != "stdio" && method == "server/discover" {
@@ -1362,7 +1230,7 @@ func (c *streamConn) close() {
 // dialStdio starts the command s runs, as the check starts it.
 func dialStdio(s *Server, changed func()) (*streamConn, error) {
 	// the hub's server lives until the hub ends it, not with a request
-	tree, stdin, stdout, errs, stop, bad := startServer(context.Background(), s, "", "")
+	tree, stdin, stdout, errs, stop, bad := startServer(context.Background(), s, "")
 	if bad != nil {
 		return nil, healthErr(*bad)
 	}
@@ -1633,10 +1501,28 @@ func hubFindsItself() []string {
 
 var hubAgentNames = sync.OnceValue(func() map[string]string {
 	names := map[string]string{}
-	for _, a := range append(apps(), agent.All()...) {
-		if _, ok := names[a.ID]; !ok && a.WSL == "" {
+	for _, a := range append(apps(), agent.LibraryClients()...) {
+		if _, ok := names[a.ID]; !ok {
 			names[a.ID] = a.Name
 		}
 	}
 	return names
 })
+
+// hubAgents are the agents the hub's entry goes to (those with a server
+// behind it), with the hub on; none with it off.
+func (l *Library) hubAgents() []string {
+	out := []string{}
+	if !l.MCPHub {
+		return out
+	}
+	for _, s := range l.MCP {
+		for _, a := range s.Agents {
+			if inHub(s, a) && !slices.Contains(out, a) {
+				out = append(out, a)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}

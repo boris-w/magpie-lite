@@ -11,7 +11,6 @@ import (
 	"sync"
 
 	"github.com/yetone/magpie/internal/access"
-	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -41,11 +40,6 @@ var adminRoutes = []adminRoute{
 	{pattern: "GET /providers"},
 	{pattern: "POST /provider/{action}", actions: adminProviderActions},
 	{pattern: "POST /keys/{action}"},
-	{pattern: "POST /login/{action}"},
-	{pattern: "GET /login/usage"},
-	{pattern: "GET /signin/{id}"},
-	{pattern: "POST /signin/{id}/cancel"},
-	{pattern: "POST /signin/{id}/callback"},
 	{pattern: "GET /gateway-keys", to: "/caller-keys"},
 	{pattern: "GET /gateway-keys/models", to: "/caller-keys/models"},
 	{pattern: "GET /gateway-keys/account-windows", to: "/caller-keys/account-windows"},
@@ -77,14 +71,14 @@ var adminGroupActions = []string{
 // actions on this computer's apps (show, move, adopt, restartapp, …).
 var adminProviderActions = []string{
 	"save", "delete", "on", "off", "name", "efforts", "images", "arrange",
-	"accountmodels", "agentaccount", "keylisted", "accountcap", "accountname", "windowcap",
+	"accountmodels", "keylisted", "accountcap", "accountname", "windowcap",
 	"accountconcurrency", "keyspendcap", "budget", "keyownbalance", "keybalancerefill",
 	"keyexpiring", "accountweight", "route", "affinity", "sink", "usefirst",
 	"test", "teststop", "detect", "balance", "models", "list",
 }
 
 // adminKeyActions are access.Update's actions but "admin-key",
-// "memory-key", "library-key" and "copy-key".
+// and "copy-key".
 var adminKeyActions = []string{
 	"add-key", "rotate-key", "rename-key", "limit-key", "reset-limit-key",
 	"models-key", "aliases-key", "accounts-key", "mcp-key", "quotas-key", "kinds-key",
@@ -101,17 +95,8 @@ func init() { gateway.SetAdminHandler(http.HandlerFunc(serveAdmin)) }
 
 func serveAdmin(w http.ResponseWriter, r *http.Request) {
 	adminOnce.Do(func() { adminMux = adminAPI() })
-	// the gateway decides who reaches which route (gateway's admin); this
-	// holds the same line again, so that no route is let in by one alone:
-	// the Library's routes take a key that carries Library, and a key
-	// that carries Library alone reaches nothing else
 	who := access.Caller(r.Context())
-	if gateway.AdminLibrary(r.URL.Path) {
-		if who.Library == "" {
-			adminError(w, http.StatusForbidden, "this gateway key may not write the Library's instructions and skills")
-			return
-		}
-	} else if who.KeyID != "" && who.Admin == "" {
+	if who.KeyID != "" && who.Admin == "" {
 		adminError(w, http.StatusForbidden, "this gateway key may not manage magpie")
 		return
 	}
@@ -125,10 +110,7 @@ func adminAPI() http.Handler {
 	providerRoutes(app, nil)
 	callerKeyRoutes(app)
 	mux := http.NewServeMux()
-	if !edition.GatewayOnly {
-		libraryRoutes(app, nil)
-		adminLibraryRoutes(mux, app)
-	}
+
 	for _, ar := range adminRoutes {
 		mux.HandleFunc(ar.pattern, func(w http.ResponseWriter, r *http.Request) {
 			if ar.actions != nil && !slices.Contains(ar.actions, r.PathValue("action")) {
@@ -159,28 +141,7 @@ func adminAPI() http.Handler {
 	})
 	mux.HandleFunc("POST /routing-groups/create", func(w http.ResponseWriter, r *http.Request) { adminGroupWrite(app, w, r, true) })
 	mux.HandleFunc("POST /routing-groups/update", func(w http.ResponseWriter, r *http.Request) { adminGroupWrite(app, w, r, false) })
-	if !edition.GatewayOnly {
-		// Signing in: the vendor's page and the code to type there are the
-		// answer, for the caller to open on a computer with a browser. Never
-		// opened here, and never given a password: the vendor's page takes it.
-		mux.HandleFunc("POST /signin", func(w http.ResponseWriter, r *http.Request) {
-			var in struct {
-				Agent, Site string
-				Proxy       *string
-				User        string
-			}
-			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-				adminError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			st, err := provider.StartSignInWith(in.Agent, provider.SignInOptions{Site: in.Site, Proxy: in.Proxy, User: in.User})
-			if err != nil {
-				adminError(w, http.StatusBadRequest, err.Error())
-				return
-			}
-			writeJSON(w, st)
-		})
-	}
+
 	return mux
 }
 
@@ -223,14 +184,6 @@ func adminMayChangeKey(w http.ResponseWriter, r *http.Request) bool {
 	for _, k := range keys {
 		if k.ID == in.Key && k.Admin != "" {
 			adminError(w, http.StatusForbidden, "this key may manage magpie, so the management API doesn't change it: use `magpie gateway-key` or the app")
-			return false
-		}
-		if k.ID == in.Key && k.Memory {
-			adminError(w, http.StatusForbidden, "this key may use Magpie Memory from another computer, so the management API doesn't change it: use `magpie gateway-key` or the app")
-			return false
-		}
-		if k.ID == in.Key && k.Library != "" {
-			adminError(w, http.StatusForbidden, "this key may write the Library's instructions and skills, so the management API doesn't change it: use `magpie gateway-key` or the app")
 			return false
 		}
 	}

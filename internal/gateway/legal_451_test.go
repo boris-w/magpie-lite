@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"cmp"
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,9 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -216,42 +213,5 @@ func TestLegal451ReadEverywhere(t *testing.T) {
 	}
 	if s.resting("v") {
 		t.Fatal("a 451 set the member aside")
-	}
-}
-
-// A plugin-served member's 451 (the plugin hands the vendor's status on)
-// fails over the same.
-func TestLegal451PluginMemberFailsOver(t *testing.T) {
-	t.Setenv("FAKE_ZCODE", "1")
-	var mu sync.Mutex
-	asked := 0
-	movedFake(t, "zcode", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.ReadAll(r.Body)
-		mu.Lock()
-		asked++
-		mu.Unlock()
-		w.WriteHeader(http.StatusUnavailableForLegalReasons)
-	}))
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	if _, err := plugin.Providers(ctx); err != nil {
-		t.Fatal(err)
-	}
-	b := &legalOK{}
-	legalOKOn(t, "b", b)
-	if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"zcode/GLM-5.3", "b/m"}, Routing: provider.Ordered}); err != nil {
-		t.Fatal(err)
-	}
-	s := New()
-	code, body := sendTo(s, "/v1/chat/completions", `{"model":"group/g","messages":[{"role":"user","content":"hi"}]}`)
-	mu.Lock()
-	n := asked
-	mu.Unlock()
-	if code != http.StatusOK || n != 1 || b.asked() != 1 {
-		t.Fatalf("%d %s (zcode %d, b %d)", code, body, n, b.asked())
-	}
-	r := lastRoute(s)
-	if len(r.Tries) != 2 || r.Tries[0].Fail != failRefused || r.Tries[0].Rest != nil {
-		t.Fatalf("tries %+v", r.Tries)
 	}
 }

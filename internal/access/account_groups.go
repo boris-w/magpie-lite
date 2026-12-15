@@ -61,9 +61,6 @@ func IsGroupEntry(a string) bool {
 
 func groupsPath() string { return filepath.Join(filepath.Dir(Path()), "account-groups.json") }
 
-// GroupsPath is where the account groups are kept.
-func GroupsPath() string { return groupsPath() }
-
 // loadGroups reads the groups without the lock: for a caller holding mu,
 // or one that only reads. No file is no groups; one that can't be read
 // or parsed is an error, never none.
@@ -103,12 +100,6 @@ func AccountGroups() ([]AccountGroup, error) {
 // ExportGroups are the account groups for a backup; RestoreGroups puts
 // a backup's back.
 func ExportGroups() ([]AccountGroup, error) { return AccountGroups() }
-
-func RestoreGroups(gs []AccountGroup) error {
-	mu.Lock()
-	defer mu.Unlock()
-	return saveGroups(slices.Clone(gs))
-}
 
 // findGroup is the group ref names, by its id or its name, in any case.
 func findGroup(gs []AccountGroup, ref string) int {

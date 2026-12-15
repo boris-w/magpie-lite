@@ -35,14 +35,6 @@ func openCodeBundle(t *testing.T, plist string) (macos, ran string) {
 	return macos, ran
 }
 
-const openCodePlist = `<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict>
-	<key>CFBundleExecutable</key>
-	<string>OpenCode</string>
-	<key>CFBundleIdentifier</key>
-	<string>ai.opencode.desktop</string>
-</dict></plist>`
-
 func probeVersion(t *testing.T, bin string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -57,42 +49,6 @@ func ranOf(t *testing.T, ran string) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(b))
-}
-
-// An opencode that is OpenCode.app's own program, reached through a link
-// or a folder of the bundle on PATH, is never run by a version probe: run,
-// it opens OpenCode's window, which magpie's version check did at each
-// start and after each update (saint carol on Discord). The CLI beside it
-// in the bundle is still asked.
-func TestProbeNeverOpensAnApp(t *testing.T) {
-	macos, ran := openCodeBundle(t, openCodePlist)
-	bin := filepath.Join(t.TempDir(), "opencode")
-	if err := os.Symlink(filepath.Join(macos, "OpenCode"), bin); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := probeVersion(t, bin); err == nil {
-		t.Fatal("a link to the app's own program was run")
-	}
-	if v := Version(bin); v != "" {
-		t.Fatalf("the app's own program said version %q", v)
-	}
-	// PATH holding the bundle's folder: on a Mac's case-insensitive disk
-	// "opencode" finds OpenCode itself
-	if _, err := os.Stat(filepath.Join(macos, "opencode")); err == nil {
-		t.Setenv("PATH", macos)
-		if _, err := probeVersion(t, "opencode"); err == nil {
-			t.Fatal("opencode found in the bundle's folder was run")
-		}
-	}
-	if got := ranOf(t, ran); got != "" {
-		t.Fatalf("a probe started %q", got)
-	}
-	if v, err := probeVersion(t, filepath.Join(macos, "opencode-cli")); err != nil || v != "2.2.5" {
-		t.Fatalf("the bundle's CLI answered %q, %v", v, err)
-	}
-	if got := ranOf(t, ran); got != "cli" {
-		t.Fatalf("ran %q, want only the CLI", got)
-	}
 }
 
 // A bundle whose Info.plist can't be read (none, or a binary one, as Kiro

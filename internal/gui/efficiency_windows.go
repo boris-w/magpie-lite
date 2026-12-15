@@ -13,7 +13,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/w32"
 	"golang.org/x/sys/windows"
 
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 )
 
@@ -127,7 +126,6 @@ func (h *host) startEfficiencyMode() {
 			log.Printf("efficiency mode: %v", err)
 			return
 		}
-		plugin.SetEfficiencyMode(on)
 		if on {
 			log.Print("efficiency mode: on (background on battery or Energy Saver)")
 		} else {

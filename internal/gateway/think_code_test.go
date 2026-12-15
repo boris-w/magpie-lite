@@ -2,8 +2,6 @@ package gateway
 
 import (
 	"encoding/json"
-	"io"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -177,48 +175,4 @@ func thinkAndText(body string) (reasoning, text string) {
 		}
 	}
 	return
-}
-
-// A plugin's Chat reply reaches Codex as OpenCode would show it: Qoder's
-// plugin gives its reasoning apart, so text that begins with <think> is
-// the answer, all of it, never cut at the first </think> (#2634).
-func TestPluginThinkTagIsText(t *testing.T) {
-	pid := besideFake(t, "qoder", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.ReadAll(r.Body)
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, chatChunks(qoderBoundary))
-	}))
-	code, body := post(t, "/v1/responses", `{"model":"`+pid+`/fake-1","stream":true,"input":[{"role":"user","content":"hi"}]}`)
-	if code != 200 {
-		t.Fatalf("%d %s", code, body)
-	}
-	if reasoning, text := thinkAndText(body); reasoning != "" || text != qoderBoundary {
-		t.Errorf("reasoning %q, message %q; want the text as the plugin gave it", reasoning, text)
-	}
-}
-
-// A title, description or prediction Codex asked for loses a leading
-// thinking block the same way: up to the close outside code.
-func TestAfterThoughtCloseInCode(t *testing.T) {
-	if got := afterThought(exampleClose); got != "最终正文。" {
-		t.Errorf("afterThought = %q", got)
-	}
-	if got := descriptionJSON("<think>`</think>` is a tag</think>\nFix the parser"); !strings.Contains(got, "Fix the parser") || strings.Contains(got, "is a tag") {
-		t.Errorf("descriptionJSON = %q", got)
-	}
-	if got := afterThought("<think>never closed"); got != "<think>never closed" {
-		t.Errorf("afterThought of an open block = %q", got)
-	}
-	if got := afterThought("\r\n<think>a</think>\r\nb"); got != "b" {
-		t.Errorf("afterThought after a line end = %q", got)
-	}
-	// the other tags a streamed reply's thinking is read between (#5106)
-	for _, c := range []string{"<thinking>a</thinking>\nb", "<thought>a</thought>b", " <thinking>\na\n</thinking>\n\nb"} {
-		if got := afterThought(c); got != "b" {
-			t.Errorf("afterThought(%q) = %q, want b", c, got)
-		}
-	}
-	if got := afterThought("<thinking>never closed"); got != "<thinking>never closed" {
-		t.Errorf("an unclosed <thinking> = %q, want it as it was", got)
-	}
 }

@@ -11,17 +11,7 @@ package provider
 
 import (
 	"fmt"
-	"strconv"
-	"strings"
 )
-
-// AccountWeight is the weight of the account user of p under Weighted
-// routing, 1 when it has none. The accounts All and AlsoOn give carry it,
-// as the gateway routes them; it is read from p alone, with no file read,
-// as it is asked for every account of every request weighed.
-func (p Provider) AccountWeight(user string) int {
-	return max(p.AccountWeights[accountKey(user)], 1)
-}
 
 // SetAccountWeight gives the account ref of the subscription id its weight
 // under Weighted routing, 1 to MaxKeyWeight; 0 or 1 is the default, kept
@@ -34,43 +24,9 @@ func SetAccountWeight(id, ref string, weight int) error {
 	if err != nil {
 		return err
 	}
-	if p.Account == nil {
-		return fmt.Errorf("%s has keys, not subscription accounts: a key's weight is set on the key", p.Name)
-	}
-	r, ok := p.accountRef(ref)
-	if !ok {
-		return fmt.Errorf("%s has no account %q", p.Name, ref)
-	}
-	k := accountKey(r)
-	if max(p.AccountWeights[k], 1) == max(weight, 1) {
-		return nil
-	}
-	m := map[string]int{}
-	for u, w := range p.AccountWeights {
-		m[u] = w
-	}
-	if weight <= 1 {
-		delete(m, k)
-	} else {
-		m[k] = weight
-	}
-	p.AccountWeights = m
-	return Save(*p)
-}
 
-// ParseWeight reads a weight as the CLI takes it: a whole number from 1
-// to MaxKeyWeight, or default (-, 0) for 1.
-func ParseWeight(s string) (int, error) {
-	s = strings.ToLower(strings.TrimSpace(s))
-	switch s {
-	case "default", "-", "0":
-		return 1, nil
-	}
-	n, err := strconv.Atoi(s)
-	if err != nil || n < 1 || n > MaxKeyWeight {
-		return 0, fmt.Errorf("a weight is a whole number from 1 to %d, or default, not %q", MaxKeyWeight, s)
-	}
-	return n, nil
+	return fmt.Errorf("%s has keys, not subscription accounts: a key's weight is set on the key", p.Name)
+
 }
 
 // normalAccountWeights is m as it is kept: keys in lower case, weights

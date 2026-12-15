@@ -33,7 +33,7 @@ window.translateFill = function (box, s, keep) {
     if (s.translateAuto) b.append(icon(icOf(s.translateAuto) || "generic"));
     b.append(el("span", "", s.translateAuto ? t("Automatic") + " · " + named(s.translateAuto) : t("Automatic")));
   }
-  b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "translate", label: "model", value: asks ? null : v, options: [
+  b.onclick = (ev) => openPicker({ key: "translate", label: "model", value: asks ? null : v, options: [
     { value: "", label: t("Automatic"), note: s.translateAuto ? named(s.translateAuto) : "", reset: true },
     { value: "off", label: t("Off"), note: t("shown as written"), reset: true },
     ...models.map(modelOpt)],
@@ -47,12 +47,6 @@ window.translateFill = function (box, s, keep) {
   // drawn again over its own two rows: the box holds Codex's auto-review too
   box.querySelectorAll(":scope > #translateRow, :scope > #groupDraftRow").forEach((x) => x.remove());
   box.prepend(r, groupDraftRow(s, keep));
-  // gateway mode has no Codex sheet, yet the other computers' Codex reads its
-  // auto-review model from this one (codexcat's list), so this fold holds the
-  // row then (devjia on Discord); Codex's sheet takes it back by id
-  const review = document.getElementById("codexAutoReviewRow");
-  if (gatewayMode && !gatewayOnly) box.append(review);
-  else if (review.parentElement === box) document.getElementById("agentPrefRows").append(review);
 };
 
 // groupDraftRow is Group drafting's row: Automatic is the model
@@ -76,7 +70,7 @@ function groupDraftRow(s, keep) {
     if (auto) b.append(icon(icOf(auto) || "generic"));
     b.append(el("span", "", auto ? t("Automatic") + " · " + named(auto) : t("Automatic")));
   }
-  b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "groupDraft", label: "model", value: v, options: [
+  b.onclick = (ev) => openPicker({ key: "groupDraft", label: "model", value: v, options: [
     { value: "", label: t("Automatic"), note: auto ? named(auto) : "", reset: true },
     ...models.map(modelOpt)],
   onPick: (id) => { if (id !== v) savePrefs({ ...keep, groupDraft: id }); } }, b, ev);

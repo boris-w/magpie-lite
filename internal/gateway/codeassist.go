@@ -43,10 +43,9 @@ var antigravityBaseOf = provider.AntigravityBase
 // able to answer for, and one a provider's id cannot answer — a relay added
 // under a built-in's id is that relay and not that account.
 func accountAgent(p provider.Provider) string {
-	if p.Account == nil {
-		return ""
-	}
-	return p.Account.Agent
+
+	return ""
+
 }
 
 // antigravityTurnsAway: a system prompt Antigravity answers with a 429
@@ -127,50 +126,6 @@ var agTurnedAway = []string{
 // as it does the others (eric_li8983 on X, 11-14).
 const agRFCLine = "rfc 2119 keywords: must, required, should, recommended, may, optional."
 
-// agSaidAs is how each line of agTurnedAway goes, in the same order, given
-// the line as it was matched with its invisible characters taken out and
-// its white space as it was:
-//   - Claude Code's billing line not at all, to the end of its line: it is
-//     Anthropic's, and no Antigravity model reads anything in it;
-//   - the Agent SDK's "built on Anthropic's Claude Agent SDK" as "built on
-//     the Claude Agent SDK by Anthropic";
-//   - Codex's "based on GPT-5" as "built on GPT-5";
-//   - Hermes' "created by Nous Research" as "built by Nous Research", as
-//     Hermes' current persona says it;
-//   - omp's "keywords" as "key words", RFC 2119's own term (10 of 10 on
-//     11-14, eric_li8983 on X, while a broken-up copy was turned away 1 to
-//     3 times in 10);
-//   - "You are Hermes Agent", "You are OpenCode" and Codex CLI's line as
-//     "You're …" (5 of 5 each; Hermes' earlier persona with "built by" as
-//     well, 5 of 5);
-//   - pi's "running inside pi" as "running within pi" (5 of 5 on both
-//     models).
-var agSaidAs = []func(string) string{
-	func(string) string { return "" },
-	func(m string) string { return agSDKSaidAs.ReplaceAllString(m, "${1}the${2}${3} by Anthropic") },
-	func(m string) string { return agBasedOn.ReplaceAllString(m, "built${1}on") },
-	func(m string) string { return agBasedOn.ReplaceAllString(m, "built${1}on") },
-	func(m string) string { return agCreatedBy.ReplaceAllString(m, "built${1}by") },
-	func(m string) string { return agRFCSaidAs.ReplaceAllString(m, "$1 $2") },
-	agYoure,
-	agYoure,
-	agYoure,
-	func(m string) string { return agInside.ReplaceAllString(m, "within") },
-}
-
-// agYoure is m, which starts "You are", starting "You're" instead.
-func agYoure(m string) string { return agYouAre.ReplaceAllString(m, "${1}'re") }
-
-// each white space as agSpace has it, which Go's \s is not
-var (
-	agSDKSaidAs = lazyre.New(`(?i)^(built` + agSpace + `on` + agSpace + `)anthropic's(` + agSpace + `)(claude` + agSpace + `agent` + agSpace + `sdk)$`)
-	agBasedOn   = lazyre.New(`(?i)based(` + agSpace + `)on`)
-	agCreatedBy = lazyre.New(`(?i)created(` + agSpace + `)by`)
-	agRFCSaidAs = lazyre.New(`(?i)(key)(words)`)
-	agYouAre    = lazyre.New(`(?i)^(you)` + agSpace + `are`)
-	agInside    = lazyre.New(`(?i)inside`)
-)
-
 // agSpace is a run of white space as Google's check reads it: on a real
 // account on 11-14 omp's line was turned away just as well wrapped after
 // any comma, with CRLF, a tab, two spaces or a no-break space between two
@@ -182,8 +137,6 @@ const agSpace = `[\s\v\p{Zs}\x{2028}\x{2029}\x{feff}]+`
 // agInvisible are the characters Google's check reads past since 11-14:
 // a line broken up by them is turned away as the line itself.
 const agInvisible = `[\x{00ad}\x{180e}\x{200b}-\x{200f}\x{2060}-\x{2064}\x{feff}]`
-
-var agInvisibleRe = lazyre.New(agInvisible)
 
 // agLineRe matches line in any case, with any run of white space between
 // its words and any invisible characters inside them, so a copy someone
@@ -245,121 +198,6 @@ func antigravityTurnsHermesAway(system string) bool {
 // antigravityTurnsRFCAway says whether system carries omp's RFC 2119 line.
 func antigravityTurnsRFCAway(system string) bool {
 	return agSays(system, agRFCLine)
-}
-
-// agReworded are paragraphs Antigravity takes but answers badly, each with
-// a rewording that says the same. DeepSeek Harness's desktop app puts the
-// first in every system prompt: with it word for word, gemini-4-argon
-// answered most requests in about 3s at about 300 tok/s with no thinking,
-// and ended after one shallow step. With only it removed, or reworded, a
-// recorded DSH request was answered normally 20 of 20 times
-// (magpie-community/plugins#1028, whose antigravity plugin does the same).
-var agReworded = [][2]string{{
-	`Tokens prefixed with @ are paths the user explicitly referenced. Relative paths resolve from the workspace root; absolute paths identify files or directories on the host. A trailing slash marks a directory: list it when its contents matter. Anything else is a file: use the read tool when its contents are needed, and do not claim to have inspected it before reading. @"..." quotes a path containing spaces.`,
-	`When the user writes @ followed by a path, they are pointing at that file or folder. Relative paths start at the workspace root; absolute paths are host paths. A path ending in a slash is a folder, so list it if its contents matter; otherwise it is a file, so open it with the read tool before relying on it. Paths with spaces appear as @"...".`,
-}}
-
-// antigravityReword is system with each paragraph of agReworded in it, word
-// for word, said as its rewording, and everything else as written.
-func antigravityReword(system string) string {
-	for _, w := range agReworded {
-		system = strings.ReplaceAll(system, w[0], w[1])
-	}
-	return system
-}
-
-// antigravityCloak is system with each line of agTurnedAway in it said as
-// agSaidAs says, wherever and in whatever case it is, broken up by
-// invisible characters or not, and every other word as the agent wrote it:
-// what an Antigravity account's system instruction is sent as, unless the
-// user has it sent as written (Provider.PromptAsWritten).
-func antigravityCloak(system string) string {
-	if !antigravityTurnsAway(system) {
-		return system
-	}
-	return agCloakLines(system, nil)
-}
-
-// agUserTurnedAway are the lines of agTurnedAway Antigravity also turns
-// away in a user's turn: since 11-14 Codex's GPT-5 lines there got a bare
-// 429 "Resource has been exhausted" 3 of 3 on a real account, where a
-// pasted AGENTS.md or a developer message told after a reply
-// (<system-reminder>) puts them, and went through reworded. The others went
-// through as written there, 3 of 3 each, and so did all of them in the
-// model's turns and in tool results.
-var agUserTurnedAway = func() []bool {
-	only := make([]bool, len(agTurnedAway))
-	for i, line := range agTurnedAway {
-		only[i] = strings.HasPrefix(line, "you are codex, ")
-	}
-	return only
-}()
-
-// agCloakLines is antigravityCloak over the lines of agTurnedAway only says
-// to reword, or over all of them when only is nil.
-func agCloakLines(system string, only []bool) string {
-	type match struct {
-		from, to int
-		as       func(string) string
-	}
-	var at []match
-	for i, re := range agTurnedAwayRes {
-		if only != nil && !only[i] {
-			continue
-		}
-		for _, m := range re.Regexp().FindAllStringIndex(system, -1) {
-			at = append(at, match{m[0], m[1], agSaidAs[i]})
-		}
-	}
-	slices.SortFunc(at, func(a, b match) int { return a.from - b.from })
-	var b strings.Builder
-	b.Grow(len(system))
-	prev := 0
-	for _, m := range at {
-		if m.from < prev {
-			continue
-		}
-		b.WriteString(system[prev:m.from])
-		b.WriteString(m.as(agInvisibleRe.Regexp().ReplaceAllString(system[m.from:m.to], "")))
-		prev = m.to
-	}
-	b.WriteString(system[prev:])
-	return b.String()
-}
-
-// antigravityCloakMessages is msgs with each line of agUserTurnedAway in
-// the text of a user's turn said as agSaidAs says, and whether any was. The
-// model's own turns, tool results and every other line are left as they
-// are, and msgs itself is never changed.
-func antigravityCloakMessages(msgs []Message) ([]Message, bool) {
-	var out []Message
-	for i, m := range msgs {
-		if m.Role == "assistant" {
-			continue
-		}
-		var parts []Part
-		for j, pt := range m.Parts {
-			if pt.Kind != Text {
-				continue
-			}
-			t := agCloakLines(pt.Text, agUserTurnedAway)
-			if t == pt.Text {
-				continue
-			}
-			if parts == nil {
-				parts = slices.Clone(m.Parts)
-			}
-			parts[j].Text = t
-		}
-		if parts == nil {
-			continue
-		}
-		if out == nil {
-			out = slices.Clone(msgs)
-		}
-		out[i].Parts = parts
-	}
-	return out, out != nil
 }
 
 // antigravityRefuses is what Antigravity says when it turns such a request
@@ -473,70 +311,6 @@ const turnedAwayStatus = http.StatusBadRequest
 // turnedAwayErrType is the usage log's ErrType for that refusal, in place of
 // the 429 Antigravity's body calls it.
 const turnedAwayErrType = "prompt_turned_away"
-
-// codeAssistID is the id a request on the account's app goes out under: on
-// Antigravity the variant the effort picks for a model that is a family of
-// levels, and elsewhere the model magpie knows. It is keyed by the account
-// (accountAgent) rather than by the provider's id, since that is the account
-// the variants belong to, and it is the id a ledger judges what the vendor
-// answered against (provider.AntigravitySentID), so the gateway and the
-// ledger read one rule rather than one each.
-// The envelope is built under it and named with it, so it is worked out
-// once where both of those are and handed down.
-func codeAssistID(model, effort, agent string) string {
-	if agent == "antigravity" {
-		return provider.AntigravitySentID(model, effort)
-	}
-	return model
-}
-
-// codeAssistBody is the envelope for a request on p's account, with the
-// vendor's own name for the model in its model field, over the names in
-// force (wires). It is named with the id the envelope carries, which on
-// Antigravity is the variant the effort picked (codeAssistID): a name given
-// for the whole provider then asks for each level by its own id instead of
-// one id for every level, so the effort keeps choosing and the relay is
-// asked for the model it serves at that level.
-//
-// The id is worked out once here and handed to the builder, since the name
-// in force is looked up against the very id the envelope is addressed to:
-// asking twice reads the vendor's catalogue twice over for one answer.
-func codeAssistBody(p provider.Provider, r *Request, model string, wires map[string]string) []byte {
-	// a model the user lists by an id of theirs (SetModelID) is the
-	// account's own model: its envelope, the variant the effort picks and
-	// a name for the whole provider are of the vendor's id
-	model = p.OwnModelID(model)
-	sent := codeAssistID(model, r.Effort, p.Account.Agent)
-	if p.Account.Agent == "antigravity" && !p.PromptAsWritten {
-		// the lines Google turns away, and the paragraphs
-		// it answers badly, reworded; the request the
-		// caller holds keeps the system prompt as written, which the
-		// refusal is told against (antigravityTurnedAway)
-		if cloaked := antigravityReword(antigravityCloak(r.System)); cloaked != r.System {
-			rc := *r
-			rc.System = cloaked
-			r = &rc
-		}
-		if msgs, ok := antigravityCloakMessages(r.Messages); ok {
-			rc := *r
-			rc.Messages = msgs
-			r = &rc
-		}
-	}
-	body := buildCodeAssistSent(r, sent, p.Account.Agent)
-	if wire := provider.UpstreamNameAsIn(wires, p.ID, model, sent); wire != sent {
-		body = rewriteModel(body, wire)
-	}
-	return body
-}
-
-// buildCodeAssist builds the Code Assist envelope for a request, for the
-// app the account belongs to: "gemini" or "antigravity". On Antigravity a
-// model that is a family of levels is asked for as the variant the effort
-// picks (codeAssistID).
-func buildCodeAssist(r *Request, model, agent string) []byte {
-	return buildCodeAssistSent(r, codeAssistID(model, r.Effort, agent), agent)
-}
 
 // buildCodeAssistSent is buildCodeAssist with the id the envelope is
 // addressed to already worked out, for the caller that names the envelope

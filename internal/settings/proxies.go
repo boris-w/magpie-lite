@@ -94,17 +94,6 @@ func IsSSHAddress(raw string) bool {
 // nothing in this program can carry an SSH proxy.
 var SSHAddress func(NamedProxy) (string, error)
 
-// KeepSecretsOf has p keep old's password and key where it was sent none:
-// what a sync or an edit that left them blank does.
-func (p *NamedProxy) KeepSecretsOf(old NamedProxy) {
-	if p.Pass == "" {
-		p.Pass = old.Pass
-	}
-	if p.Key == "" {
-		p.Key = old.Key
-	}
-}
-
 // ProxyRefPrefix starts a proxy choice that names a NamedProxy by its id.
 // No address starts with it, so it never collides with an inline value.
 const ProxyRefPrefix = "@"
@@ -339,68 +328,4 @@ func rememberProxyNames(m map[string]string, ps []NamedProxy) map[string]string 
 		m[p.ID] = p.Name
 	}
 	return m
-}
-
-// WithoutProxyPasswords is ps with each password and SSH key left out:
-// what goes where credentials don't.
-func WithoutProxyPasswords(ps []NamedProxy) []NamedProxy {
-	out := slices.Clone(ps)
-	for i := range out {
-		out[i].Pass, out[i].Key = "", ""
-	}
-	return out
-}
-
-// MergeProxies is cur with the proxies another computer sent put in: one
-// with the same id takes the sent name, address and login (its password
-// too when keys, else it keeps cur's); one cur lacks is added, its name
-// made unique here. A proxy only cur has stays: a sync never takes away
-// what a choice here may name.
-func MergeProxies(cur, in []NamedProxy, keys bool) []NamedProxy {
-	out := slices.Clone(cur)
-	taken := map[string]bool{}
-	for _, p := range out {
-		taken[strings.ToLower(p.Name)] = true
-	}
-	for _, n := range in {
-		if i := slices.IndexFunc(out, func(p NamedProxy) bool { return p.ID == n.ID }); i >= 0 {
-			old := out[i]
-			if !keys {
-				n.Pass, n.Key = old.Pass, old.Key
-			}
-			if !strings.EqualFold(old.Name, n.Name) && taken[strings.ToLower(n.Name)] {
-				n.Name = old.Name
-			}
-			if !n.IsGroup() && old.IsGroup() && n.URL == old.URL {
-				// from a magpie before groups, which kept the group's
-				// first proxy only: it stays a group here
-				n.Members, n.Mode = old.Members, old.Mode
-			}
-			out[i] = n
-			continue
-		}
-		if !keys {
-			n.Pass, n.Key = "", ""
-		}
-		base, k := n.Name, 2
-		for taken[strings.ToLower(n.Name)] {
-			n.Name = fmt.Sprintf("%s %d", base, k)
-			k++
-		}
-		taken[strings.ToLower(n.Name)] = true
-		out = append(out, n)
-	}
-	return out
-}
-
-// RestoreProxies puts the proxies another computer sent into this one's
-// (MergeProxies), where a restore or a sync brings them.
-func RestoreProxies(in []NamedProxy, keys bool) error {
-	s := Load()
-	merged := MergeProxies(s.Proxies, in, keys)
-	if slices.EqualFunc(merged, s.Proxies, NamedProxy.Equal) {
-		return nil
-	}
-	s.Proxies = merged
-	return Save(s)
 }

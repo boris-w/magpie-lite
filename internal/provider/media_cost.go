@@ -32,7 +32,7 @@ func (p Provider) MediaCost(s settings.Settings, model string, at time.Time, use
 	if !ok {
 		return 0, false
 	}
-	if p.Account == nil && p.Key != "" {
+	if p.Key != "" {
 		p = p.atCallRate(keyID(p.Key), "")
 	}
 	if p.PriceRate > 0 || p.zeroRate {

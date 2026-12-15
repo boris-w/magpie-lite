@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/yetone/magpie/internal/testenv"
 )
 
 // historyLog writes n calls of 90 days ago, a second apart, and one at
@@ -67,19 +65,6 @@ func TestUsageOverviewDoesNotReparseHistory(t *testing.T) {
 	t.Logf("append + unsettled + settled summary: %.0f allocations over 4000 rows, %.0f over 10", allocations[1], allocations[0])
 	if grown := allocations[1] - allocations[0]; grown > 1500 {
 		t.Fatalf("append then settle reparsed history: %.0f extra allocations", grown)
-	}
-}
-
-func TestUsageViasSkipsOldHistory(t *testing.T) {
-	pageHome(t)
-	settleLogClock(t)
-	historyLog(t, 4000)
-	since := time.Now().Add(-time.Hour)
-	if v := Vias(since); v.Len() != 1 || v.Of("codex|s")[0].Calls != 1 {
-		t.Fatal(v)
-	}
-	if n := testing.AllocsPerRun(2, func() { Vias(since) }); n > 1500 {
-		t.Fatalf("recent vias reparsed history: %.0f allocations", n)
 	}
 }
 
@@ -203,36 +188,6 @@ func TestCachedSummaryRemainsCallerOwned(t *testing.T) {
 	if next.Series[0].Calls == 999 || next.Agents[0].Calls == 999 {
 		t.Fatal("caller changed cache")
 	}
-}
-
-func BenchmarkIncrementalUsage(b *testing.B) {
-	settleLogClock(b)
-	// benchmark homes are isolated just as pageHome isolates test homes
-	testenv.SetHome(b, b.TempDir())
-	b.Setenv("XDG_CONFIG_HOME", b.TempDir())
-	b.Setenv("XDG_CACHE_HOME", b.TempDir())
-	historyLog(b, 100000)
-	Summarize(Today)
-	b.Run("today", func(b *testing.B) {
-		b.ReportAllocs()
-		for i := 0; i < b.N; i++ {
-			Summarize(Today)
-		}
-	})
-	b.Run("recent-vias", func(b *testing.B) {
-		since := time.Now().Add(-time.Hour)
-		b.ReportAllocs()
-		for i := 0; i < b.N; i++ {
-			Vias(since)
-		}
-	})
-	b.Run("append-index", func(b *testing.B) {
-		b.ReportAllocs()
-		for i := 0; i < b.N; i++ {
-			Append(Record{Agent: "codex", Input: 1, Status: 200})
-			readLogSnapshot()
-		}
-	})
 }
 
 func TestAppendDoesNotWaitForIndexBuild(t *testing.T) {

@@ -143,25 +143,6 @@ func TestGeminiRelayAskedALevel(t *testing.T) {
 	}
 }
 
-// geminiLevelFor fits an effort to a Gemini's levels where the catalog
-// doesn't list them: nothing above high, medium as high on a Gemini 3 Pro.
-func TestGeminiLevelFor(t *testing.T) {
-	fresh(t)
-	for _, c := range []struct{ model, effort, want string }{
-		{"gemini-4-argon", "xhigh", "high"},
-		{"gemini-4-argon", "max", "high"},
-		{"gemini-4-argon", "medium", "medium"},
-		{"gemini-3.8-flash", "medium", "medium"},
-		{"gemini-3-pro-preview", "medium", "high"},
-		{"gemini-4-argon", "low", "low"},
-		{"gemini-4-argon", "none", "low"},
-	} {
-		if got := geminiLevelFor(c.model, c.effort); got != c.want {
-			t.Errorf("%s at %s: %s, want %s", c.model, c.effort, got, c.want)
-		}
-	}
-}
-
 // A relay-listed Gemini 4 model absent from models.dev keeps its provider's
 // xhigh level in geminiLevelBody on both Anthropic and Chat upstreams instead
 // of being capped at high.

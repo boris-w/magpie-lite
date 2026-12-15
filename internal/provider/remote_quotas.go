@@ -38,19 +38,6 @@ const RemoteCardsPath = "/v1/magpie/quotas/cards"
 // RemoteCardsPath.
 const RemoteRefreshPath = "/v1/magpie/quotas/refresh"
 
-// RemoteCodexResetPath has the gateway spend one of its Codex account's
-// rate-limit resets (?user=, the account always named; &credit=, one of
-// its resets.each, else the one that runs out first), as its Usage page's
-// "Use a reset" does (#3850, prgrmrwy): a reset shown on another magpie's
-// card, or in an app reading the cards, can be used from there too. It
-// can't be undone, so the gateway takes it only with a gateway key of full
-// access, never from a page or app it lets in without one.
-const RemoteCodexResetPath = "/v1/magpie/quotas/codex-reset"
-
-// RemoteResetWait is how long a remote magpie is waited for to spend a
-// reset: its use (20s at most) and its wait for routing to know (10s).
-const RemoteResetWait = 35 * time.Second
-
 // remoteCardsFor is how long another magpie's cards are kept here before
 // they are asked for again: reading its cache costs it nothing from the
 // vendors, but the menu bar and alerts ask often.
@@ -154,15 +141,6 @@ const errRemoteUnreachable = "couldn't reach the remote magpie"
 // keys behind it since (cards_kept.go): a magpie serving only other
 // magpies has nobody on its page (#1313).
 func CachedCards(now time.Time) []SubscriptionQuota {
-	c := &subscriptionUsageCache
-	c.Lock()
-	data := c.data
-	c.Unlock()
-	kept := withAccountReadings(data)
-	if data == nil {
-		kept = keptCards() // agy-cli's and agy-tui's kept too (#9061)
-	}
-	subs := withDailyCredits(visibleQuotas(kept), now)
 	p := &planQuotaCache
 	p.Lock()
 	plans := slices.Clone(p.data)
@@ -185,19 +163,15 @@ func CachedCards(now time.Time) []SubscriptionQuota {
 	// still its key's, which withKeyReadings finds by the name
 	plans, balances = withKeyNames(plans), withKeyNames(balances)
 	plans, balances = withKeyReadings(plans, ps, "plan"), withKeyReadings(balances, ps, "balance")
-	plans, subs = seatCards(plans, subs)
-	subs = withSignInEnds(WithImageLane(withAccountNames(subs), now), now)
 	out := []SubscriptionQuota{}
 	for _, g := range []struct {
 		kind string
 		qs   []SubscriptionQuota
-	}{{"subscription", subs}, {"plan", plans}, {"balance", balances}} {
+	}{{"plan", plans}, {"balance", balances}} {
 		for _, q := range g.qs {
 			if q.From == "" {
 				q.Kind = g.kind
 				q.Via = catalog.ViaHere(nil)
-				// a plugin's card actions are this computer's to press
-				q.Actions = nil
 				out = append(out, q)
 			}
 		}
@@ -240,7 +214,6 @@ func passedOnCards() []SubscriptionQuota {
 // reading). The accounts are read side by side, each bounded by
 // subscriptionTimeout, so many of them answer within the gateway's wait.
 func ReadAllCards(ctx context.Context) {
-	AskEveryClaudeUsage()
 	ForgetBalances()
 	forgetPlanQuotas()
 	Quotas(Asked(ctx))
@@ -262,33 +235,10 @@ type remoteCardsRead struct {
 }
 
 // remoteCardsID is what a remote's cards are kept here by: the provider
-// and its key, so cards read with one key are never shown under another
+// and its address and key, so a new remote never inherits the old cards
 // (a key replaced by one the remote holds shows none of them).
 func remoteCardsID(p Provider) string {
-	return p.ID + "\x00" + keyID(p.Key)
-}
-
-// ForgetRemoteCardsForTest drops the remote magpies' cards kept here, for
-// a test run again (-count) to ask its own fake remote afresh.
-func ForgetRemoteCardsForTest() {
-	c := &remoteCardCache
-	c.Lock()
-	c.m = nil
-	c.gen++
-	c.Unlock()
-	k := &remoteKeyCache
-	k.Lock()
-	k.m = nil
-	k.Unlock()
-}
-
-// ForgetKeptCardsForTest has the cards kept on disk (quotas.json) read
-// again from the home a test has set: they are read once per process.
-func ForgetKeptCardsForTest() {
-	c := &lastQuotas
-	c.Lock()
-	c.m, c.loaded = nil, false
-	c.Unlock()
+	return p.ID + "\x00" + p.Chat + "\x00" + keyID(p.Key)
 }
 
 // remoteMagpies are the remote magpies this magpie uses.
@@ -387,11 +337,6 @@ func namedRemoteCardsIn(p Provider, scope cardScope, cards []SubscriptionQuota) 
 			hidden = true
 			continue
 		}
-		if q.Provider == "codex" {
-			// a magpie before the ChatGPT plan's card was named for it
-			// (tmr11235 on X) still calls it "Codex"
-			q.Name = accountCard("codex").name
-		}
 		q.Provider = p.ID + "/" + q.Provider
 		q.Name += " · " + name
 		q.From = name
@@ -402,9 +347,6 @@ func namedRemoteCardsIn(p Provider, scope cardScope, cards []SubscriptionQuota) 
 		if q.Provider != p.ID+"/codex" || q.Resets != nil && q.Resets.ByWindow {
 			q.Resets = nil
 		}
-		q.Checkins, q.CheckinBy, q.Checkin, q.CheckinOff = false, "", nil, false
-		// a plugin's card actions run on the other magpie's plugin
-		q.Actions = nil
 		if q.Windows == nil {
 			q.Windows = []QuotaWindow{}
 		}
@@ -649,15 +591,6 @@ type bodyCut struct{ error }
 
 func (e bodyCut) Unwrap() error { return e.error }
 
-// RemoteBodyCut is whether err is a remote magpie's reply cut off by its
-// time limit while its body was coming, which a slow link repeats each
-// time it is asked; a remote that never answered (asleep, unreachable)
-// is not.
-func RemoteBodyCut(err error) bool {
-	var c bodyCut
-	return errors.As(err, &c) && errors.Is(err, context.DeadlineExceeded)
-}
-
 func remoteBodyRead(ctx context.Context, p Provider, res *http.Response, max int64, noShare string) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(res.Body, max))
 	if err != nil && ctx.Err() != nil {
@@ -793,46 +726,25 @@ func askRemoteInfo(ctx context.Context, p Provider, sent *http.Request, path str
 // remoteVersionWait is how long askRemoteVersion waits at most.
 const remoteVersionWait = 5 * time.Second
 
-// errRemoteResetUnknown is a reset asked of a remote magpie that didn't
-// answer in time: it may have been spent there, so it isn't asked again.
-const errRemoteResetUnknown = "%s didn't say in time whether the reset was used; it may have been. Refresh the card to see before asking again"
+// ForgetRemoteCardsForTest drops the remote magpies' cards kept here, for
+// a test run again (-count) to ask its own fake remote afresh.
+func ForgetRemoteCardsForTest() {
+	c := &remoteCardCache
+	c.Lock()
+	c.m = nil
+	c.gen++
+	c.Unlock()
+	k := &remoteKeyCache
+	k.Lock()
+	k.m = nil
+	k.Unlock()
+}
 
-// UseRemoteCodexReset has the remote magpie whose card id is (its Codex
-// card, "office/codex") spend one of user's resets there, as its own
-// Usage page would (#3850, prgrmrwy: the card here said "1 reset", and
-// using it took a walk to the other computer). credit is one of the
-// card's resets.each, "" for the one that runs out first. The account is
-// always named: which one the remote is signed in to isn't known here,
-// and a reset can't be undone. The remote's cards are read afresh after,
-// so the card shows its windows started again.
-func UseRemoteCodexReset(ctx context.Context, id, user, credit string) (ResetOutcome, error) {
-	p, card, ok := remoteOf(id)
-	if !ok || card != "codex" {
-		return ResetOutcome{}, fmt.Errorf("%s is no remote magpie's ChatGPT card", id)
-	}
-	if user == "" {
-		return ResetOutcome{}, errors.New("name the ChatGPT account whose reset is used")
-	}
-	q := url.Values{"user": {user}}
-	if credit != "" {
-		q.Set("credit", credit)
-	}
-	b, err := remoteBody(ctx, p, http.MethodPost, RemoteCodexResetPath+"?"+q.Encode(), RemoteResetWait)
-	if err != nil {
-		// no answer: the remote may have spent it all the same
-		if errors.Is(err, context.DeadlineExceeded) {
-			return ResetOutcome{}, fmt.Errorf(errRemoteResetUnknown, remoteName(p))
-		}
-		return ResetOutcome{}, err
-	}
-	var out ResetOutcome
-	if err := json.Unmarshal(b, &out); err != nil || out.Code == "" {
-		return ResetOutcome{}, fmt.Errorf(errRemoteResetUnknown, remoteName(p))
-	}
-	// the remote read the card again after the reset; what it has now
-	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	remoteCards(read, p, true)
-	cancel()
-	toldUsage()
-	return out, nil
+// ForgetKeptCardsForTest has the cards kept on disk (quotas.json) read
+// again from the home a test has set: they are read once per process.
+func ForgetKeptCardsForTest() {
+	c := &lastQuotas
+	c.Lock()
+	c.m, c.loaded = nil, false
+	c.Unlock()
 }

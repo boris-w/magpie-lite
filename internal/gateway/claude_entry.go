@@ -33,14 +33,3 @@ func withEntry(ctx context.Context) (context.Context, func() (entry, why string)
 		return "print", n.why
 	}
 }
-
-// noteEntry notes the run ctx belongs to is the interactive mode (tui) or
-// -p, and for -p claudePrint's code. The last run of a try is the one told,
-// as a run started again is.
-func noteEntry(ctx context.Context, tui bool, why string) {
-	if n, ok := ctx.Value(entryKey{}).(*entryNote); ok {
-		n.mu.Lock()
-		n.set, n.tui, n.why = true, tui, why
-		n.mu.Unlock()
-	}
-}

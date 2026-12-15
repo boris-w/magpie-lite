@@ -26,8 +26,4 @@ func TestProviderSetStream(t *testing.T) {
 	if !p.AsksWhole() {
 		t.Fatal("a keyed provider with stream=off doesn't ask whole")
 	}
-	a := provider.Provider{ID: "codex", Name: "Codex", Account: &provider.Account{}, Chat: "https://x/v1"}
-	if err := applyPairs(&a, []string{"stream=off"}); err == nil || a.StreamOff {
-		t.Fatalf("an account took stream=off: %v", err)
-	}
 }

@@ -42,7 +42,7 @@ func TestVideoModelsHidden(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := providerInfo(*p, nil)
+		out := providerInfo(*p)
 		if !slices.Equal(out.HiddenVideomakers, p.HiddenVideomakers) {
 			t.Fatalf("the editor is shown %v, saved %v", out.HiddenVideomakers, p.HiddenVideomakers)
 		}

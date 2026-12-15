@@ -72,7 +72,6 @@ function serve(lang, web, settings) {
       const yuan = settings.currency === "provider" ? ["deepseek"] : [];
       return json({ agents: [{ id: "claude", name: "Claude Code", path: "/test/claude", fields: [] }], profiles: [], settings: { lang, theme: "light", ...settings }, fx: { rate: RATE, at: new Date().toISOString(), stale: false, yuan } });
     }
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/gateway/trace") {
       if (url.searchParams.get("wait")) return new Promise(() => {}); // nothing more comes
       return json({ mine: true, now: new Date().toISOString(), seq: 0, totals: { requests: 0, rerouted: 0, errors: 0 }, routes: [] });

@@ -12,7 +12,7 @@ const CodexTranscriber = "codex-transcribe"
 // TranscribesCodex reports whether p is a ChatGPT (Codex) account whose
 // backend serves dictation at /backend-api/transcribe.
 func (p Provider) TranscribesCodex() bool {
-	return p.Account != nil && p.Account.Agent == "codex" && p.Base(Responses) != ""
+	return false
 }
 
 // AudioModels are p's models made for /v1/audio/transcriptions and
@@ -45,7 +45,7 @@ func (p Provider) AudioModelsWithAvailable(available []catalog.Model) []catalog.
 			m.Serves = k
 		case k != "":
 			return
-		case p.IsPlugin() || m.Serves == "":
+		case m.Serves == "":
 			// a plugin's word on what its model gives stands over its
 			// id (PluginServing, #8663)
 			m.Serves = p.ServesOf(own)
@@ -74,11 +74,7 @@ func (p Provider) AudioModelsWithAvailable(available []catalog.Model) []catalog.
 	// a plugin's chat list leaves out the models that give audio alone or
 	// nothing (WorkBuddy's TTS and transcription, #7969), so its own list
 	// is read too
-	if p.IsPlugin() {
-		for _, m := range p.Account.plugin.Models {
-			add(catalog.Model{ID: m.ID, Name: m.Name})
-		}
-	}
+
 	for _, m := range catalog.LiveServing(p.ID, "") {
 		add(m)
 	}

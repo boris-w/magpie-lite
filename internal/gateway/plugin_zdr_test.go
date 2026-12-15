@@ -1,16 +1,11 @@
 package gateway
 
 import (
-	"context"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -42,121 +37,6 @@ func noneRested(t *testing.T, id string) {
 		}
 	}
 	routed.Unlock()
-}
-
-// A Zero Data Retention refusal from Command Code (plugin 0.1.14's switch)
-// is about that request's setting, not the model or the account: nothing
-// rests, so the model answers again as soon as the switch is off; in a
-// group the next member, at another vendor, is asked; the account's mates
-// at the same model, sent the same header, aren't; and alone, the agent
-// has Command Code's own words. Before, the 422's "…a different
-// model.","type":"invalid_request_error" read as the model unserved
-// (unservedWords) and rested it on the account.
-func TestCommandCodeZDRRefusalRestsNothing(t *testing.T) {
-	for _, x := range []struct {
-		name, body string
-		status     int
-	}{
-		{"provider api", zdrProvider422, 422},
-		{"go", zdrGo400, 400},
-	} {
-		t.Run(x.name, func(t *testing.T) {
-			var mu sync.Mutex
-			zdr := true
-			var asked []string
-			movedFake(t, "commandcode-plan", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				io.ReadAll(r.Body)
-				mu.Lock()
-				on := zdr
-				asked = append(asked, r.Header.Get("Authorization"))
-				mu.Unlock()
-				w.Header().Set("Content-Type", "application/json")
-				if on {
-					w.WriteHeader(x.status)
-					io.WriteString(w, x.body)
-					return
-				}
-				w.Header().Set("Content-Type", "text/event-stream")
-				io.WriteString(w, `data: {"id":"c","object":"chat.completion.chunk","model":"fake-1","choices":[{"index":0,"delta":{"role":"assistant","content":"from commandcode"},"finish_reason":null}]}`+"\n\n")
-				io.WriteString(w, `data: {"id":"c","object":"chat.completion.chunk","model":"fake-1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
-			}))
-			// a second Command Code account: the switch is the provider's,
-			// so it is sent the same header
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			defer cancel()
-			if _, err := plugin.APIKey(ctx, "commandcode-plan", 0, nil, "k2", plugin.NewAccount); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := plugin.Providers(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if p, err := provider.Find("commandcode-plan"); err != nil || len(p.AlsoOn()) != 1 {
-				t.Fatalf("Find = %+v, %v", p, err)
-			}
-			b := &scripted{replies: []reply{{200, "", chatOK}, {200, "text/event-stream", chatStreamOK}}}
-			scriptedOn(t, "b", provider.Chat, b)
-			if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"commandcode-plan/fake-1", "b/m"}, Routing: provider.Ordered}); err != nil {
-				t.Fatal(err)
-			}
-			s := New()
-			reset := func() {
-				mu.Lock()
-				asked = nil
-				mu.Unlock()
-			}
-			n := func() int {
-				mu.Lock()
-				defer mu.Unlock()
-				return len(asked)
-			}
-
-			// alone: one account asked, the agent has Command Code's words
-			code, body := postAs(t, s, "", `{"model":"commandcode-plan/fake-1","messages":[{"role":"user","content":"hi"}]}`)
-			if code != x.status || !strings.Contains(body, "no zero-data-retention upstream") || n() != 1 {
-				t.Fatalf("alone: %d %s (asked %d)", code, body, n())
-			}
-			noneRested(t, "commandcode-plan")
-
-			// in a group: the next member answers, and nothing rests
-			reset()
-			code, body = postAs(t, s, "", `{"model":"group/g","messages":[{"role":"user","content":"hi"}]}`)
-			if code != 200 || !strings.Contains(body, "hello") || n() != 1 || b.n != 1 {
-				t.Fatalf("group: %d %s (commandcode %d, b %d)", code, body, n(), b.n)
-			}
-			r := s.trace.routes[len(s.trace.routes)-1]
-			if len(r.Tries) != 2 || r.Tries[0].Status != x.status || r.Tries[0].Rest != nil {
-				t.Fatalf("tries %+v", r.Tries)
-			}
-			noneRested(t, "commandcode-plan")
-
-			// and for an agent speaking Anthropic's Messages, whose error
-			// shape keeps no code
-			reset()
-			rec := httptest.NewRecorder()
-			s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages",
-				strings.NewReader(`{"model":"group/g","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)))
-			if rec.Code != 200 || !strings.Contains(rec.Body.String(), "from b") || n() != 1 || b.n != 2 {
-				t.Fatalf("messages: %d %s (commandcode %d, b %d)", rec.Code, rec.Body, n(), b.n)
-			}
-			rec = httptest.NewRecorder()
-			s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages",
-				strings.NewReader(`{"model":"commandcode-plan/fake-1","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)))
-			if rec.Code != x.status || !strings.Contains(rec.Body.String(), "no zero-data-retention upstream") || n() != 2 {
-				t.Fatalf("messages alone: %d %s (commandcode %d)", rec.Code, rec.Body, n())
-			}
-			noneRested(t, "commandcode-plan")
-
-			// the switch off: Command Code is asked first again, and answers
-			mu.Lock()
-			zdr = false
-			mu.Unlock()
-			reset()
-			code, body = postAs(t, s, "", `{"model":"group/g","messages":[{"role":"user","content":"hi"}]}`)
-			if code != 200 || !strings.Contains(body, "from commandcode") || n() != 1 || b.n != 2 {
-				t.Fatalf("switch off: %d %s (commandcode %d, b %d)", code, body, n(), b.n)
-			}
-		})
-	}
 }
 
 // Only Command Code's own error code makes a refusal a setting's: another

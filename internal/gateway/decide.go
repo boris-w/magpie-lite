@@ -539,20 +539,16 @@ func (s *Server) askJev(ctx context.Context, wait time.Duration, p provider.Prov
 // gave back (a command's token, a printed .env).
 func maskedState(ctx context.Context, text, task, user, reply, tools string) (string, string, string, string, string, error) {
 	out := [5]string{text, task, user, reply, tools}
-	var all maskHits
 	for i, v := range out {
 		if v == "" {
 			continue
 		}
-		_, m, h, err := maskTextHits(ctx, v)
+		_, m, _, err := maskTextHits(ctx, v)
 		if err != nil {
 			return "", "", "", "", "", err
 		}
 		out[i] = m
-		all.add(h)
 	}
-	noteMasked(nil, "decide", all, strings.Join(out[:], "\n"), 0, "", "")
-	noteRulesAlone(nil, all)
 	return out[0], out[1], out[2], out[3], out[4], nil
 }
 
@@ -569,7 +565,7 @@ func (s *Server) systemOne(ctx context.Context, p provider.Provider, model strin
 	status, b, header := d.status, d.answer, d.header
 	rec := usage.Record{Time: start, Agent: usage.AgentOf(RouterAgent), Kind: "routing", Provider: p.ID, Host: p.Where(), Model: model, Requested: model,
 		ProviderAccount: accountOf(p), Status: status}
-	if p.Account == nil && p.Key != "" {
+	if p.Key != "" {
 		rec.ProviderKeyID, rec.ProviderKeyName = provider.KeyID(p.Key), p.KeyName
 	}
 	// a call that failed is the classifier's record too, with why: the
@@ -632,14 +628,12 @@ func (s *Server) keepDecide(ctx context.Context, p provider.Provider, rec *usage
 		Agent: rec.Agent, Kind: "routing", Status: rec.Status, Millis: rec.Millis, Error: rec.Error,
 		Usage: Usage{Input: rec.Input, Output: rec.Output}, refused: d.off}
 	if d.sent != nil {
-		rec.Archive = archiveOwn(call, d.sent, d.body, d.status, d.header, d.answer)
-		call.Archive = rec.Archive
 		call.RequestBody, call.RequestTruncated = captureRequestBody(d.body)
 		call.ResponseBody, call.ResponseTruncated = captureRequestBody(d.answer)
 	}
 	s.record(call)
 	s.trace.update(tr, func(r *Route) {
-		r.Done, r.Status, r.Error, r.Millis, r.Archive = true, rec.Status, rec.Error, rec.Millis, rec.Archive
+		r.Done, r.Status, r.Error, r.Millis = true, rec.Status, rec.Error, rec.Millis
 		r.Served, r.Tokens, r.Output = rec.Served, rec.Input+rec.Output, rec.Output
 	})
 }
@@ -1210,35 +1204,6 @@ func withFixedEffort(proto provider.Protocol, body []byte, effort string) []byte
 		return withGeminiEffort(body, v.Model, effort)
 	}
 	return body
-}
-
-// agyLevelAsked is whether Antigravity CLI's own request names a thinking
-// level: its /effort on a Google model it knows, or --effort at launch.
-// That is the user's pick of the moment and beats the row's, which stands
-// for the sessions that send only thinkingBudget -1.
-func agyLevelAsked(agent string, proto provider.Protocol, body []byte) bool {
-	if agent != "agy" || proto != provider.Gemini {
-		return false
-	}
-	var v struct {
-		GC *struct {
-			TC *struct {
-				Level string `json:"thinkingLevel"`
-			} `json:"thinkingConfig"`
-		} `json:"generationConfig"`
-		GC2 *struct {
-			TC *struct {
-				Level string `json:"thinking_level"`
-			} `json:"thinking_config"`
-		} `json:"generation_config"`
-	}
-	if decodeJSON(body, &v) != nil {
-		return false
-	}
-	if v.GC != nil && v.GC.TC != nil && strings.TrimSpace(v.GC.TC.Level) != "" {
-		return true
-	}
-	return v.GC2 != nil && v.GC2.TC != nil && strings.TrimSpace(v.GC2.TC.Level) != ""
 }
 
 // withModelEffort is withFixedEffort for a request going to model: a

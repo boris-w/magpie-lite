@@ -262,16 +262,6 @@ func TestIsOpenCode(t *testing.T) {
 	}
 }
 
-// A plan with no list to ask gives its own models and asks nothing.
-func TestFetchPlanWithoutList(t *testing.T) {
-	own := []catalog.Model{{ID: "auto", Name: "Auto"}, {ID: "hy3", Name: "Hy3"}}
-	p := Provider{ID: "plan", Chat: "http://127.0.0.1:1/v2", Account: &Account{Agent: "plan", models: func() []catalog.Model { return own }}}
-	ms, err := p.Fetch(context.Background())
-	if err != nil || len(ms) != len(own) {
-		t.Errorf("%d models, %v", len(ms), err)
-	}
-}
-
 // A model its vendor lists with no name is called by its id, in the
 // catalog and so in every agent's list (#955: an unnamed one showed as
 // magpie/antigravity/gemini-3.6-flash-tiered); a name the user gave it

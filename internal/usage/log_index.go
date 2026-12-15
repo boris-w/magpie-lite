@@ -19,7 +19,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"weak"
 )
 
 const (
@@ -375,174 +374,6 @@ func visitBlocks(blocks []*rowChunk, since time.Time, fn func(Record)) {
 	}
 }
 
-// rowSession and rowNativeSession are the Text slots of a row's session
-// and its agent's own conversation id (rowText)
-const (
-	rowSession       = 13
-	rowNativeSession = 14
-)
-
-// visitSessions is visit for the rows of the sessions named, by Session
-// or NativeSession: a row of another session is passed over by its
-// strings' ids, never made a Record. Codex's lead lookup read thirty
-// days of the log into a Record a row, for every request a subagent
-// sent (#4370).
-func (s *logSnapshot) visitSessions(since time.Time, sessions []string, fn func(Record)) {
-	if len(sessions) == 0 {
-		return
-	}
-	rows := lentRows() // a matched row's strings are cloned
-	defer rows.release()
-	var sessSet map[string]struct{}
-	if len(sessions) > 4 {
-		sessSet = make(map[string]struct{}, len(sessions))
-		for _, sid := range sessions {
-			sessSet[sid] = struct{}{}
-		}
-	}
-	hasSession := func(sid string) bool {
-		if sessSet != nil {
-			_, ok := sessSet[sid]
-			return ok
-		}
-		return slices.Contains(sessions, sid)
-	}
-	var ids []uint32
-	var idSet map[uint32]struct{}
-	var shapes []bool
-	for _, packed := range s.blocks {
-		if !since.IsZero() && packed.Latest.Before(since) {
-			continue
-		}
-		if known, ok := blockSessions.of(packed); ok {
-			hit := false
-			if len(known) < len(sessions) {
-				for sid := range known {
-					if hasSession(sid) {
-						hit = true
-						break
-					}
-				}
-			} else {
-				for _, sid := range sessions {
-					if _, in := known[sid]; in {
-						hit = true
-						break
-					}
-				}
-			}
-			if !hit {
-				continue
-			}
-		}
-		if sessionsDecoding != nil {
-			sessionsDecoding()
-		}
-		c := rows.of(packed)
-		blockSessions.learn(packed, c)
-		// a row a Codex identity names is told its root session as it is
-		// read (codexIdentityRow): only a page's copies have them
-		named := c.codexIdentities != nil
-		ids = ids[:0]
-		for id, str := range c.Strings {
-			if id != 0 && hasSession(str) {
-				ids = append(ids, uint32(id))
-			}
-		}
-		if len(ids) == 0 && !named {
-			continue
-		}
-		if len(ids) > 4 {
-			if idSet == nil {
-				idSet = make(map[uint32]struct{}, len(ids))
-			} else {
-				clear(idSet)
-			}
-			for _, id := range ids {
-				idSet[id] = struct{}{}
-			}
-		}
-		shapes = slices.Grow(shapes[:0], len(c.Shapes))[:len(c.Shapes)]
-		if len(ids) > 4 {
-			for k, t := range c.Shapes {
-				_, h1 := idSet[t[rowSession]]
-				_, h2 := idSet[t[rowNativeSession]]
-				shapes[k] = named || h1 || h2
-			}
-		} else {
-			for k, t := range c.Shapes {
-				shapes[k] = named || slices.Contains(ids, t[rowSession]) || slices.Contains(ids, t[rowNativeSession])
-			}
-		}
-		for i := range c.Rows {
-			p := &c.Rows[i]
-			if int(p.Shape) >= len(shapes) || !shapes[p.Shape] || p.Time().Before(since) {
-				continue
-			}
-			r := c.row(i)
-			if named && !hasSession(r.Session) && !hasSession(r.NativeSession) {
-				continue
-			}
-			for _, str := range rowText(&r) {
-				*str = strings.Clone(*str)
-			}
-			fn(r.Record)
-		}
-	}
-}
-
-// blockSessions are the sessions each packed block's rows name, by
-// Session or NativeSession, so a lookup of a session decodes only the
-// blocks it is in: decoding every block of a month for each of a
-// subagent's requests still took ~20ms (#4370). A packed block isn't
-// written again. A block is known by a weak pointer, so the map keeps no
-// block the log has let go (a tail block is packed anew as calls come
-// in); their entries go when it has 4096.
-var blockSessions sessionsByBlock
-
-// sessionsDecoding, in tests, is told each block visitSessions decodes.
-var sessionsDecoding func()
-
-type sessionsByBlock struct {
-	sync.Mutex
-	m map[weak.Pointer[rowChunk]]map[string]struct{}
-}
-
-func (b *sessionsByBlock) of(c *rowChunk) (map[string]struct{}, bool) {
-	if len(c.Archive) == 0 || c.codexIdentities != nil {
-		return nil, false
-	}
-	b.Lock()
-	defer b.Unlock()
-	known, ok := b.m[weak.Make(c)]
-	return known, ok
-}
-
-// learn keeps the sessions of packed, open being its rows
-func (b *sessionsByBlock) learn(packed, open *rowChunk) {
-	if len(packed.Archive) == 0 || packed.codexIdentities != nil {
-		return
-	}
-	known := map[string]struct{}{}
-	for _, t := range open.Shapes {
-		for _, slot := range [...]int{rowSession, rowNativeSession} {
-			if t[slot] != 0 {
-				if s := open.Strings[t[slot]]; s != "" {
-					if _, in := known[s]; !in {
-						known[strings.Clone(s)] = struct{}{}
-					}
-				}
-			}
-		}
-	}
-	b.Lock()
-	defer b.Unlock()
-	if b.m == nil || len(b.m) >= 4096 {
-		b.m = map[weak.Pointer[rowChunk]]map[string]struct{}{}
-	}
-	b.m[weak.Make(packed)] = known
-}
-
 func (c *rowChunk) writable() *rowChunk {
 	d := c.unpack()
 	if d == nil {
@@ -566,7 +397,6 @@ func (c *rowChunk) freeze() *rowChunk {
 	}
 	c.shapeIDs = nil
 	c = c.pack()
-	c.serial = nextChunkSerial()
 	return c
 }
 

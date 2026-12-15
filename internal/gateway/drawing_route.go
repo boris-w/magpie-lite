@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"cmp"
+	"github.com/yetone/magpie/internal/access"
 	"net/http"
 	"strings"
 
@@ -78,4 +79,11 @@ func (server *Server) codexDrawingProvider(request *http.Request) (string, strin
 		return route.imageProvider, group
 	}
 	return "", ""
+}
+
+// codexTurnKey is whose turns codexTurns holds: the agent recorded and the
+// gateway key it came with, so a Codex on another computer (its own key,
+// #742's Codex-BWG and Codex-R4S) is told apart from this one's.
+func codexTurnKey(r *http.Request, who string) string {
+	return who + "\x00" + access.Caller(r.Context()).KeyID
 }

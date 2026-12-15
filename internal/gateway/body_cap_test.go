@@ -97,32 +97,6 @@ func underCap(t *testing.T, sent []byte) {
 	}
 }
 
-// Codex's compaction of a session over the vendor's byte cap was refused
-// every time, three times, and then held for five minutes by the guard;
-// the same oversized request again after that. Now the request is asked
-// again with its oldest screenshots left out, and Codex gets the model's
-// summary.
-func TestCompactionOverByteCapLeavesOutOldImages(t *testing.T) {
-	for _, proto := range []provider.Protocol{provider.Responses, provider.Chat} {
-		t.Run(string(proto), func(t *testing.T) {
-			up := &capped{proto: proto, most: commandCodeMost, status: 400, ctype: "application/json", body: commandCodeCap}
-			cappedOn(t, up)
-			code, body := codexPost(t, screenshotSession(true))
-			if code != 200 {
-				t.Fatalf("Codex's compaction failed: %d %.400s", code, body)
-			}
-			if got := compactedText(t, body); got != "SUMMARY" {
-				t.Fatalf("summary %q", got)
-			}
-			calls := up.calls()
-			if len(calls) != 2 || len(calls[0]) <= commandCodeMost {
-				t.Fatalf("asked %d times (first %d bytes)", len(calls), len(calls[0]))
-			}
-			underCap(t, calls[1])
-		})
-	}
-}
-
 // A turn of the same session is fitted as its compaction is, and the next
 // turn to the same provider goes fitted at once: the cap is learned.
 func TestTurnOverByteCapLeavesOutOldImages(t *testing.T) {
@@ -229,64 +203,6 @@ func TestWithoutOldImagesEachProtocol(t *testing.T) {
 				t.Fatal("fitted under what the latest message alone holds")
 			}
 		})
-	}
-}
-
-// A provider that refuses the summary request however small its images
-// make it: asked smaller three times, then said as a 413, so the
-// compaction is asked as text and then made without a model, not sent
-// again into the compaction guard's hold.
-func TestCompactionOverByteCapEveryTime(t *testing.T) {
-	compactionOverByteCapEveryTime(t)
-	t.Run("codex", func(t *testing.T) {
-		// with Codex's own User-Agent, whose turns are told a 413 in the
-		// stream (compactsInStream): the summary ask still gets its status,
-		// or every Codex compaction refused so failed 502 (#4862)
-		compactionOverByteCapEveryTime(t, "User-Agent", codexUA)
-	})
-}
-
-// The same, with the fitting tries past keepHeldAfter, as a 40 MB upload
-// asked four times is on a slow uplink, and as each try is under -race
-// (#4862): the summary ask's recorder was sent the held stream's 200 and
-// a keepalive, the last 413 then came as the stream's error, and the
-// compaction failed 502 "so there is no summary" instead of being made
-// without a model.
-func TestCompactionOverByteCapSlowFitting(t *testing.T) {
-	k, w := keepHeldAfter, watchEvery
-	keepHeldAfter, watchEvery = time.Millisecond, time.Millisecond
-	t.Cleanup(func() { keepHeldAfter, watchEvery = k, w })
-	compactionOverByteCapEveryTime(t)
-	t.Run("codex", func(t *testing.T) { compactionOverByteCapEveryTime(t, "User-Agent", codexUA) })
-}
-
-func compactionOverByteCapEveryTime(t *testing.T, header ...string) {
-	t.Helper()
-	up := &capped{proto: provider.Responses, most: 0, status: 400, ctype: "application/json", body: commandCodeCap}
-	cappedOn(t, up)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(screenshotSession(true)))
-	req.Header.Set("Authorization", "Bearer chatgpt-token")
-	req.Header.Set("chatgpt-account-id", "acct-1")
-	for i := 0; i+1 < len(header); i += 2 {
-		req.Header.Set(header[i], header[i+1])
-	}
-	New().Handler().ServeHTTP(rec, req)
-	code, body := rec.Code, rec.Body.String()
-	if code != 200 {
-		t.Fatalf("Codex's compaction failed: %d %.400s", code, body)
-	}
-	if got := compactedText(t, body); !strings.Contains(got, "the latest ask") || strings.Contains(got, "iVBORw0KGgo") {
-		t.Fatalf("local summary: %.300s", got)
-	}
-	calls := up.calls()
-	if len(calls) > 6 {
-		t.Fatalf("asked %d times", len(calls))
-	}
-	for i := 1; i < 4 && i < len(calls); i++ {
-		if len(calls[i]) >= len(calls[i-1]) {
-			t.Fatalf("ask %d (%d bytes) no smaller than the one before (%d)", i, len(calls[i]), len(calls[i-1]))
-		}
 	}
 }
 

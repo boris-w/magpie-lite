@@ -12,10 +12,8 @@ import (
 // vendor's and a signed-in subscription's limits are the vendor's own,
 // and they keep resting for them.
 func (p Provider) TakesLimitRestOff() bool {
-	if p.IsPlugin() {
-		return true
-	}
-	return p.Account == nil && p.Preset == "" && hasEndpoint(p) && !subscriptionID(p.ID)
+
+	return p.Preset == "" && hasEndpoint(p)
 }
 
 // LimitRestMost is the most one of p's keys or accounts sits out for a

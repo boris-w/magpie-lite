@@ -190,36 +190,3 @@ func TestOpenCodeListFetchedOnSchedule(t *testing.T) {
 		t.Fatalf("off: every %q, interval %s", p.RefreshEvery, p.RefreshInterval())
 	}
 }
-
-// Go's 410 names the model to use in the deprecated one's place by
-// Go's id; the agent asks magpie for it by the provider's. The answer
-// says so when the provider lists it, and the agent's model is left as it
-// was. Another provider's 410, or one that names nothing, is as it came.
-func TestOpenCodeReplacementNamed(t *testing.T) {
-	autolistHome(t)
-	modelsDevOpenCode(t)
-	body := `{"type":"error","error":{"type":"ModelDeprecated","message":"Model hungerg-free has been deprecated. Use step-5 instead."}}`
-	goKey := Provider{ID: "opencode-go", Name: "OpenCode Go", Preset: "opencode-go", Catalog: "opencode-go", Key: "sk-go",
-		Chat: OpenCodeGoChat, Responses: OpenCodeGoChat, Anthropic: OpenCodeGoAnthropic}
-	answer := func(p Provider, status int, b string) string {
-		res := &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(b))}
-		got, _ := io.ReadAll(OpenCodeReplacement(p, res).Body)
-		return string(got)
-	}
-	got := answer(goKey, http.StatusGone, body)
-	if !strings.Contains(got, "Use step-5 instead. magpie serves it as opencode-go/step-5.") || !strings.Contains(got, `"type":"ModelDeprecated"`) {
-		t.Errorf("Go: %s", got)
-	}
-	other := Provider{ID: "relay", Name: "Relay", Key: "sk", Chat: "https://relay.example/v1"}
-	if got := answer(other, http.StatusGone, body); got != body {
-		t.Errorf("another provider's answer changed: %s", got)
-	}
-	exo := `{"type":"error","error":{"type":"ModelDeprecated","message":"Model exo-free has been deprecated."}}`
-	if got := answer(goKey, http.StatusGone, exo); got != exo {
-		t.Errorf("a 410 naming nothing changed: %s", got)
-	}
-	gone := strings.Replace(body, "step-5", "step-9", 1)
-	if got := answer(goKey, http.StatusGone, gone); got != gone {
-		t.Errorf("a replacement the provider doesn't list was named: %s", got)
-	}
-}

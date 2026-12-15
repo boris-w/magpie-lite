@@ -8,13 +8,6 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// freshRates starts a test with no rate learned, and leaves none after.
-func freshRates(t *testing.T) {
-	t.Helper()
-	resetRates()
-	t.Cleanup(resetRates)
-}
-
 // liveFor is a counter for a request in flight whose route is rt.
 func liveFor(rt *Route, proto provider.Protocol) *liveRow {
 	f := &inflight{tr: &trace{}}
@@ -26,28 +19,6 @@ func liveFor(rt *Route, proto provider.Protocol) *liveRow {
 
 func liveChatEvent(s string) []byte {
 	return []byte(`data: {"choices":[{"delta":{"content":"` + s + `"}}]}` + "\n\n")
-}
-
-// The bytes are every byte the agent got, the content only the words, and
-// a finish counted twice (an encoder's last write after serve) changes
-// nothing.
-func TestLiveCountsBytesAndContent(t *testing.T) {
-	freshRates(t)
-	live := liveFor(nil, provider.Chat)
-	if b, c, at := live.totals(); b != 0 || c != 0 || at != 0 {
-		t.Fatalf("a request with no byte yet: %d bytes, %d content, content at %d", b, c, at)
-	}
-	first := liveChatEvent("hello")
-	live.observe(first)
-	b, c, at := live.totals()
-	if b != int64(len(first)) || c != 5 || at == 0 {
-		t.Fatalf("after %q: %d bytes, %d content, content at %d", first, b, c, at)
-	}
-	live.finish(false, 42)
-	live.finish(false, 42)
-	if _, c, _ := live.totals(); c != 5 {
-		t.Fatalf("content after it ended twice: %d, want 5", c)
-	}
 }
 
 // The gateway's keepalive adds bytes, but neither content nor a newer
@@ -144,24 +115,6 @@ func TestContentCounterSurvivesSplitWrites(t *testing.T) {
 	}
 }
 
-// A whole JSON reply is not counted (nor copied): it arrives at once and
-// shows nothing while it is out, and it is not learned from.
-func TestContentCounterLeavesAWholeReply(t *testing.T) {
-	freshRates(t)
-	for i := 0; i < liveRateMin+1; i++ {
-		live := liveFor(nil, provider.Chat)
-		live.routed("vendor", "m")
-		live.observe([]byte(`{"choices":[{"message":{"content":"pong"}}],"usage":{"completion_tokens":2}}`))
-		if live.counter.sse || len(live.counter.part) != 0 || len(live.counter.data) != 0 {
-			t.Fatalf("a whole reply was read as a stream or held: %+v", live.counter)
-		}
-		live.finish(false, 2)
-	}
-	if got := liveRates.estimate("vendor", "m", 100); got != 0 {
-		t.Fatalf("whole replies were learned from: estimate %d", got)
-	}
-}
-
 // A line longer than liveLineMost is passed over, not held.
 func TestContentCounterDropsAnEndlessLine(t *testing.T) {
 	c := &liveContentCounter{proto: provider.Chat}
@@ -181,58 +134,6 @@ func TestContentCounterDropsAnEndlessLine(t *testing.T) {
 	}
 }
 
-// Three replies learned before an estimate, at their summed ratio, per
-// provider and model, rounded down.
-func TestRatesLearnThenEstimate(t *testing.T) {
-	freshRates(t)
-	liveRates.learn("vendor", "m", 100, 10)
-	if got := liveRates.estimate("vendor", "m", 500); got != 0 {
-		t.Fatalf("one sample estimated %d", got)
-	}
-	liveRates.learn("vendor", "m", 100, 10)
-	liveRates.learn("vendor", "m", 200, 20)
-	if got := liveRates.estimate("vendor", "m", 959); got != 95 {
-		t.Fatalf("959 content bytes at 10:1 is 95 tokens, got %d", got)
-	}
-	if got := liveRates.estimate("other", "m", 950); got != 0 {
-		t.Fatalf("another provider was estimated from this one's samples: %d", got)
-	}
-	// sums past what an int64 product holds still estimate
-	for i := 0; i < 3; i++ {
-		liveRates.learn("big", "m", 1<<40, 1<<38)
-	}
-	if got := liveRates.estimate("big", "m", 1<<30); got != 1<<28 {
-		t.Fatalf("large sums estimated %d, want %d", got, 1<<28)
-	}
-}
-
-// Only a streamed reply that didn't fail and whose vendor said its output
-// is learned from; an agent gone after the last content still is.
-func TestRatesLearnFromRepliesTheVendorFinished(t *testing.T) {
-	freshRates(t)
-	for _, c := range []struct {
-		vendor string
-		failed bool
-		output int
-		learn  bool
-	}{
-		{"v-failed", true, 10, false},
-		{"v-nousage", false, 0, false},
-		{"v-ok", false, 10, true},
-	} {
-		live := liveFor(nil, provider.Chat)
-		live.routed(c.vendor, "m")
-		live.observe(liveChatEvent("hello"))
-		live.finish(c.failed, c.output)
-		liveRates.mu.Lock()
-		got := liveRates.m[c.vendor+"/m"]
-		liveRates.mu.Unlock()
-		if c.learn != (got.seen == 1) || c.learn && (got.bytes != 5 || got.output != 10) {
-			t.Errorf("%s: learned %+v, want learned=%v", c.vendor, got, c.learn)
-		}
-	}
-}
-
 // The gateway's own requests are not counted, and every method is safe on
 // the nil they get.
 func TestLiveIsOptional(t *testing.T) {
@@ -249,98 +150,5 @@ func TestLiveIsOptional(t *testing.T) {
 	f := &inflight{}
 	if l := liveBegin(f, "m", provider.Chat); liveOfInflight(f) != l {
 		t.Fatal("the counter begun isn't the request's")
-	}
-}
-
-// Writes reach the request's route: a keepalive its bytes and not its
-// content time, and a route begun after the first write the running total.
-func TestLiveWritesReachTheRoute(t *testing.T) {
-	freshRates(t)
-	rt := &Route{Agent: "a", Model: "m", Time: time.Now()}
-	live := liveFor(rt, provider.Chat)
-	first := liveChatEvent("hello")
-	live.observe(first)
-	if rt.Bytes != int64(len(first)) || rt.ContentAt == 0 || rt.Seq == 0 {
-		t.Fatalf("the route didn't hear the first bytes: %+v", rt)
-	}
-	at, seq := rt.ContentAt, rt.Seq
-	beat := []byte(": keepalive\n")
-	live.observe(beat)
-	if rt.Bytes != int64(len(first)+len(beat)) || rt.ContentAt != at || rt.Seq <= seq {
-		t.Fatalf("after a keepalive the route has %d bytes, content at %d (was %d), seq %d (was %d)", rt.Bytes, rt.ContentAt, at, rt.Seq, seq)
-	}
-
-	f := &inflight{tr: &trace{}}
-	late := liveBegin(f, "m", provider.Chat)
-	late.observe(first)
-	lateRoute := &Route{Agent: "a", Model: "m", Time: time.Now()}
-	f.route.Store(lateRoute)
-	late.observe(first)
-	if want := int64(2 * len(first)); lateRoute.Bytes != want {
-		t.Fatalf("a route begun late got %d bytes, want the running total %d", lateRoute.Bytes, want)
-	}
-}
-
-// The route gets an estimate once its provider and model learned a rate,
-// and none before.
-func TestRouteGetsTheEstimateOnlyOnceItIsCalibrated(t *testing.T) {
-	freshRates(t)
-	rt := &Route{Agent: "a", Model: "m", Time: time.Now()}
-	live := liveFor(rt, provider.Chat)
-	live.routed("vendor", "m")
-	live.observe(liveChatEvent("hello"))
-	if rt.EstTok != 0 {
-		t.Fatalf("estimated %d tokens with no sample", rt.EstTok)
-	}
-	for i := 0; i < liveRateMin; i++ {
-		done := liveFor(nil, provider.Chat)
-		done.routed("vendor", "m")
-		done.observe(liveChatEvent("hello"))
-		done.finish(false, 2)
-	}
-	live.observe(liveChatEvent("hello"))
-	// 10 content bytes at 15 bytes for 6 tokens
-	if rt.EstTok != 4 {
-		t.Fatalf("10 content bytes at 2.5 bytes a token is 4; got %d", rt.EstTok)
-	}
-}
-
-// The route's LiveMs is the time its content came over, from the first
-// write that grew it to the last: a role-only event before it, a
-// keepalive or an empty delta between or after, start and end nothing.
-// The page's live speed is the estimate over it.
-func TestLiveSpanIsFirstContentToLast(t *testing.T) {
-	freshRates(t)
-	rt := &Route{Agent: "a", Model: "m", Time: time.Now()}
-	live := liveFor(rt, provider.Chat)
-	empty := []byte(`data: {"choices":[{"delta":{}}]}` + "\n\n")
-	live.observe([]byte(`data: {"choices":[{"delta":{"role":"assistant"}}]}` + "\n\n"))
-	if rt.LiveMs != 0 {
-		t.Fatalf("a role-only event gave a span of %d ms", rt.LiveMs)
-	}
-	time.Sleep(20 * time.Millisecond)
-	a := time.Now().UnixMilli()
-	live.observe(liveChatEvent("hello"))
-	b := time.Now().UnixMilli()
-	if rt.LiveMs != 0 {
-		t.Fatalf("one write of content gave a span of %d ms", rt.LiveMs)
-	}
-	time.Sleep(20 * time.Millisecond)
-	live.observe([]byte(": keepalive\n"))
-	live.observe(empty)
-	time.Sleep(20 * time.Millisecond)
-	c := time.Now().UnixMilli()
-	live.observe(liveChatEvent("world"))
-	d := time.Now().UnixMilli()
-	if rt.LiveMs < c-b || rt.LiveMs > d-a {
-		t.Fatalf("span %d ms, want the first content to the last, between %d and %d", rt.LiveMs, c-b, d-a)
-	}
-	span := rt.LiveMs
-	time.Sleep(20 * time.Millisecond)
-	live.observe(empty)
-	live.observe([]byte(": keepalive\n"))
-	live.finish(false, 4)
-	if rt.LiveMs != span {
-		t.Fatalf("writes with no content after the last moved the span from %d to %d ms", span, rt.LiveMs)
 	}
 }

@@ -62,25 +62,6 @@ func TestWriteAtomicKeepsHardLink(t *testing.T) {
 	}
 }
 
-// Emptying a file with another name empties both and keeps it, as with a
-// symlink: deleting one name would leave the old text under the other.
-func TestRemoveKeepsHardLink(t *testing.T) {
-	d := t.TempDir()
-	other := filepath.Join(d, "other.md")
-	if err := os.WriteFile(other, []byte("old\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	p := filepath.Join(d, "AGENTS.md")
-	hardLink(t, other, p)
-	if err := Remove(p); err != nil {
-		t.Fatal(err)
-	}
-	sameFile(t, p, other)
-	if got := read(t, other); got != "" {
-		t.Fatalf("other name kept %q", got)
-	}
-}
-
 // A failed edit puts a hard-linked file back in place, still one file.
 func TestAtomicallyKeepsHardLink(t *testing.T) {
 	d := t.TempDir()
@@ -181,54 +162,5 @@ func TestWriteAtomicClearsStaleTemps(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// A Batch writes each file as WriteAtomic does and reaps the stale temps
-// beside every one of them in Reap, not before: a temp a crashed write
-// left beside either file goes then, a fresh one and another file's stay.
-func TestBatchReapsWhenDone(t *testing.T) {
-	d := t.TempDir()
-	old := time.Now().Add(-time.Hour)
-	temps := []struct {
-		name         string
-		stale, stays bool
-	}{
-		{".a.md.1.tmp", true, false},
-		{".b.md.2.tmp", true, false},
-		{".b.md.3.tmp", false, true},
-		{".c.md.4.tmp", true, true}, // c.md isn't written
-	}
-	for _, tt := range temps {
-		f := filepath.Join(d, tt.name)
-		if err := os.WriteFile(f, []byte("half"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if tt.stale {
-			if err := os.Chtimes(f, old, old); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	var b Batch
-	for _, n := range []string{"a.md", "b.md"} {
-		if err := b.WriteAtomic(filepath.Join(d, n), []byte(n)); err != nil {
-			t.Fatal(err)
-		}
-		if got, err := os.ReadFile(filepath.Join(d, n)); err != nil || string(got) != n {
-			t.Fatalf("%s = %q, %v", n, got, err)
-		}
-	}
-	for _, tt := range temps {
-		if _, err := os.Stat(filepath.Join(d, tt.name)); err != nil {
-			t.Fatalf("%s reaped before Reap", tt.name)
-		}
-	}
-	b.Reap()
-	for _, tt := range temps {
-		_, err := os.Stat(filepath.Join(d, tt.name))
-		if stays := err == nil; stays != tt.stays {
-			t.Errorf("%s: stays %v, want %v", tt.name, stays, tt.stays)
-		}
 	}
 }

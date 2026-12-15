@@ -28,7 +28,7 @@ func TestProviderInfoSaysADisabledModel(t *testing.T) {
 	}
 	want := map[string]string{"claude-fable-5": "*FABLE*", "exact-one": "relay/exact-one", "vendor/tail": "tail", "kept": ""}
 	seen := map[string]bool{}
-	for _, m := range providerInfo(*got, nil).Models {
+	for _, m := range providerInfo(*got).Models {
 		seen[m.ID] = true
 		if w, ok := want[m.ID]; ok && m.Disabled != w {
 			t.Errorf("%s: disabled %q, want %q", m.ID, m.Disabled, w)

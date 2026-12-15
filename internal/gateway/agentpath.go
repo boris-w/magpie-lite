@@ -18,9 +18,6 @@ import (
 // path and serves the rest as it is.
 const AgentPath = "/agent/"
 
-// AgentURL is the gateway at gw, as the agent id reaches it (AgentPath).
-func AgentURL(gw, id string) string { return strings.TrimRight(gw, "/") + AgentPath + id }
-
 // agentPathCtx holds the agent a request's path named (takeAgentPath).
 type agentPathCtx struct{}
 

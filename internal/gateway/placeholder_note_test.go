@@ -122,30 +122,6 @@ func TestPlaceholderNotePlaces(t *testing.T) {
 	}
 }
 
-// A Claude subscription (run through the Claude Code binary) and Codex's
-// ChatGPT sign-in are never told; nor a Responses turn on a stored one.
-func TestPlaceholderNoteNotOnClientPaths(t *testing.T) {
-	plain := []byte(`{"input":[]}`)
-	for _, agent := range []string{"claude", "codex"} {
-		p := provider.Provider{ID: agent, Account: &provider.Account{Agent: agent}}
-		for _, from := range []provider.Protocol{provider.Anthropic, provider.Chat, provider.Responses, provider.Gemini} {
-			if notesPlaceholders(p, from, plain) {
-				t.Errorf("%s on %s is told", agent, from)
-			}
-		}
-	}
-	key := provider.Provider{ID: "k", Key: "k"}
-	if !notesPlaceholders(key, provider.Responses, plain) || !notesPlaceholders(key, provider.Anthropic, plain) {
-		t.Error("a key's provider isn't told")
-	}
-	if notesPlaceholders(key, provider.Responses, []byte(`{"previous_response_id":"resp_1","input":[]}`)) {
-		t.Error("a turn on a stored response is told")
-	}
-	if !notesPlaceholders(provider.Provider{ID: "c", Account: &provider.Account{Agent: "copilot"}}, provider.Chat, plain) {
-		t.Error("another sign-in isn't told")
-	}
-}
-
 // Through the gateway: a request masking changed is told, on every later
 // turn the same way; one it didn't change isn't.
 func TestMaskedRequestTold(t *testing.T) {

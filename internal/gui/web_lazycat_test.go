@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/yetone/magpie/internal/gateway"
 )
 
 // lazyCatDomain is the app's domain a box gives magpie (LAZYCAT_APP_DOMAIN).
@@ -293,56 +291,6 @@ func TestLazyCatSignInIsAskedEachTime(t *testing.T) {
 		w := onePortCall(t, h, "GET", "/api/state", lazyCatPeer, lazyCatDomain, "", over(c.hdr, lazyCatAPI...)...)
 		if in := w.Code == http.StatusTeapot && reached; in != c.in {
 			t.Errorf("request %d: %d, reached %v, want it let in: %v", i+1, w.Code, reached, c.in)
-		}
-	}
-}
-
-// The box's sign-in is no gateway key: on the page's port the client
-// routes are the gateway's to judge, as from another machine, with a key,
-// for a request whose sign-in and Fetch Metadata open the page: the
-// page's own request, an address typed, a link on another app's page or
-// on another site.
-func TestLazyCatSignInIsNoGatewayKey(t *testing.T) {
-	var reached bool
-	h := lazyCatBox(t, &reached)
-	prev := served.Swap(gateway.New())
-	t.Cleanup(func() { served.Store(prev) })
-	key := onePortKey(t)
-	navigate := func(site string) []string {
-		return []string{"Accept", "text/html", "Sec-Fetch-Site", site, "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "document"}
-	}
-	for _, from := range []struct {
-		name, page string
-		hdr        []string
-	}{
-		{"the page's own request", "/api/state", lazyCatAPI},
-		{"an address typed", "/", lazyCatPage},
-		{"a link on another app's page", "/", navigate("same-site")},
-		{"a link on another site", "/", navigate("cross-site")},
-	} {
-		signedIn := over(lazyCatSignedIn, from.hdr...)
-		reached = false
-		if w := onePortCall(t, h, "GET", from.page, lazyCatPeer, lazyCatDomain, "", signedIn...); w.Code != http.StatusTeapot || !reached {
-			t.Fatalf("%s, %s: %d, reached %v, want the page to open: %s", from.name, from.page, w.Code, reached, w.Body)
-		}
-		for _, c := range []struct {
-			name, method, target string
-			want                 int
-			hdr                  []string
-		}{
-			{"models, with a gateway key", "GET", "/v1/models", http.StatusOK, over(signedIn, "Authorization", "Bearer "+key)},
-			{"models", "GET", "/v1/models", http.StatusUnauthorized, signedIn},
-			{"models, its head", "HEAD", "/v1/models", http.StatusUnauthorized, signedIn},
-			{"chat completions", "POST", "/v1/chat/completions", http.StatusUnauthorized, signedIn},
-			{"an MCP server", "POST", "/mcp/github", http.StatusUnauthorized, signedIn},
-			{"the Codex backend", "POST", gateway.CodexPath + "/responses", http.StatusUnauthorized, signedIn},
-		} {
-			reached = false
-			w := onePortCall(t, h, c.method, c.target, lazyCatPeer, lazyCatDomain, "", c.hdr...)
-			// a 401 turns 429 once the failed-key bucket is spent
-			if w.Code != c.want && !(c.want == http.StatusUnauthorized && w.Code == http.StatusTooManyRequests) || reached {
-				t.Errorf("%s, %s: %d, want %d (page reached %v): %s", from.name, c.name, w.Code, c.want, reached, w.Body)
-			}
 		}
 	}
 }

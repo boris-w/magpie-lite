@@ -65,19 +65,6 @@ func setHandleEfficiencyMode(h windows.Handle, on bool) error {
 	return nil
 }
 
-func readHandleEfficiencyMode(h windows.Handle) (controlMask, stateMask uint32, err error) {
-	st := processPowerThrottlingState{Version: processPowerThrottlingCurrentVersion}
-	if r, _, callErr := procGetProcessInformation.Call(
-		uintptr(h),
-		processPowerThrottling,
-		uintptr(unsafe.Pointer(&st)),
-		unsafe.Sizeof(st),
-	); r == 0 {
-		return 0, 0, callErr
-	}
-	return st.ControlMask, st.StateMask, nil
-}
-
 func clearProcessEfficiencyMode(pid int) {
 	if pid <= 0 {
 		return

@@ -196,9 +196,9 @@ func setEra(key, v string) {
 }
 
 // stdioKey is a command's key among eras: what it runs, and where.
-func stdioKey(s *Server, distro string) string {
-	command, args, env := launchCmd(s, distro)
-	b, _ := json.Marshal([]any{distro, command, args, env})
+func stdioKey(s *Server) string {
+	command, args, env := launchCmd(s)
+	b, _ := json.Marshal([]any{command, args, env})
 	return "stdio " + string(b)
 }
 

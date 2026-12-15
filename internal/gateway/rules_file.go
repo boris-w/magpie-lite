@@ -38,14 +38,6 @@ var rulesRead struct {
 	mod  time.Time
 }
 
-// forgetRulesRead has the file read again at the next look, as a new
-// magpie would.
-func forgetRulesRead() {
-	rulesRead.Lock()
-	rulesRead.from, rulesRead.mod = "", time.Time{}
-	rulesRead.Unlock()
-}
-
 // rulesFlush is the write noteRules has waiting, for the file at path.
 var rulesFlush struct {
 	sync.Mutex

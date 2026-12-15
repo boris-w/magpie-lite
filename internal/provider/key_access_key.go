@@ -34,9 +34,7 @@ type KeyAccessKeyInfo struct {
 // endpoints or at a key's plan's (KeyAccount.Plan), whose plans' windows
 // are told to the account's access key.
 func TakesKeyAccessKey(p Provider) bool {
-	if p.Account != nil {
-		return false
-	}
+
 	if TakesVolcAccessKey(p) {
 		return true
 	}

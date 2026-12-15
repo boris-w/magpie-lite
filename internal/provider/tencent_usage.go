@@ -97,9 +97,7 @@ func AsksAccessKey(p Provider) string {
 // is 个人版's too), ap-singapore for tokenhub-intl.tencentmaas.com/plan;
 // ok false for TokenHub's pay as you go or another vendor.
 func tencentPlanRegion(p Provider) (string, bool) {
-	if p.Account != nil {
-		return "", false
-	}
+
 	for _, base := range []string{p.Chat, p.Responses, p.Anthropic} {
 		// both hosts below hold it: every other base, asked for each
 		// provider on each Providers page, isn't parsed (ToLower makes

@@ -36,7 +36,7 @@ func TestProviderModelOutputSaid(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := map[string]int{}
-		for _, m := range providerInfo(*p, nil).Models {
+		for _, m := range providerInfo(*p).Models {
 			out[m.ID] = m.Output
 		}
 		for _, e := range provider.Served() {
@@ -65,7 +65,7 @@ func TestProviderModelOutputSaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range providerInfo(*p, nil).Models {
+	for _, m := range providerInfo(*p).Models {
 		if m.ID == "zai/glm-5.3-flash" && (m.Output != 100_000 || m.ListedOutput != 131072) {
 			t.Errorf("with the user's 100000: output %d, listed %d; want 100000, models.dev's 131072", m.Output, m.ListedOutput)
 		}
@@ -101,7 +101,7 @@ func TestProviderModelOutputWithinTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := map[string][2]int{}
-	for _, m := range providerInfo(*p, nil).Models {
+	for _, m := range providerInfo(*p).Models {
 		got[m.ID] = [2]int{m.Context, m.Output}
 	}
 	for id, want := range map[string][2]int{"grok-4.7": {256000, 256000}, "own-within": {128000, 64000}, "own-nowindow": {0, 500000}} {

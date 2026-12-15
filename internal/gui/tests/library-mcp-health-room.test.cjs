@@ -51,7 +51,6 @@ function server(lang) {
       return json({ servers: Object.fromEntries(req.postDataJSON().names.map((n) => [n, { state: "ok", tools: TOOLS[n], toolList: Array.from({ length: TOOLS[n] }, (_, i) => ({ name: `tool_${i}`, description: "" })) }])) });
     }
     if (url.pathname === "/api/usage/mcp") return json({ period: "7d", starts, bucket: "day", until: new Date(Date.now() + DAY).toISOString(), calls: 0, failed: 0, p50: 0, p95: 0, series: zero, failed_series: zero, prev_calls: 0, prev_failed: 0, servers: [], agents: [], failures: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });

@@ -208,15 +208,6 @@ func accountHolds(r *http.Request) (access.Identity, bool) {
 	return who, len(who.Accounts) > 0
 }
 
-// accountHoldsOn is accountHolds for a way to provider pid that goes
-// around routing (Codex's own sign-in): held by a key's or a group's
-// accounts, on every provider as ever; by those its agent was set to use
-// alone (HeldToAgent), only on a provider they name.
-func accountHoldsOn(r *http.Request, pid string) bool {
-	who, held := accountHolds(r)
-	return held && (!who.AgentOnly() || who.NamesProvider(pid))
-}
-
 // allows is who.Allows, a found group named by either of its ids: a key
 // held to auto/<model> (as the model lists give it, any spelling of the
 // model) may use group/auto-<slug>, the id the gateway routes it by, and
@@ -736,7 +727,7 @@ func memberHeld(c candidate, m provider.Member, g provider.Group) string {
 // drawing's, the decision path's).
 func allowedKey(who access.Identity, p provider.Provider, model string) (provider.Provider, bool) {
 	if p.Key == "" {
-		return p, p.Account == nil || accountAllowed(who, candidate{p: p, model: model})
+		return p, true
 	}
 	for _, k := range p.KeysOn() {
 		if q := p.WithKey(k); accountAllowed(who, candidate{p: q, model: model}) {
@@ -757,7 +748,7 @@ func allowedKey(who access.Identity, p provider.Provider, model string) (provide
 // key may not use. A provider with no key and no account (a local ollama)
 // is itself.
 func (s *Server) onKeys(r *http.Request, p provider.Provider, model, asked string) ([]candidate, int, string) {
-	if p.Account == nil && p.Key == "" && len(p.BudgetsOn()) == 0 {
+	if p.Key == "" && len(p.BudgetsOn()) == 0 {
 		return []candidate{{p: p, model: model, rest: p.ID}}, 0, ""
 	}
 	q := p.Alone()

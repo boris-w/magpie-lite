@@ -34,37 +34,6 @@ func GitSaid(text string) string {
 	return "no"
 }
 
-// GitOnDisk says whether dir, a folder on this computer, is in a git
-// repository as git finds one from there: the nearest .git in it or in a
-// folder above it that git takes (GitAt). A .git folder git doesn't take,
-// an empty one say, is passed over as git passes it over, so an empty
-// /tmp/.git doesn't make every folder under /tmp a repository (#3675).
-// "" when dir isn't a folder here (an agent on another computer, through
-// a shared magpie) or a .git on the way can't be read (another user's,
-// through a shared magpie): unknown, never "no".
-func GitOnDisk(dir string) string {
-	if !filepath.IsAbs(dir) {
-		return ""
-	}
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		return ""
-	}
-	for d := filepath.Clean(dir); ; {
-		git, _, err := GitAt(filepath.Join(d, ".git"))
-		if err != nil {
-			return ""
-		}
-		if git != "" {
-			return git
-		}
-		up := filepath.Dir(d)
-		if up == d {
-			return "no"
-		}
-		d = up
-	}
-}
-
 // GitAt is what the .git at path is to git's own search for a repository
 // (repo_discovery_find_dir in git 2.56's setup.c): "yes" for a folder git
 // takes for a repository (gitDir), or a file naming one ("gitdir: …", as

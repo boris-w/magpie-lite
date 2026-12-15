@@ -69,8 +69,4 @@ func TestResolveVia(t *testing.T) {
 	if d := outside(); len(d) != 0 {
 		t.Errorf("dialled %v: the rule's address only", d)
 	}
-	p.Account = &Account{}
-	if p.TakesResolve() {
-		t.Error("an account of a subscription takes a rule")
-	}
 }

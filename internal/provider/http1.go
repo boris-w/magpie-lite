@@ -4,5 +4,5 @@ package provider
 // endpoint: a provider the user added or Remote magpie. It grants no
 // exception to certificate verification.
 func (p Provider) TakesHTTP1() bool {
-	return p.Account == nil && (p.Preset == "" || p.IsRemoteMagpie()) && !p.IsVertex() && hasEndpoint(p) && !subscriptionID(p.ID)
+	return (p.Preset == "" || p.IsRemoteMagpie()) && !p.IsVertex() && hasEndpoint(p)
 }

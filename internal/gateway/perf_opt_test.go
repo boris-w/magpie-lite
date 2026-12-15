@@ -7,7 +7,6 @@ import (
 	"hash/fnv"
 	"math/rand/v2"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -48,74 +47,6 @@ func TestDecodeJSONMisfitMatchesStdlib(t *testing.T) {
 				}
 			}
 		}
-	}
-}
-
-func TestHeldBodyRewritePreservesSpans(t *testing.T) {
-	pad := strings.Repeat("x", validMemoMin+512)
-	orig := []byte(`{"model":"claude-old","messages":[{"role":"user","content":"` + pad + `"}],"stream":true}`)
-
-	var scans, splits int
-	sf := func([]byte) { scans++ }
-	tf := func([]byte) { splits++ }
-	validScanned.Store(&sf)
-	topSplit.Store(&tf)
-	t.Cleanup(func() {
-		validScanned.Store(nil)
-		topSplit.Store(nil)
-	})
-
-	defer holdBodyScoped(orig, nil)()
-	if _, found, ok := topMember(orig, "model"); !ok || !found {
-		t.Fatal("orig topMember failed")
-	}
-	scansAfterOrig, splitsAfterOrig := scans, splits
-
-	rewritten, release1 := rewriteModelHeld(orig, "claude-much-longer-upstream-model")
-	defer release1()
-	if want := rewriteModel(orig, "claude-much-longer-upstream-model"); !bytes.Equal(rewritten, want) {
-		t.Fatalf("rewriteModelHeld mismatch")
-	}
-	noThink, release2 := thinkingOffUnlessAskedHeld(rewritten)
-	defer release2()
-	if want := thinkingOffUnlessAsked(rewritten); !bytes.Equal(noThink, want) {
-		t.Fatalf("thinkingOffUnlessAskedHeld mismatch")
-	}
-
-	// Reading members of both rewritten bodies should reuse shifted spans with no re-scan/re-split.
-	for name, want := range map[string]string{
-		"model":    `"claude-much-longer-upstream-model"`,
-		"stream":   `true`,
-		"thinking": `{"type":"disabled"}`,
-	} {
-		got, found, ok := topMember(noThink, name)
-		if !ok || !found || string(got) != want {
-			t.Fatalf("topMember(noThink, %q) = (%q, %v, %v), want %q", name, got, found, ok, want)
-		}
-	}
-	if scans != scansAfterOrig || splits != splitsAfterOrig {
-		t.Fatalf("rewritten held bodies triggered extra scan/split: scans %d->%d splits %d->%d",
-			scansAfterOrig, scans, splitsAfterOrig, splits)
-	}
-
-	fused, release3 := rewriteModelAndThinkingOffHeld(orig, "claude-much-longer-upstream-model")
-	defer release3()
-	if !bytes.Equal(fused, noThink) {
-		t.Fatalf("rewriteModelAndThinkingOffHeld mismatch")
-	}
-	for name, want := range map[string]string{
-		"model":    `"claude-much-longer-upstream-model"`,
-		"stream":   `true`,
-		"thinking": `{"type":"disabled"}`,
-	} {
-		got, found, ok := topMember(fused, name)
-		if !ok || !found || string(got) != want {
-			t.Fatalf("topMember(fused, %q) = (%q, %v, %v), want %q", name, got, found, ok, want)
-		}
-	}
-	if scans != scansAfterOrig || splits != splitsAfterOrig {
-		t.Fatalf("fused held body triggered extra scan/split: scans %d->%d splits %d->%d",
-			scansAfterOrig, scans, splitsAfterOrig, splits)
 	}
 }
 
@@ -381,32 +312,6 @@ func TestAnthropicPromptFastMatchesKeep(t *testing.T) {
 	}
 }
 
-func BenchmarkSSEEventWordsAndTiming(b *testing.B) {
-	events := []struct {
-		name string
-		raw  []byte
-	}{
-		{"anthropic_text", []byte("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello world, streaming token!\"}}")},
-		{"anthropic_think", []byte("event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Let me analyze the problem step by step.\"}}")},
-		{"responses_text", []byte("event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"item_id\":\"msg_1\",\"delta\":\"Streaming response chunk\"}")},
-		{"chat_text", []byte("data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello from OpenAI chat\"}}]}")},
-		{"chat_think", []byte("data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"Thinking about edge cases\"}}]}")},
-		{"gemini_text", []byte("data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Gemini reply token\"}]}}]}")},
-	}
-	for _, tc := range events {
-		b.Run(tc.name, func(b *testing.B) {
-			b.ReportAllocs()
-			for range b.N {
-				th, tx := eventWords(tc.raw)
-				c, t, r, h, s := timingParts(tc.raw)
-				if (th == "" && tx == "") || (!c && !t && !r && !h && s == 0) {
-					b.Fatal("unexpected empty event")
-				}
-			}
-		})
-	}
-}
-
 func BenchmarkRefusesHistoryToolsMiss(b *testing.B) {
 	names := make([]string, 50)
 	for i := range names {
@@ -497,94 +402,5 @@ func TestUnitKeyHashBytesMatchesUnitKey(t *testing.T) {
 		if gotOK != wantOK || (wantOK && gotSum != wantSum) {
 			t.Errorf("%q: got (%#x, %v), want (%#x, %v)", s[:min(len(s), 32)], gotSum, gotOK, wantSum, wantOK)
 		}
-	}
-}
-
-func TestTitlePromptDigestFastMatchesGJSON(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	titleTestKey(t)
-	cases := [][]byte{
-		[]byte(`{}`),
-		[]byte(`{"input":null}`),
-		[]byte(`{"input":"not-array"}`),
-		[]byte(`{"input":[]}`),
-		[]byte(`{"input":[{"role":"developer","content":"sys"},{"role":"user","content":"<environment_context>x</environment_context>"},{"role":"user","content":"  hello world \n"}]}`),
-		[]byte(`{"input":[{"content":"content-before-role","role":"user"}]}`),
-		[]byte(`{"input":[{"role":"assistant","content":"hi"},{"role":"user","content":"late"}]}`),
-		[]byte(`{"input":[{"role":"user","content":[{"type":"input_text","text":"part1 "},{"type":"input_text","text":"part2"}]}]}`),
-		[]byte(`{"input":[{"role":"user","content":[{"type":"input_text","text":"escaped \"quote\"\nline"}]}]}`),
-		[]byte(`{"input":[{"role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,abc"}]}]}`),
-		[]byte(`{"\u0069nput":[{"role":"user","content":"escaped top key"}]}`),
-		[]byte(`{"input":[{"role":"user","content":"first"},{"role":"user","content":"second"}],"input":[{"role":"user","content":"dup"}]}`),
-		[]byte(`{"input":[123,null,{"role":"user","content":42}]}`),
-		imageLinkBody("explain this screenshot", 1),
-		imageLinkBody("two images", 2),
-		[]byte(`{"input":[{"role":"user","content":"You are a helpful assistant. You will be presented with a user prompt, write a title.\n\nUser prompt:\n  my prompt  "}]}`),
-		[]byte(`{"input":[{"role":"user","content":"incomplete`),
-	}
-	for i, body := range cases {
-		for _, title := range []bool{false, true} {
-			got := titlePromptDigest(body, title)
-			want := titlePromptDigestGJSON(body, title)
-			if got != want {
-				t.Errorf("case %d (title=%v): got %q, want %q for %s", i, title, got, want, string(body[:min(len(body), 80)]))
-			}
-		}
-	}
-}
-
-// A short body's model and thinking rewrites, done in one copy, give
-// byte for byte what the two did in turn, for every shape of body.
-func TestShortModelAndThinkingOffAsInTurn(t *testing.T) {
-	bodies := []string{
-		`{"model":"glm","messages":[{"role":"user","content":"hi"}]}`,
-		`{"messages":[{"role":"user","content":"hi"}],"model":"glm"}`,
-		"{\"model\":\"glm\",\"stream\":true}\n \t",
-		`{ "model" : "glm" , "max_tokens": 10 }`,
-		`{"model":"g\u006cm","messages":[]}`,
-		`{"model":"same","messages":[]}`,
-		`{"model":"glm","thinking":{"type":"enabled","budget_tokens":1024}}`,
-		`{"model":"glm","messages":[{"role":"user","content":[{"type":"thinking","thinking":"x"}]}]}`,
-		`{"model":"glm","model":"other","messages":[]}`,
-		`{"model":7,"messages":[]}`,
-		`{"messages":[]}`,
-		`{"model":"glm","messages":[`,
-		`{"model":"glm"}`,
-		`[{"model":"glm"}]`,
-		`{"metadata":{"model":"inner"},"model":"glm"}`,
-	}
-	for _, b := range bodies {
-		for _, model := range []string{"same", "deepseek-v4-much-longer", `a"b<c>`} {
-			want := thinkingOffUnlessAsked(rewriteModel([]byte(b), model))
-			got, release := rewriteModelAndThinkingOffHeld([]byte(b), model)
-			got = thinkingOffUnlessAsked(got) // as passthrough does after it
-			if release != nil {
-				release()
-			}
-			if !bytes.Equal(got, want) {
-				t.Errorf("%s to %q:\n got %s\nwant %s", b, model, got, want)
-			}
-		}
-	}
-	// and one copy of the body, not two
-	body := []byte(`{"model":"glm","messages":[{"role":"user","content":"` + strings.Repeat("x", 8000) + `"}]}`)
-	perRun := func(f func()) uint64 {
-		var a, b runtime.MemStats
-		runtime.GC()
-		runtime.ReadMemStats(&a)
-		for range 20 {
-			f()
-		}
-		runtime.ReadMemStats(&b)
-		return (b.TotalAlloc - a.TotalAlloc) / 20
-	}
-	inTurn := perRun(func() { thinkingOffUnlessAsked(rewriteModel(body, "deepseek-v4")) })
-	once := perRun(func() {
-		if out, _ := rewriteModelAndThinkingOffShort(body, "deepseek-v4"); out == nil {
-			t.Fatal("not rewritten")
-		}
-	})
-	if once*2 > uint64(len(body))*3 || once >= inTurn {
-		t.Errorf("%d bytes a rewrite of %d (in turn: %d), want one copy", once, len(body), inTurn)
 	}
 }

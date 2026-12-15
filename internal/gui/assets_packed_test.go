@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/zipzstd"
 )
 
@@ -23,7 +22,7 @@ func TestPackedAssetsAreTheTree(t *testing.T) {
 	tree := os.DirFS("assets")
 	var want []string
 	fs.WalkDir(tree, ".", func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() && !edition.OmitAsset(p) {
+		if err == nil && d.Type().IsRegular() {
 			want = append(want, p)
 		}
 		return nil
@@ -71,13 +70,7 @@ func TestPackedAssetsServe(t *testing.T) {
 	if w := get("/", ""); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), idx) {
 		t.Fatalf("/ gave %d, %d bytes (index.html is %d)", w.Code, w.Body.Len(), len(idx))
 	}
-	name := "plugins/redact/xq_light.webm"
-	if edition.OmitAsset(name) {
-		if w := get("/"+name, ""); w.Code != http.StatusNotFound {
-			t.Fatalf("omitted video gave %d", w.Code)
-		}
-		name = "icons/apple-touch-icon.png"
-	}
+	name := "icons/apple-touch-icon.png"
 	data, err := os.ReadFile("assets/" + name)
 	if err != nil || len(data) < 200 {
 		t.Fatalf("reading %s: %d bytes, %v", name, len(data), err)

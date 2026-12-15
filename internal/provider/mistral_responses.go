@@ -33,7 +33,7 @@ const mistralBase = "https://api.mistral.ai/v1"
 // a Vibe key's included. Base gives it no Responses URL, so every
 // request, probe and list asks Chat, as before the preset had one.
 func (p Provider) mistralResponsesHeld() bool {
-	if p.Preset != "mistral" || p.Account != nil || p.Responses == "" {
+	if p.Preset != "mistral" || p.Responses == "" {
 		return false
 	}
 	k, ok := mistralKeyKinds.Load(sha256.Sum256([]byte(p.Key)))
@@ -46,7 +46,7 @@ func (p Provider) mistralResponsesHeld() bool {
 // Mistral's Responses API. Only a key that goes to Mistral itself is
 // asked; any other provider is left as it is.
 func (p Provider) MistralKindAsked(ctx context.Context) {
-	if p.Preset != "mistral" || p.Account != nil || p.Key == "" || p.Responses == "" {
+	if p.Preset != "mistral" || p.Key == "" || p.Responses == "" {
 		return
 	}
 	mistralKindOf(ctx, p.Key, HostOf(p.Responses) == "api.mistral.ai")
@@ -85,7 +85,7 @@ func (p Provider) MistralResponsesRefused(ctx context.Context) error {
 // preset had its Responses URL (normalize) Mistral's, where its Chat is
 // Mistral's own: one pointed at another address keeps what it has.
 func (p *Provider) mistralResponsesFilled() {
-	if p.Preset != "mistral" || p.Account != nil || p.Responses != "" {
+	if p.Preset != "mistral" || p.Responses != "" {
 		return
 	}
 	if strings.EqualFold(openAIBase(p.Chat), mistralBase) {
@@ -99,5 +99,5 @@ func (p *Provider) mistralResponsesFilled() {
 // no Codex compaction (CarriesCompaction): it takes no item but the
 // first ones.
 func (p Provider) MistralResponses() bool {
-	return p.Account == nil && (p.Preset == "mistral" || HostOf(p.Responses) == "api.mistral.ai")
+	return (p.Preset == "mistral" || HostOf(p.Responses) == "api.mistral.ai")
 }

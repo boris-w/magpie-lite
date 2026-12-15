@@ -242,17 +242,6 @@ func read(keyID string, start time.Time, l *access.Limit) *sums {
 	return s
 }
 
-// Forget drops what is kept in memory, as a restart would.
-func Forget() {
-	state.Lock()
-	defer state.Unlock()
-	state.sums = map[string][]*sums{}
-	state.held = map[window]*held{}
-	kept.Lock()
-	clear(kept.of)
-	kept.Unlock()
-}
-
 // Append writes rec to usage.jsonl and, for a key's call, counts it
 // against the key's window. The two happen together so a window read from
 // the file meanwhile counts the call once.
@@ -407,17 +396,6 @@ func status(keyID string, l *access.Limit, s *sums, h *held, reset time.Time, u 
 		st.Spent = st.Spent || st.Cost >= l.Cost
 	}
 	return st
-}
-
-// Of is key k's status now of its first limit, nil when it has no limit.
-// It reads the file afresh rather than the gateway's sums, so it is right
-// for a gateway served by another process too.
-func Of(k access.Key, now time.Time) *Status {
-	all := All(k, now)
-	if len(all) == 0 {
-		return nil
-	}
-	return &all[0]
 }
 
 // All is key k's status now of each of its limits (#2227), in the
@@ -1023,4 +1001,15 @@ func ModelOf(body []byte) string {
 		return ""
 	}
 	return v.Model
+}
+
+// Forget drops what is kept in memory, as a restart would.
+func Forget() {
+	state.Lock()
+	defer state.Unlock()
+	state.sums = map[string][]*sums{}
+	state.held = map[window]*held{}
+	kept.Lock()
+	clear(kept.of)
+	kept.Unlock()
 }

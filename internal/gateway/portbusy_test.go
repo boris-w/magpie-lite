@@ -211,7 +211,7 @@ func TestSameProgramFollowsLinks(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(d, "magpie")
+	link := filepath.Join(d, "magpie-lite")
 	if err := os.Symlink(bin, link); err != nil {
 		t.Skip("no symlinks here")
 	}

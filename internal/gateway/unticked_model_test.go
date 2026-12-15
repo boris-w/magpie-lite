@@ -95,18 +95,6 @@ func TestUntickedLeavesTheRest(t *testing.T) {
 	}
 }
 
-// Ticked again, it is served again.
-func TestUntickedServedOnceTicked(t *testing.T) {
-	a, _ := tickedOf(t)
-	if err := provider.SetModels("a", []string{"m1", "m2", "m3", "m4", "m5"}); err != nil {
-		t.Fatal(err)
-	}
-	code, body := postAs(t, New(), "", `{"model":"a/m5","messages":[{"role":"user","content":"hi"}]}`)
-	if code != 200 || len(a.tried) != 1 {
-		t.Fatalf("a/m5 ticked: %d %s, a tried %v", code, body, a.tried)
-	}
-}
-
 // provider.Unticked itself: the provider and the model as its list
 // spells it, and nothing for a group.
 func TestUntickedResolves(t *testing.T) {

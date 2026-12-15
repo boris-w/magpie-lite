@@ -70,11 +70,7 @@ func keyLimited(next http.Handler) http.Handler {
 			size, model = 0, strings.TrimSpace(r.URL.Query().Get("model"))
 		} else if enc := r.Header.Get("Content-Encoding"); costCap || scoped || size < 0 || (enc != "" && !strings.EqualFold(enc, "identity")) {
 			// a turn on Codex's own path reads to its own limit (codexBackend)
-			var most int64
-			if strings.HasPrefix(r.URL.Path, CodexPath+"/") {
-				most = codexBodyLimit()
-			}
-			b, status, err := readBoundedRequestBody(w, r, requestLimits{body: most})
+			b, status, err := readBoundedRequestBody(w, r, requestLimits{})
 			if err != nil {
 				writeError(w, protoOfPath(r.URL.Path), status, err.Error())
 				return

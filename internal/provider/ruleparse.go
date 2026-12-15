@@ -299,33 +299,6 @@ func GroupMember(g Group, in string) (string, error) {
 	return "", fmt.Errorf("%s is not in %s (its models: %s)", in, g.ID, strings.Join(g.Members, ", "))
 }
 
-// RuleWords splits a typed line into its words, a "quoted" part in one:
-// intent="a quick question".
-func RuleWords(line string) []string {
-	var out []string
-	var w strings.Builder
-	quoted, some := false, false
-	for _, c := range line {
-		switch {
-		case c == '"':
-			quoted, some = !quoted, true
-		case !quoted && (c == ' ' || c == '\t'):
-			if some {
-				out = append(out, w.String())
-			}
-			w.Reset()
-			some = false
-		default:
-			w.WriteRune(c)
-			some = true
-		}
-	}
-	if some {
-		out = append(out, w.String())
-	}
-	return out
-}
-
 // Line is the rule as ParseRule reads it back.
 func (r Rule) Line() string {
 	out := []string{"use=" + strings.Join(r.Uses(), ",")}

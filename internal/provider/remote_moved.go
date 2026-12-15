@@ -80,23 +80,6 @@ var seekLast = map[string]time.Time{}
 // key (isRemote, proves).
 var seekAt = lanNeighbours
 
-// SeekHere has every look made at ats alone, as if any look made before
-// were long ago, until restore: for the gateway's tests, whose Remote
-// magpie is on loopback.
-func SeekHere(ats []string) (restore func()) {
-	seekMu.Lock()
-	old := seekAt
-	seekAt = func(string, string) []string { return ats }
-	clear(seekLast)
-	seekMu.Unlock()
-	return func() {
-		seekMu.Lock()
-		seekAt = old
-		clear(seekLast)
-		seekMu.Unlock()
-	}
-}
-
 // unconnected says err is a connection that was never made: what a
 // computer that moved, or is off, leaves behind.
 var unconnected = lazyre.New(`dial tcp |connectex|no route to host|host is down|network is unreachable`)

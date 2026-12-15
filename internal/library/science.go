@@ -57,76 +57,9 @@ import (
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
-// scienceMCP is the file Claude Science keeps the servers it runs in.
-const scienceMCP = "local-mcp.json"
-
 // scienceStamp is the file in each skill Claude Science ships (catalog
 // stamp, $c in its bundle).
 const scienceStamp = ".catalog_stamp"
-
-var scienceOrg = lazyre.New(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-
-// sciencePlaces is where Claude Science keeps its skills and the file of
-// its servers, for the home folder h and its folder dir there, as magpie
-// opens them. linux, for one in a WSL distro, opens a path the distro
-// spells (an absolute path in its config.toml); nil on this machine.
-func sciencePlaces(h, dir string, linux func(string) string) (skills, mcp string, err error) {
-	var c struct {
-		DataDir string `toml:"data_dir"`
-		Paths   struct {
-			AuthDir      string `toml:"auth_dir"`
-			LocalMCPRoot string `toml:"local_mcp_root"`
-		} `toml:"paths"`
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "config.toml"))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return "", "", fmt.Errorf("Claude Science's config.toml can't be read: %w", err)
-	default:
-		if err := edit.UnmarshalTOML(raw, &c); err != nil {
-			return "", "", fmt.Errorf("Claude Science's config.toml can't be read: %w", err)
-		}
-	}
-	// a path as Qm makes it: ~ is the home folder, the rest as written
-	at := func(v, def string) (string, error) {
-		v = strings.TrimSpace(v)
-		switch {
-		case v == "":
-			return def, nil
-		case v == "~" || strings.HasPrefix(v, "~/"):
-			return filepath.Join(h, filepath.FromSlash(v[1:])), nil
-		case linux != nil && strings.HasPrefix(v, "/"):
-			return linux(v), nil
-		case linux == nil && filepath.IsAbs(v):
-			return filepath.Clean(v), nil
-		}
-		// relative to wherever the daemon was started
-		return "", fmt.Errorf("Claude Science's config.toml has a relative path, %s, which magpie can't tell the place of", v)
-	}
-	data, err := at(c.DataDir, dir)
-	if err != nil {
-		return "", "", err
-	}
-	auth, err := at(c.Paths.AuthDir, dir)
-	if err != nil {
-		return "", "", err
-	}
-	root, err := at(c.Paths.LocalMCPRoot, filepath.Join(data, "mcp"))
-	if err != nil {
-		return "", "", err
-	}
-	org := data
-	var a struct {
-		Org any `json:"org_uuid"`
-	}
-	if b, err := os.ReadFile(filepath.Join(auth, "active-org.json")); err == nil && json.Unmarshal(b, &a) == nil {
-		if u, ok := a.Org.(string); ok && scienceOrg.MatchString(u) {
-			org = filepath.Join(data, "orgs", u)
-		}
-	}
-	return filepath.Join(org, "skills"), filepath.Join(root, scienceMCP), nil
-}
 
 // scienceShipped is whether the skill folder p is one Claude Science
 // ships, which it puts back at each start.
@@ -386,4 +319,71 @@ func scienceDel(path, name string) error {
 	}
 	d.servers = kept
 	return d.write(path)
+}
+
+// scienceMCP is the file Claude Science keeps the servers it runs in.
+const scienceMCP = "local-mcp.json"
+
+var scienceOrg = lazyre.New(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// sciencePlaces is where Claude Science keeps its skills and the file of
+// its servers, for the home folder h and its folder dir there, as magpie
+// opens them. linux, for one in a WSL distro, opens a path the distro
+// spells (an absolute path in its config.toml); nil on this machine.
+func sciencePlaces(h, dir string, linux func(string) string) (skills, mcp string, err error) {
+	var c struct {
+		DataDir string `toml:"data_dir"`
+		Paths   struct {
+			AuthDir      string `toml:"auth_dir"`
+			LocalMCPRoot string `toml:"local_mcp_root"`
+		} `toml:"paths"`
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "config.toml"))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return "", "", fmt.Errorf("Claude Science's config.toml can't be read: %w", err)
+	default:
+		if err := edit.UnmarshalTOML(raw, &c); err != nil {
+			return "", "", fmt.Errorf("Claude Science's config.toml can't be read: %w", err)
+		}
+	}
+	// a path as Qm makes it: ~ is the home folder, the rest as written
+	at := func(v, def string) (string, error) {
+		v = strings.TrimSpace(v)
+		switch {
+		case v == "":
+			return def, nil
+		case v == "~" || strings.HasPrefix(v, "~/"):
+			return filepath.Join(h, filepath.FromSlash(v[1:])), nil
+		case linux != nil && strings.HasPrefix(v, "/"):
+			return linux(v), nil
+		case linux == nil && filepath.IsAbs(v):
+			return filepath.Clean(v), nil
+		}
+		// relative to wherever the daemon was started
+		return "", fmt.Errorf("Claude Science's config.toml has a relative path, %s, which magpie can't tell the place of", v)
+	}
+	data, err := at(c.DataDir, dir)
+	if err != nil {
+		return "", "", err
+	}
+	auth, err := at(c.Paths.AuthDir, dir)
+	if err != nil {
+		return "", "", err
+	}
+	root, err := at(c.Paths.LocalMCPRoot, filepath.Join(data, "mcp"))
+	if err != nil {
+		return "", "", err
+	}
+	org := data
+	var a struct {
+		Org any `json:"org_uuid"`
+	}
+	if b, err := os.ReadFile(filepath.Join(auth, "active-org.json")); err == nil && json.Unmarshal(b, &a) == nil {
+		if u, ok := a.Org.(string); ok && scienceOrg.MatchString(u) {
+			org = filepath.Join(data, "orgs", u)
+		}
+	}
+	return filepath.Join(org, "skills"), filepath.Join(root, scienceMCP), nil
 }

@@ -21,7 +21,6 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/lazyre"
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -81,10 +80,6 @@ func canSearch() bool {
 	return len(provider.SearchAPIs()) > 0
 }
 
-// CanSearch is canSearch for the agents' rows: whether a web_search
-// server tool asked of any model here is answered.
-func CanSearch() bool { return canSearch() }
-
 // Searcher names the provider and model magpie searches with for a model
 // that can't, "" when none can.
 func Searcher() string {
@@ -98,7 +93,7 @@ func Searcher() string {
 // which searches with no model, and a ChatGPT account by the backend's
 // search, by its name.
 func searcherName(p provider.Provider, model string) string {
-	if model == "" || model == codexSearchModel {
+	if model == "" {
 		return p.Name
 	}
 	if e, ok := provider.ServedEntryOf(p.ID + "/" + model); ok && e.Name != "" {
@@ -114,20 +109,6 @@ func AutoSearcher() string {
 		return searcherName(p, m)
 	}
 	return ""
-}
-
-// NamedSearchModel is the model the searcher Settings names searches with,
-// as "<provider>/<model>": what an agent's own web search row asks, so a
-// search goes to the searcher the user picked rather than first to the
-// agent's model (dsh, 我只会玩单机 on Discord). "" when Settings names
-// none, provider search is off, the one named can't be used, or it
-// searches with no model (a Kimi Code plan's search service).
-func NamedSearchModel() string {
-	p, m, why := chosenSearcher()
-	if p == nil || why != "" || m == "" || m == codexSearchModel {
-		return ""
-	}
-	return p.ID + "/" + m
 }
 
 // SearcherUnused is why the searcher Settings names isn't used (one of
@@ -250,9 +231,6 @@ func pageKey(raw string) string {
 // turned away; #1477), which then rests (searchRestFor). Anything else, such as
 // no answer in time, isn't about the key, and the next isn't tried.
 func (s *Server) askSearchAPIKeys(ctx context.Context, a provider.SearchAPI, query string) ([]foundPage, error) {
-	if v, ok := provider.SearchVendorOf(a.Vendor); ok && v.Plugin != "" && v.Auth != "" {
-		return s.askSearchSignedIn(ctx, a, v, query)
-	}
 	keys := a.Keys()
 	if len(keys) == 0 {
 		keys = []string{""}
@@ -461,9 +439,6 @@ func pagesSaid(pages []foundPage) (string, []Hit) {
 
 // askSearchAPI asks one search API for the query.
 func (s *Server) askSearchAPI(ctx context.Context, a provider.SearchAPI, query string) ([]foundPage, error) {
-	if v, ok := provider.SearchVendorOf(a.Vendor); ok && v.Plugin != "" {
-		return s.askPluginSearch(ctx, a, v, query)
-	}
 	n := searchCount(ctx)
 	var r *http.Request
 	var err error
@@ -654,63 +629,6 @@ func (s *Server) askSearchAPI(ctx context.Context, a provider.SearchAPI, query s
 }
 
 // runPluginSearch asks a plugin's search API in the host (a test's has no host).
-var runPluginSearch = plugin.RunSearch
-
-// askPluginSearch asks a search API a plugin gives (its search hook) in the
-// plugin host. It is asked as a built-in is: from askSearchAPIKeys, so with
-// the user's keys in their order, the same time to answer, the same rest of
-// a key it refused (the plugin throws an error with a status) and the same
-// row in the request log; and with the query apiSearch masked. What it
-// found is cut and cleaned as a built-in's pages are.
-func (s *Server) askPluginSearch(ctx context.Context, a provider.SearchAPI, v provider.SearchVendor, query string) ([]foundPage, error) {
-	n := searchCount(ctx)
-	got, err := runPluginSearch(ctx, v.Plugin, v.PluginID, query, n, a.Key, a.Base())
-	notePluginSearch(ctx, v.Plugin, pluginSearchAsked(v, query, n, a.Base(), a.Key, ""), map[string]any{"results": got}, err)
-	if err != nil {
-		var r plugin.SearchRefused
-		if errors.As(err, &r) {
-			msg := r.Msg
-			if a.Key != "" {
-				msg = strings.ReplaceAll(msg, a.Key, provider.MaskSearchKey(a.Key))
-			}
-			if keyRefusal(r.Status) {
-				return nil, searchRefused{r.Status, msg, r.RetryAfter}
-			}
-			if r.Status > 0 {
-				return nil, searchFailed{r.Status, msg}
-			}
-			return nil, errors.New(msg)
-		}
-		if ctx.Err() != nil {
-			return nil, errors.New("no answer in time")
-		}
-		if a.Key != "" {
-			err = errors.New(strings.ReplaceAll(err.Error(), a.Key, provider.MaskSearchKey(a.Key)))
-		}
-		return nil, err
-	}
-	return pluginPages(got, n), nil
-}
-
-// pluginPages are the pages a plugin's search found, cut and cleaned as a
-// built-in's are, at most n.
-func pluginPages(got []plugin.SearchPage, n int) []foundPage {
-	var pages []foundPage
-	for _, r := range got {
-		if r.URL == "" {
-			continue
-		}
-		title := searchPlain(r.Title)
-		if title == "" {
-			title = r.URL
-		}
-		pages = append(pages, foundPage{Title: title, URL: r.URL, Text: clipText(searchPlain(r.Text), pageText), Age: r.Age})
-		if len(pages) == n {
-			break
-		}
-	}
-	return pages
-}
 
 // readSearchAPI reads the pages out of a search API's reply.
 func readSearchAPI(vendor string, b []byte) ([]foundPage, error) {

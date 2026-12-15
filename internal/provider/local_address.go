@@ -27,17 +27,6 @@ func (p *Provider) AtAddress(addr string) error {
 	return atAddress(addr, &p.Chat, &p.Responses, &p.Anthropic, &p.Decide)
 }
 
-// AddressOf is the address the URLs are at, the origin of the first one
-// set, for an editor to start from; "" when none is.
-func AddressOf(urls ...string) string {
-	for _, raw := range urls {
-		if u, err := url.Parse(raw); err == nil && u.Scheme != "" && u.Host != "" {
-			return u.Scheme + "://" + u.Host
-		}
-	}
-	return ""
-}
-
 func atAddress(addr string, urls ...*string) error {
 	addr = strings.TrimSpace(addr)
 	if addr == "" {

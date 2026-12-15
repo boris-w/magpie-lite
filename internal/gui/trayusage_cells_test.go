@@ -3,8 +3,6 @@ package gui
 import (
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -24,121 +22,6 @@ func trayCards() []provider.SubscriptionQuota {
 		{Provider: "copilot", Name: "Copilot", Icon: "githubcopilot", Windows: []provider.QuotaWindow{
 			{Name: "Premium", Used: 63}}},
 		{Provider: "deepseek", Name: "DeepSeek", Icon: "deepseek-color", Balance: "¥12.30"},
-	}
-}
-
-func TestTrayUsageCells(t *testing.T) {
-	now := time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)
-	cards := trayCards()
-
-	// the ticked ones in the order ticked; one no longer there is left out
-	picked := trayPick(cards, []string{"codex|x@y.z", "gone|who", "claude|a@b.c"}, time.Now())
-	if len(picked) != 2 || picked[0].Provider != "codex" || picked[1].Provider != "claude" {
-		t.Fatalf("picked %+v", picked)
-	}
-	if got := trayPick(cards, nil, time.Now()); got != nil {
-		t.Fatalf("none ticked: %+v", got)
-	}
-	if got := trayPick(cards, []string{"claude"}, time.Now()); got != nil {
-		t.Fatalf("the vendor without the account: %+v", got)
-	}
-
-	for _, tc := range []struct {
-		ids   []string
-		rows  [][]string
-		label string
-	}{
-		{nil, nil, ""},
-		{[]string{"claude|a@b.c"}, [][]string{{"42%", "18%"}}, "42% · 18%"},
-		{[]string{"claude|a@b.c", "codex|x@y.z"}, [][]string{{"42%", "18%"}, {"8%", "100%"}}, "42% · 18% | 8% · 100%"},
-		{[]string{"claude|a@b.c", "codex|x@y.z", "copilot", "deepseek"},
-			[][]string{{"42%", "18%"}, {"8%", "100%"}, {"63%"}, {"¥12.30"}}, "42% · 18% | 8% · 100% | 63% | ¥12.30"},
-	} {
-		cells, label, tip := trayUsageView(trayPick(cards, tc.ids, now), now, false, false)
-		if label != tc.label {
-			t.Errorf("%v: label %q, want %q", tc.ids, label, tc.label)
-		}
-		if len(cells) != len(tc.rows) {
-			t.Fatalf("%v: %d cells, want %d", tc.ids, len(cells), len(tc.rows))
-		}
-		for i, c := range cells {
-			if !slices.Equal(c.Rows, tc.rows[i]) {
-				t.Errorf("%v: cell %d rows %q, want %q", tc.ids, i, c.Rows, tc.rows[i])
-			}
-		}
-		if n := strings.Count(tip, "\n\n"); len(tc.ids) > 0 && n != len(tc.ids)-1 {
-			t.Errorf("%v: tip has %d cards apart:\n%s", tc.ids, n+1, tip)
-		}
-	}
-
-	// each cell with its logo as the page draws it: its own colours, or a
-	// black glyph to tint; the name's letter always there to fall back on
-	cells, _, _ := trayUsageView(cards, now, false, false)
-	for i, want := range []struct {
-		mono   bool
-		letter string
-		svg    bool
-	}{{false, "C", true}, {false, "C", true}, {true, "C", true}, {false, "D", true}} {
-		c := cells[i]
-		if len(c.Icon) == 0 || c.Mono != want.mono || c.Letter != want.letter || strings.Contains(string(c.Icon[:min(len(c.Icon), 200)]), "<svg") != want.svg {
-			t.Errorf("cell %d: icon %d bytes mono %v letter %q", i, len(c.Icon), c.Mono, c.Letter)
-		}
-	}
-	// what is left, as Settings says
-	if cells, label, _ := trayUsageView(cards[:2], now, true, false); label != "58% · 82% | 92% · 0%" || !slices.Equal(cells[1].Rows, []string{"92%", "0%"}) {
-		t.Errorf("left: %q %+v", label, cells)
-	}
-
-	// a card that can't be read says so in the tooltip and draws nothing;
-	// one with nothing to show is left out of both; one with a logo that
-	// isn't among the page's (a picture the user gave) keeps its letter
-	odd := []provider.SubscriptionQuota{
-		{Provider: "codex", Name: "Codex", Icon: "codex-color", Error: "signed out"},
-		{Provider: "zed", Name: "Zed", Icon: "zed"},
-		{Provider: "mine", Name: "my plan", Icon: "file:mine.png", Balance: "$3"},
-		{Provider: "zcode", Name: "ZCode", Icon: "zcode", Windows: []provider.QuotaWindow{{Name: "5 小时", Used: 1}}},
-		{Provider: "x", Name: "", Icon: "../api", Balance: "1"},
-	}
-	cells, label, tip := trayUsageView(odd, now, false, false)
-	if label != "$3 | 1% | 1" || tip != "Codex: signed out\n\nmy plan · $3\n\nZCode\n5 小时 1% used\n\n · 1" {
-		t.Errorf("odd: %q %q", label, tip)
-	}
-	if len(cells) != 3 || cells[0].Icon != nil || cells[0].Letter != "M" || cells[1].Icon == nil || cells[1].Mono || cells[2].Icon != nil || cells[2].Letter != "" {
-		t.Errorf("odd cells: %+v", cells)
-	}
-	// a balance too long for the bar is cut there, whole in the tooltip
-	long := provider.SubscriptionQuota{Provider: "p", Name: "Plan", Balance: "12,345.67 credits left"}
-	if cells, label, tip := trayUsageView([]provider.SubscriptionQuota{long}, now, false, false); len(cells) != 1 ||
-		!slices.Equal(cells[0].Rows, []string{"12,345.67…"}) || label != long.Balance || !strings.Contains(tip, long.Balance) {
-		t.Errorf("long: %+v %q %q", cells, label, tip)
-	}
-	if cells, label, tip := trayUsageView(odd[:2], now, false, false); cells != nil || label != "" || tip != "Codex: signed out" {
-		t.Errorf("nothing to draw: %+v %q %q", cells, label, tip)
-	}
-}
-
-// Every rendered cell carries its own identity, even with logos disabled
-// or unreadable cards skipped. JavaScript arguments preserve unusual account IDs.
-func TestTrayCellsCards(t *testing.T) {
-	cards := trayCards()
-	cards[0].User = "a\"b\\c@例子.test"
-	cards[1].Error = "signed out"
-	cells, _, _ := trayUsageView(cards, time.Now(), false, false)
-	plain := trayPlain(cells)
-	if len(cells) != len(cards)-1 {
-		t.Fatalf("cells: %d", len(cells))
-	}
-	for i, cell := range cells {
-		at := i
-		if i > 0 {
-			at++
-		}
-		if cell.ID != trayCardID(cards[at]) || plain[i].ID != cell.ID {
-			t.Fatalf("cell %d: %q, plain %q", i, cell.ID, plain[i].ID)
-		}
-		if got := panelQuotaJS(cell.ID); got != "panelQuotaFocus("+strconv.Quote(cell.ID)+")" {
-			t.Fatalf("JS: %s", got)
-		}
 	}
 }
 

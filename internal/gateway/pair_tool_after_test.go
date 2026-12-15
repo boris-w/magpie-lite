@@ -3,14 +3,8 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
-
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // shapes is each item's type:call_id, in order.
@@ -129,112 +123,5 @@ func TestPairToolItemsWantsTheResultAfterItsCall(t *testing.T) {
 	want = []string{"function_call_output:p1", "custom_tool_call:p1", "custom_tool_call_output:p1"}
 	if s := shapes(in); strings.Join(s, ",") != strings.Join(want, ",") {
 		t.Fatalf("items %v, want %v", s, want)
-	}
-}
-
-// chatgptPairing stands in for the ChatGPT backend: it lists one model
-// and answers a turn whose tool exchange pairs, and refuses one that
-// doesn't as the backend did the reporter's.
-type chatgptPairing struct {
-	mu     sync.Mutex
-	bodies [][]byte
-}
-
-func (c *chatgptPairing) last(t *testing.T) []byte {
-	t.Helper()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.bodies) == 0 {
-		t.Fatal("the backend was never asked")
-	}
-	return c.bodies[len(c.bodies)-1]
-}
-
-func newChatGPTPairing(t *testing.T) *chatgptPairing {
-	t.Helper()
-	c := &chatgptPairing{}
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/models") {
-			io.WriteString(w, `{"models":[{"slug":"gpt-5.5","display_name":"GPT-5.5","visibility":"list","supported_reasoning_levels":[{"effort":"medium"}],"context_window":272000}]}`)
-			return
-		}
-		b, _ := io.ReadAll(r.Body)
-		c.mu.Lock()
-		c.bodies = append(c.bodies, b)
-		c.mu.Unlock()
-		if refusal := openaiPairing(b); refusal != "" {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(400)
-			io.WriteString(w, `{"error":{"message":"`+refusal+`","type":"invalid_request_error","param":"input","code":null}}`)
-			return
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, sse(
-			`data: {"type":"response.created","response":{"id":"r1","model":"gpt-5.5"}}`,
-			`data: {"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"OK"}]}}`,
-			`data: {"type":"response.completed","response":{"id":"r1","status":"completed","output":[],"usage":{"input_tokens":5,"output_tokens":1}}}`))
-	}))
-	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
-	return c
-}
-
-// The reporter's conversation, on each API a client can send it on, to a
-// ChatGPT account's model: a call whose only result sits before it (the
-// compressor's), and a call no result answers at all, with Pi's call_ ids
-// and the toolu_ ids a conversation begun on Claude carries. The relayed
-// Responses request was sent to a ChatGPT account with no mend at all,
-// and a translated one was mended only for a call answered nowhere.
-func TestChatGPTAccountGetsEachCallAnsweredAfterIt(t *testing.T) {
-	codexSignedIn(t)
-	up := newChatGPTPairing(t)
-	const early = "call_3fb6650014564573902ff01943f48f2e"
-	const lone = "toolu_01BE1WQFDWNsGYdPjtaByLnx"
-	for _, c := range []struct{ name, path, body string }{
-		{"responses, result before its call", "/v1/responses", `{"model":"codex/gpt-5.5","stream":true,"input":[
-		  {"type":"message","role":"user","content":[{"type":"input_text","text":"go"}]},
-		  {"type":"function_call_output","call_id":"` + early + `","output":"compressed: 40 turns"},
-		  {"type":"function_call","call_id":"` + early + `","name":"compress","arguments":"{}"},
-		  {"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`},
-		{"responses, no result", "/v1/responses", `{"model":"codex/gpt-5.5","stream":true,"input":[
-		  {"type":"message","role":"user","content":[{"type":"input_text","text":"go"}]},
-		  {"type":"function_call","call_id":"` + lone + `","name":"read","arguments":"{}"},
-		  {"type":"message","role":"user","content":[{"type":"input_text","text":"go on"}]}]}`},
-		{"chat, result before its call", "/v1/chat/completions", `{"model":"codex/gpt-5.5","stream":true,"messages":[
-		  {"role":"user","content":"go"},
-		  {"role":"tool","tool_call_id":"` + early + `","content":"compressed: 40 turns"},
-		  {"role":"assistant","tool_calls":[{"id":"` + early + `","type":"function","function":{"name":"compress","arguments":"{}"}}]},
-		  {"role":"user","content":"go on"}]}`},
-		{"chat, no result", "/v1/chat/completions", `{"model":"codex/gpt-5.5","stream":true,"messages":[
-		  {"role":"user","content":"go"},
-		  {"role":"assistant","tool_calls":[{"id":"` + lone + `","type":"function","function":{"name":"read","arguments":"{}"}}]},
-		  {"role":"user","content":"go on"}]}`},
-		{"messages, result before its call", "/v1/messages", `{"model":"codex/gpt-5.5","stream":true,"max_tokens":64,"messages":[
-		  {"role":"user","content":[{"type":"text","text":"go"},{"type":"tool_result","tool_use_id":"` + early + `","content":"compressed: 40 turns"}]},
-		  {"role":"assistant","content":[{"type":"tool_use","id":"` + early + `","name":"compress","input":{}}]},
-		  {"role":"user","content":"go on"}]}`},
-		{"messages, no result", "/v1/messages", `{"model":"codex/gpt-5.5","stream":true,"max_tokens":64,"messages":[
-		  {"role":"user","content":"go"},
-		  {"role":"assistant","content":[{"type":"tool_use","id":"` + lone + `","name":"read","input":{}}]},
-		  {"role":"user","content":"go on"}]}`},
-	} {
-		code, out := post(t, c.path, c.body)
-		sent := up.last(t)
-		var q struct {
-			Input json.RawMessage `json:"input"`
-		}
-		json.Unmarshal(sent, &q)
-		if code != 200 || strings.Contains(out, "No tool") {
-			t.Errorf("%s: %d %s\nthe backend was sent %s", c.name, code, out, q.Input)
-			continue
-		}
-		if refusal := openaiPairing(sent); refusal != "" {
-			t.Errorf("%s: %s\n%s", c.name, refusal, q.Input)
-		}
-		if strings.Contains(c.name, "before") && !strings.Contains(string(q.Input), "compressed: 40 turns") {
-			t.Errorf("%s: the call's own result was lost: %s", c.name, q.Input)
-		}
 	}
 }

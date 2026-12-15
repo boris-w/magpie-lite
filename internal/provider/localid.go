@@ -299,7 +299,7 @@ func setModelID(ref, id string) (string, bool, error) {
 	if len(s.ModelIDs) == 0 {
 		s.ModelIDs = nil
 	}
-	if err := moveModelRefs(p.ID, cur, id, p.Account != nil); err != nil {
+	if err := moveModelRefs(p.ID, cur, id, false); err != nil {
 		return "", false, err
 	}
 	s.MoveModel(p.ID+"/"+cur, p.ID+"/"+id)

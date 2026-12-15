@@ -11,9 +11,3 @@ func readInstallDir() string       { return "" }
 func writeInstallDir(string) error { return nil }
 func readDeclined() string         { return "" }
 func writeDeclined(string) error   { return nil }
-
-// ForgetInstallDir does nothing: only Windows records where it installed.
-func ForgetInstallDir() error { return nil }
-
-// hide does nothing: a name starting with a dot is hidden already.
-func hide(string) {}

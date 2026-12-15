@@ -79,13 +79,6 @@ func (t systemOneTarget) takesImages() bool {
 	return t.p.DecideVia() == provider.ViaCloudflare && provider.CloudflareClef(t.model)
 }
 
-// SystemOneTakesImages is whether magpie's /v1/systemone carries a
-// request's images (its "images", data: URLs) to p's decision model:
-// what an agent's list may say the model takes (Pi's classifiers, #7521).
-func SystemOneTakesImages(p provider.Provider, model string) bool {
-	return systemOneTarget{p, model}.takesImages()
-}
-
 // takesAudio is whether the model takes a System One request's audio
 // (its "audio", data: URLs or URLs, beside "images"): Google's
 // gemini-decision-1 does, as audio blocks of its input (#7790), and

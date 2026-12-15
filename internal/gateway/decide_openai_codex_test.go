@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -160,40 +158,6 @@ func lunaIntentGroup(t *testing.T) (*intentUpstream, *lunaDecides) {
 	return u, luna
 }
 
-// zyh6036 on X, after 9c68fed95: gpt-6-luna of their OpenAI API key as
-// the group's classifier, Codex's turns showed no classifier at all and
-// all went where luna is. Each Codex turn is asked at the Decisions API,
-// its answer on the route, and goes to its intent's member.
-func TestCodexTurnsClassifiedByLuna(t *testing.T) {
-	for _, path := range []string{"/v1/responses", CodexPath + "/responses"} {
-		t.Run(path, func(t *testing.T) {
-			u, luna := lunaIntentGroup(t)
-			s := New()
-			h, body, input := codexFixture(t)
-			for i, turn := range codexTurns {
-				rec := httptest.NewRecorder()
-				req := httptest.NewRequest("POST", path, strings.NewReader(string(withInput(body, input[:turn.items]))))
-				req.Header = h.Clone()
-				s.Handler().ServeHTTP(rec, req)
-				if rec.Code != 200 {
-					t.Fatalf("turn %d: %d %s", i+1, rec.Code, rec.Body.String())
-				}
-				r := lastRoute(s)
-				var c Classified
-				if r.Rule != nil && r.Rule.Classified != nil {
-					c = *r.Rule.Classified
-				}
-				luna.mu.Lock()
-				t.Logf("turn %d: served %q, luna served %d, luna paths %q, rule %+v, classified %+v", i+1, u.last(), luna.served, luna.paths, r.Rule, c)
-				luna.mu.Unlock()
-				if got := u.last(); got != turn.want || c.By != "openai/gpt-6-luna" || c.Error != "" {
-					t.Errorf("Codex turn %d went to %s, want %s; classified %+v", i+1, got, turn.want, c)
-				}
-			}
-		})
-	}
-}
-
 // A Decisions call OpenAI turns away for the key's billing leaves its
 // record, the routing classifier's, with the error, beside the route's,
 // and the turn goes as the group's rules say with no intent told: by the
@@ -236,15 +200,6 @@ func TestCodexLunaDecisionsRefusedRecorded(t *testing.T) {
 	}
 }
 
-// siwcLuna stands in for api.openai.com for a ChatGPT API sign-in
-// (Sign in with ChatGPT): Responses answers a classifier's question as
-// intentUpstream does, by the message's words, and any other turn as
-// luna; /v1/decisions answers as lunaDecides does.
-type siwcLuna struct {
-	lunaDecides
-	asked []string
-}
-
 // kindAsked is the answer to a classifier's question asked through chat
 // or Responses, raw its request: the level 2 when asked how hard, else
 // the kind by the message's words, as intentUpstream says; "" when raw is
@@ -285,93 +240,6 @@ func kindAsked(raw []byte) string {
 		return "3"
 	}
 	return ""
-}
-
-func (u *siwcLuna) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/v1/decisions" {
-		u.lunaDecides.ServeHTTP(w, r)
-		return
-	}
-	raw, _ := io.ReadAll(r.Body)
-	u.mu.Lock()
-	u.paths = append(u.paths, r.URL.Path+" "+r.Header.Get("Authorization"))
-	u.mu.Unlock()
-	answer := kindAsked(raw)
-	u.mu.Lock()
-	if answer != "" {
-		u.asked = append(u.asked, answer)
-	} else {
-		u.served++
-		answer = "from luna"
-	}
-	u.mu.Unlock()
-	a, _ := json.Marshal(answer)
-	w.Header().Set("Content-Type", "text/event-stream")
-	io.WriteString(w, `data: {"type":"response.created","response":{"id":"r1","model":"gpt-6-luna"}}`+"\n\n"+
-		`data: {"type":"response.output_text.delta","delta":`+string(a)+`}`+"\n\n"+
-		`data: {"type":"response.completed","response":{"id":"r1","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":`+string(a)+`}]}],"usage":{"input_tokens":7,"output_tokens":1}}}`+"\n\n")
-}
-
-// The same group with gpt-6-luna of a ChatGPT API sign-in (Sign in with
-// ChatGPT, api.openai.com on the account's token) as its classifier and
-// first member: each Codex turn's classifier says, on the route, and the
-// turn goes to its intent's member.
-func TestCodexTurnsClassifiedBySignedInLuna(t *testing.T) {
-	for _, path := range []string{"/v1/responses", CodexPath + "/responses"} {
-		t.Run(path, func(t *testing.T) {
-			u := intentGroup(t, "2")
-			for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
-				t.Setenv(k, "")
-			}
-			luna := &siwcLuna{}
-			up := httptest.NewServer(luna)
-			t.Cleanup(up.Close)
-			t.Cleanup(provider.SIWCForTest(up.URL, up.URL+"/v1"))
-			auth, _ := json.Marshal(map[string]any{
-				"clientId": "oaiapp_1", "hostId": "urn:uuid:00000000-0000-4000-8000-000000000000", "sub": "user-1",
-				"email": "me@example.com", "access": "at-live", "refresh": "rt-live",
-				"expires": time.Now().Add(time.Hour), "scopes": []string{"chatgpt.tokens.use.direct"},
-			})
-			dir := filepath.Dir(provider.Path())
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			raw, _ := json.Marshal([]map[string]any{{
-				"agent": provider.ChatGPTAPIID, "user": "me@example.com", "plan": "plus", "on": true, "auth": json.RawMessage(auth),
-			}})
-			if err := os.WriteFile(filepath.Join(dir, "logins.json"), raw, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			g, _, _ := provider.FindGroup("group/intent")
-			g.Members = append([]string{"chatgpt-api/gpt-6-luna"}, g.Members...)
-			g.Classifier = "chatgpt-api/gpt-6-luna"
-			if err := provider.SaveGroup(g); err != nil {
-				t.Fatal(err)
-			}
-			s := New()
-			h, body, input := codexFixture(t)
-			for i, turn := range codexTurns {
-				rec := httptest.NewRecorder()
-				req := httptest.NewRequest("POST", path, strings.NewReader(string(withInput(body, input[:turn.items]))))
-				req.Header = h.Clone()
-				s.Handler().ServeHTTP(rec, req)
-				if rec.Code != 200 {
-					t.Fatalf("turn %d: %d %s", i+1, rec.Code, rec.Body.String())
-				}
-				r := lastRoute(s)
-				var c Classified
-				if r.Rule != nil && r.Rule.Classified != nil {
-					c = *r.Rule.Classified
-				}
-				luna.mu.Lock()
-				t.Logf("turn %d: served %q, luna served %d asked %q, paths %q, classified %+v", i+1, u.last(), luna.served, luna.asked, luna.paths, c)
-				luna.mu.Unlock()
-				if got := u.last(); got != turn.want || c.By != "chatgpt-api/gpt-6-luna" || c.Error != "" {
-					t.Errorf("Codex turn %d went to %s, want %s; classified %+v", i+1, got, turn.want, c)
-				}
-			}
-		})
-	}
 }
 
 // decisionsOffForTest starts t with no key known to be refused by

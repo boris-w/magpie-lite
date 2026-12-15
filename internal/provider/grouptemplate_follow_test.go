@@ -185,27 +185,3 @@ func TestTemplateDraftSavedFollows(t *testing.T) {
 		t.Errorf("unknown kind: template %q, want none", got)
 	}
 }
-
-// A group shared as text carries its picks as they are, not the template:
-// the picks are this magpie's models.
-func TestSharedTemplateGroupCarriesNoTemplate(t *testing.T) {
-	deepseekHome(t, "deepseek-v4-pro", "deepseek-v4-flash")
-	g, err := AddTemplate(TemplateSmart, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	text, err := ShareGroup(g.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := DeleteGroup(g.ID); err != nil {
-		t.Fatal(err)
-	}
-	res, err := ImportGroup(text)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := storedGroup(t, res.ID).Template; got != "" {
-		t.Errorf("imported: template %q, want none", got)
-	}
-}

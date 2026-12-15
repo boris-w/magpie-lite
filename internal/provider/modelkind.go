@@ -48,8 +48,7 @@ func isKind(k string) bool {
 // images and videos APIs under it. A subscription's account, another magpie
 // (whose own list says) and a decision API's can't.
 func (p Provider) MarksKinds() bool {
-	return p.Account == nil && !p.IsRemoteMagpie() && !p.DecideOnly() &&
-		(p.Base(Chat) != "" || p.Base(Responses) != "")
+	return !p.IsRemoteMagpie() && !p.DecideOnly() && (p.Base(Chat) != "" || p.Base(Responses) != "")
 }
 
 // ModelKind is what the user said p's model makes: KindImage, KindVideo,
@@ -80,9 +79,6 @@ func (p Provider) ServesOf(model string) string {
 		return k
 	case KindImage, KindVideo:
 		return ""
-	}
-	if kind, found := PluginServing(p, model); found {
-		return kind
 	}
 	return catalog.ServesOf(model)
 }
@@ -117,14 +113,6 @@ func (p Provider) hasKindable(model string) bool {
 	}
 	all, _ := catalog.LiveAll(p.ID)
 	return slices.ContainsFunc(all, func(m catalog.Model) bool { return m.ID == model })
-}
-
-// SetModelKind says what a provider's model, spelt "provider/model", makes:
-// KindImage, KindVideo, KindSpeech, KindTranscription, or "" to leave it
-// to its vendor's list and name.
-func SetModelKind(ref, kind string) error {
-	_, err := setModelKind(ref, kind)
-	return err
 }
 
 func setModelKind(ref, kind string) (bool, error) {

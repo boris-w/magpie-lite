@@ -45,12 +45,9 @@ var readOnlyRoutes = map[string]bool{
 	"GET /v1/magpie/concurrency":      true,
 	"GET " + routeSnapshotPath:        true,
 	"GET " + routeEventsPath:          true,
-	"GET " + OwnMCPPath:               true,
 	"GET " + KeyPagePath:              true,
 	// the chat page's own files, answered without a key (chatpage.go)
-	"GET " + ChatPagePath:                true,
-	"GET " + ChatPagePath + "/{path...}": true,
-	"GET " + keyPageData:                 true,
+	"GET " + keyPageData: true,
 	// the join carries a password, not a key (join.go)
 	"GET " + JoinPagePath: true,
 	"GET " + joinData:     true,
@@ -75,17 +72,6 @@ func (m *routeMux) HandleFunc(pattern string, h func(http.ResponseWriter, *http.
 	m.ServeMux.HandleFunc(pattern, h)
 }
 
-// BrowserKeyCode is the error code the Magpie Browser extension's key
-// (access.Key.Browser) is refused a route with.
-const BrowserKeyCode = "gateway_key_browser_only"
-
-// browserKeyRoute is the one route the extension's key is answered: the
-// extension's WebSocket. Its key is written into a zip that lands in
-// Downloads (gui's browserKey), so whoever reads the zip has it; it must
-// spend nothing, read nothing and reach no MCP server, the browser's own
-// included (TestBrowserKeyEveryRoute).
-const browserKeyRoute = "GET " + BrowserExtensionPath
-
 // readOnlyGuard refuses a read-only key every route of mux but
 // readOnlyRoutes, and the Magpie Browser extension's key every route but
 // browserKeyRoute, before anything is read, reserved or sent. Both are
@@ -95,15 +81,9 @@ const browserKeyRoute = "GET " + BrowserExtensionPath
 func readOnlyGuard(mux *routeMux, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who := access.Caller(r.Context())
+		// A key dedicated to a removed extension cannot become a general key.
 		if who.Browser {
-			if _, pattern := mux.Handler(r); pattern != browserKeyRoute {
-				log.Printf("refused %s %s: gateway key %q is Magpie Browser's", r.Method, r.URL.Path, who.KeyName)
-				writeJSON(w, http.StatusForbidden, map[string]any{"error": map[string]any{
-					"message": "this gateway key is the Magpie Browser extension's: it connects the extension and nothing else, no model, MCP server, stats or write. Use another gateway key for those (Gateway → Gateway keys)",
-					"type":    "permission_error", "code": BrowserKeyCode}})
-				return
-			}
-			next.ServeHTTP(w, r)
+			http.Error(w, "unsupported key", http.StatusForbidden)
 			return
 		}
 		if who.ReadOnly {

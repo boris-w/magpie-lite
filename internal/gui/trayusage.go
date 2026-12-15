@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yetone/magpie/internal/egress"
 	"github.com/yetone/magpie/internal/fx"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
@@ -285,11 +284,6 @@ func withTrayKinds(qs []provider.SubscriptionQuota) []provider.SubscriptionQuota
 	return out
 }
 
-// trayUsageText is trayCardText with every window shown, in English.
-func trayUsageText(q provider.SubscriptionQuota, now time.Time, left, pace bool) (label, tip string) {
-	return trayCardText("en", q, now, left, pace, nil)
-}
-
 // trayCardText is the menu bar's text for a card and the tooltip that
 // spells it out: each window's use, or what is left of it (left), and when
 // it starts again. With pace (settings.TrayPace) each window's Pace number
@@ -496,64 +490,12 @@ func trayUsageCards(ctx context.Context, lang string, ids []string) []provider.S
 		}
 		cards = append(cards, trayTotalCard(lang, id, trayMoney(trayTotalSum(p), noCost), currency, rate))
 	}
-	shown := trayNotAsked(lang, trayShown(cards, ids, time.Now(), settings.Shared()))
-	return append(shown, trayWithheld(lang, ids, shown)...)
-}
-
-// trayNotAsked is cards with the line of each one magpie reads only when
-// the user refreshes it, and hasn't read yet, in the tray's words.
-func trayNotAsked(lang string, cards []provider.SubscriptionQuota) []provider.SubscriptionQuota {
-	if !slices.ContainsFunc(cards, provider.UsageNotAsked) {
-		return cards
-	}
-	cards = slices.Clone(cards) // never into the cache's array
-	for i, q := range cards {
-		if provider.UsageNotAsked(q) {
-			cards[i].Error = trayText(lang, trayAskedOnly)
-		}
-	}
-	return cards
+	return trayShown(cards, ids, time.Now(), settings.Shared())
 }
 
 // trayAskedOnly is the tooltip's line for a card whose usage magpie reads
 // only when the user refreshes it (agy-cli's and agy-tui's, provider.UsageReadWhenAsked)
 // and hasn't read yet.
-const trayAskedOnly = "magpie reads its usage only when you refresh it"
-
-// trayWithheldCard is a usage card's name when magpie reads none of that
-// provider's usage (provider.UsageWithheldCard); a var for tests.
-var trayWithheldCard = provider.UsageWithheldCard
-
-// trayReadWhenAsked is provider.UsageReadWhenAsked; a var for tests.
-var trayReadWhenAsked = provider.UsageReadWhenAsked
-
-// trayWithheld are the cards ticked of a provider whose usage magpie
-// doesn't read on its own (Antigravity's since v0.1.5042; agy-cli's is
-// read when the user refreshes it), one a provider, each with only its
-// tooltip line saying so: the card left the menu bar and the
-// tooltip without a word, and its user watched an empty tray for hours
-// (plugins#1761).
-func trayWithheld(lang string, ids []string, shown []provider.SubscriptionQuota) []provider.SubscriptionQuota {
-	var out []provider.SubscriptionQuota
-	for _, id := range ids {
-		if strings.HasPrefix(id, trayTotal) {
-			continue
-		}
-		pid, _, _ := strings.Cut(id, "|")
-		has := func(q provider.SubscriptionQuota) bool { return q.Provider == pid }
-		if slices.ContainsFunc(shown, has) || slices.ContainsFunc(out, has) {
-			continue
-		}
-		if name, ok := trayWithheldCard(pid); ok {
-			why := "magpie doesn't read its usage: reading it can get the account suspended"
-			if trayReadWhenAsked(pid) {
-				why = trayAskedOnly
-			}
-			out = append(out, provider.SubscriptionQuota{Provider: pid, Name: name, Error: trayText(lang, why)})
-		}
-	}
-	return out
-}
 
 // trayShown is trayPick less what the Usage page's Overview hides
 // (settings.UsageCardsHidden, UsageWindowsHidden): a card hidden there
@@ -722,33 +664,6 @@ func trayTokens(lang string, t usage.Totals) string {
 	return trayText(lang, "%s tokens (%s)", trayCount(lang, t.Tokens()+t.CacheRead+t.CacheWrite), strings.Join(parts, " · "))
 }
 
-// trayEgressTip is the line the tooltip begins with while the Claude
-// accounts' way out to the internet is in a region Anthropic doesn't list,
-// or outside the ways out the user allowed (internal/egress); "" otherwise,
-// an unknown one too.
-func trayEgressTip(lang string, r egress.Result) string {
-	if r.State != egress.Unsupported {
-		return ""
-	}
-	if r.Mine {
-		at := r.Loc
-		if r.IP != "" {
-			at = r.IP + " (" + r.Loc + ")"
-		}
-		return "⚠ " + trayText(lang, "Claude's way out to the internet is %s, outside the ways out you allowed", at)
-	}
-	return "⚠ " + trayText(lang, "Claude's way out to the internet is in %s, outside Anthropic's supported regions", r.Loc)
-}
-
-// trayEgress is the Claude accounts' way out as the tray tells it: Unknown
-// with no account.
-var trayEgress = func() egress.Result {
-	if cs := provider.ClaudeProxies(); len(cs) > 0 {
-		return egress.Worst(cs)
-	}
-	return egress.Result{State: egress.Unknown}
-}
-
 // trayIdleTip is the tooltip while the menu bar shows no cards: magpie's
 // name over what went through it today, as the panel's Usage tab counts it
 // (ylorn on Discord: a Linux bar's tooltip said only "magpie"): every
@@ -859,7 +774,6 @@ func trayServedWait(ids []string, since time.Duration) (run bool, wait time.Dura
 
 // trayInUseAccount is the account of an agent's the gateway goes to first;
 // a var for tests.
-var trayInUseAccount = provider.InUseLogin
 
 // trayServedFresh is how lately an account must have answered through the
 // gateway for the menu bar to take it as the one in use; a var for tests.
@@ -893,15 +807,9 @@ func trayInUseCard(cards []provider.SubscriptionQuota, pid string, now time.Time
 				last = i
 			}
 		}
-		in := -1
-		if user := trayInUseAccount(pid); user != "" {
-			in = slices.IndexFunc(mine, func(q provider.SubscriptionQuota) bool { return strings.EqualFold(q.User, user) })
-		}
 		switch {
 		case last >= 0 && now.Sub(*mine[last].LastServedAt) < trayServedFresh:
 			q = mine[last]
-		case in >= 0:
-			q = mine[in]
 		case last >= 0:
 			// a plugin's accounts are no sign-in InUseLogin knows (#1516):
 			// the one that answered last, however long ago, over the first
@@ -969,11 +877,6 @@ func trayAnthropic(cells []trayCell) []trayCell {
 var trayAnthropicMark = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">` +
 	`<path fill="#000" fill-rule="evenodd" d="M0.6 20 6.84 4h3.6l6.24 16h-3.4l-1.4-3.6H5.4L4 20Zm6.05-6.8h3.98L8.64 8.1Z"/>` +
 	`<path fill="#000" d="M12.84 4h3.4l6.24 16h-3.4Z"/></svg>`)
-
-// trayUsageView is trayCardsView with every window shown, in English.
-func trayUsageView(cards []provider.SubscriptionQuota, now time.Time, left, pace bool) (cells []trayCell, label, tip string) {
-	return trayCardsView("en", cards, now, left, pace, nil)
-}
 
 // trayCardsView is what the tray shows for the cards: a cell for each
 // that has a label, with its stable identity for clicks; labels joined by

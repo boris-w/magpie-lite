@@ -19,7 +19,6 @@ package gateway
 // again is not asked again until the key answers a request.
 
 import (
-	"context"
 	"log"
 	"net/http"
 	"sync"
@@ -33,18 +32,9 @@ import (
 // last is kept from then on.
 var restProbeSteps = []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute}
 
-// restProbeWait is how long one list is waited for.
-var restProbeWait = 20 * time.Second
-
 // restProbeMiss is how soon after a probe lifted a key's rest a failure
 // counts against the probe: the list answered, the requests didn't.
 const restProbeMiss = 30 * time.Minute
-
-// listForProbe asks p's vendor its model list; swapped in tests.
-var listForProbe = func(ctx context.Context, p provider.Provider) error {
-	_, err := p.List(ctx)
-	return err
-}
 
 type restProbe struct {
 	by    *Server           // the gateway whose loop asks it
@@ -74,7 +64,7 @@ var restProbes = struct {
 // A Retry-After the vendor sent with it is its word on when to ask again,
 // which a list asked sooner would go around.
 func probeable(c candidate, r Rest, header http.Header, now time.Time) bool {
-	if c.p.Account != nil || r.Model != "" || r.Key != c.restKey() || !c.p.ListAsks() {
+	if r.Model != "" || r.Key != c.restKey() || !c.p.ListAsks() {
 		return false
 	}
 	if r.Why == failSuspended {
@@ -138,91 +128,6 @@ func (s *Server) probeLater(p provider.Provider, r Rest, now time.Time) {
 	case restProbes.wake <- struct{}{}:
 	default:
 	}
-}
-
-// keepProbingRests asks the keys resting after an outage again as their
-// turns come (probeLater), until ctx ends, and returns once the asks under
-// way have.
-func (s *Server) keepProbingRests(ctx context.Context) {
-	restProbes.Lock()
-	restProbes.asking[s] = true
-	restProbes.Unlock()
-	var asks sync.WaitGroup
-	defer func() {
-		asks.Wait()
-		restProbes.Lock()
-		delete(restProbes.asking, s)
-		for key, pr := range restProbes.m {
-			if pr.by == s {
-				delete(restProbes.m, key)
-			}
-		}
-		restProbes.Unlock()
-	}()
-	t := time.NewTimer(time.Hour)
-	defer t.Stop()
-	for {
-		next := s.probeDue(ctx, &asks, time.Now())
-		wait := time.Hour
-		if !next.IsZero() {
-			wait = max(time.Until(next), 0)
-		}
-		t.Reset(wait)
-		select {
-		case <-ctx.Done():
-			return
-		case <-restProbes.wake:
-		case <-t.C:
-		}
-	}
-}
-
-// probeDue starts asking each of s's keys whose turn has come, lets go of
-// those whose rest ended or changed, and says when the next turn is.
-func (s *Server) probeDue(ctx context.Context, asks *sync.WaitGroup, now time.Time) time.Time {
-	var next time.Time
-	restProbes.Lock()
-	defer restProbes.Unlock()
-	for key, pr := range restProbes.m {
-		if pr.by != s {
-			continue
-		}
-		if !restingAt(key, pr.until) {
-			delete(restProbes.m, key)
-			continue
-		}
-		if pr.busy {
-			continue
-		}
-		if now.Before(pr.next) {
-			if next.IsZero() || pr.next.Before(next) {
-				next = pr.next
-			}
-			continue
-		}
-		pr.busy = true
-		restProbes.m[key] = pr
-		asks.Add(1)
-		go func() {
-			defer asks.Done()
-			c, done := context.WithTimeout(ctx, restProbeWait)
-			err := listForProbe(c, pr.p)
-			done()
-			if ctx.Err() != nil {
-				return
-			}
-			s.probed(key, pr.until, err, time.Now())
-		}()
-	}
-	return next
-}
-
-// restingAt says key still rests the rest that ends at until.
-func restingAt(key string, until time.Time) bool {
-	restingUntil.Lock()
-	defer restingUntil.Unlock()
-	u, ok := restingUntil.m[key]
-	return ok && u.Equal(until) && time.Now().Before(u)
 }
 
 // probed takes in what asking key's vendor came back with: answered, its

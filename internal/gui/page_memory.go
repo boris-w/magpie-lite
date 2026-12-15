@@ -5,7 +5,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -82,7 +81,6 @@ func releaseIfPagesRest() {
 	release := pageReads.release
 	pageReads.Unlock()
 	// what the request matching keeps for a poll's next read goes too
-	usage.ReleaseScratch()
 	if release != nil {
 		release()
 		return
@@ -133,10 +131,7 @@ func forgetAwayPage() {
 	if asked {
 		return
 	}
-	stats := letGoStats()
-	parses := stats && sessions.ForgetParses()
-	if usage.ForgetPages() || stats || parses {
-		usage.ReleaseScratch()
+	if usage.ForgetPages() {
 		debug.FreeOSMemory()
 	}
 }

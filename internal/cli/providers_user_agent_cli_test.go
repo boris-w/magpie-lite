@@ -22,13 +22,6 @@ func TestProviderUserAgentPair(t *testing.T) {
 	if err := applyPairs(&p, []string{"user-agent=claude"}); err == nil || !strings.Contains(err.Error(), "agent|magpie") {
 		t.Fatalf("a made-up value: %v", err)
 	}
-	a := provider.Provider{ID: "zcode", Name: "ZCode", Account: &provider.Account{Agent: "zcode"}}
-	if err := applyPairs(&a, []string{"user-agent=agent"}); err == nil || a.MagpieUserAgent {
-		t.Fatalf("an account took it: %v", err)
-	}
-	if err := applyPairs(&a, []string{"user-agent=magpie"}); err != nil || a.MagpieUserAgent {
-		t.Fatalf("an account turning it off: %v %v", a.MagpieUserAgent, err)
-	}
 }
 
 // compaction=native has a provider whose wire carries it be asked Codex's
@@ -48,9 +41,5 @@ func TestProviderCompactionPair(t *testing.T) {
 	c := provider.Provider{ID: "chat", Name: "Chat", Chat: "https://chat.example/v1", Key: "k"}
 	if err := applyPairs(&c, []string{"compaction=native"}); err == nil {
 		t.Fatalf("a chat-only provider took it")
-	}
-	cp := provider.Provider{ID: "copilot", Name: "GitHub Copilot", Responses: "https://api.githubcopilot.com", Account: &provider.Account{Agent: "copilot"}}
-	if err := applyPairs(&cp, []string{"compaction=native"}); err != nil || !cp.NativeCompaction {
-		t.Fatalf("copilot: %v %v", cp.NativeCompaction, err)
 	}
 }

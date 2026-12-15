@@ -15,8 +15,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/edit"
-	"github.com/yetone/magpie/internal/edition"
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -130,14 +128,6 @@ func OwnKey() string {
 	return Token
 }
 
-// OwnKeyFor is OwnKey for an agent whose key names it (TokenFor).
-func OwnKeyFor(agent string) string {
-	if k := OwnKey(); k != Token {
-		return k + "-" + agent
-	}
-	return TokenFor(agent)
-}
-
 // localPathKeyCtx holds the local key a request's path began with
 // (takeLocalPathKey).
 type localPathKeyCtx struct{}
@@ -164,49 +154,6 @@ func takeLocalPathKey(r *http.Request) *http.Request {
 	}
 	r2.RequestURI = r2.URL.RequestURI()
 	return r2
-}
-
-// LocalKeySegment says seg, one segment of a path, is a local key as
-// magpie puts it first in an agent's address (takeLocalPathKey): this
-// one's or one made before, so an address with it reads as the gateway's
-// own, not a proxy's route.
-func LocalKeySegment(seg string) bool {
-	k, ok := strings.CutPrefix(seg, localKeyPrefix)
-	if !ok || len(k) != 48 {
-		return false
-	}
-	_, err := hex.DecodeString(k)
-	return err == nil
-}
-
-// HideLocalKey is s, an address magpie wrote, with any local key in its
-// path (keyPathAt in internal/agent) shown as "local-…": for text a user
-// reads, never for writing.
-func HideLocalKey(s string) string {
-	for i := 0; ; {
-		j := strings.Index(s[i:], "/"+localKeyPrefix)
-		if j < 0 {
-			return s
-		}
-		j += i + 1
-		end := j + len(localKeyPrefix)
-		for end < len(s) && s[end] != '/' && s[end] != '?' {
-			end++
-		}
-		if !LocalKeySegment(s[j:end]) {
-			i = end
-			continue
-		}
-		s = s[:j] + localKeyPrefix + "…" + s[end:]
-		i = j + len(localKeyPrefix)
-	}
-}
-
-// WithoutLocalKey is s, an address magpie wrote, without any local key in
-// its path: the address as it was before the key was put in.
-func WithoutLocalKey(s string) string {
-	h := HideLocalKey(s)
-	return strings.ReplaceAll(h, "/"+localKeyPrefix+"…", "")
 }
 
 // localKeyed is r, from this computer, with the local key it carries (in
@@ -246,7 +193,7 @@ func keyless(r *http.Request) bool {
 	// before the key it asks for is typed; its data isn't. magpie's CA,
 	// too: public, and fetched before the computer asking trusts magpie's
 	// https:// (https.go)
-	if keyPageOpen(r) || caFileOpen(r) || !edition.GatewayOnly && chatPageOpen(r) {
+	if keyPageOpen(r) || caFileOpen(r) {
 		return true
 	}
 	// so is the join page, and its route carries a password, not a key:
@@ -258,13 +205,7 @@ func keyless(r *http.Request) bool {
 	// a link the image server handed out opens with its own token and no
 	// key (imageTokenAsked); the handler judges the token, and refuses one
 	// that opens nothing as a request without a key
-	if imageTokenAsked(r) {
-		return true
-	}
 	// an artifact's page opens by its id (artifactPageAsked)
-	if artifactPageAsked(r) {
-		return true
-	}
 	// a CI job's OIDC token traded for a key carries the token, not a key:
 	// the handler verifies it, and counts one it refuses against
 	// tooManyAuthFails (oidc_keys.go)
@@ -292,11 +233,8 @@ func keylessHere(r *http.Request) bool {
 		case "/", "/v1", "/v1/":
 			return true
 		}
-		if strings.HasPrefix(r.URL.Path, artifactBlobPath) {
-			return true
-		}
 	}
-	return strings.HasPrefix(r.URL.Path, ArtifactPagePath) && strings.Contains(r.URL.Path, "/"+artifactAPIDir)
+	return false
 }
 
 // keyHereRefusal is what a request from this computer without a key is
@@ -342,15 +280,6 @@ func OwnURL(raw string) bool {
 // this computer (SelfTransport), with timeout (0: none).
 func SelfClient(timeout time.Duration) *http.Client {
 	return &http.Client{Timeout: timeout, Transport: SelfTransport(nil)}
-}
-
-func init() {
-	plugin.HostKey = func() string {
-		if k := OwnKey(); k != Token {
-			return k
-		}
-		return ""
-	}
 }
 
 // selfAsks is SelfClient with no timeout, for asks of the magpie serving the

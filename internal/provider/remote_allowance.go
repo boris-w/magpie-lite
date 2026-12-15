@@ -36,7 +36,7 @@ func ToldRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 	for i, q := range cs {
 		// agy's usage, read only when the user asks (agy_asked.go), routes
 		// nothing, here or on the magpie it is told to
-		if len(q.Windows) > 0 && !isAgyCard(q) {
+		if len(q.Windows) > 0 {
 			q.Routing = make([]lastWindow, len(q.Windows))
 			for j, w := range q.Windows {
 				q.Routing[j] = lastWindow{Span: w.Span, Model: w.Model, Aside: w.Aside}
@@ -98,24 +98,6 @@ func outlastsKnown(q SubscriptionQuota) bool {
 var remoteRouteReads struct {
 	sync.Mutex
 	m map[string]bool
-}
-
-// RemoteAllowance is what the Remote magpie p has left for model, its id
-// there ("claude/claude-sonnet-5-5"), by the card of the provider serving
-// it there ("claude"; "relay" for "relay/strata/m" when no card of
-// relay/strata is told), as last read from p. inner is model as that
-// card counts it ("claude-sonnet-5-5"). Of several accounts there, the
-// one with the most left for the model: the other magpie's own routing
-// sends it there. ok is false when nothing is known.
-//
-// It never waits. With ask, cards older than remoteCardsFor, or none, are
-// asked for in the background (the other magpie answers from what it
-// keeps, asking no vendor), and what was read stands meanwhile: routing
-// asks only when it weighs p against another, so a request to one Remote
-// magpie alone sends it nothing more.
-func RemoteAllowance(p Provider, model string, ask bool) (a Allowance, inner string, ok bool) {
-	a, inner, _, ok = RemoteSeat(p, model, ask)
-	return a, inner, ok
 }
 
 // RemoteSeat is RemoteAllowance, with whether the account its allowance

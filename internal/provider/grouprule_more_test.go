@@ -136,27 +136,6 @@ func TestRuledEntrySeveralModels(t *testing.T) {
 	}
 }
 
-// A shared group's rule keeps the models this magpie has, in order; one
-// it hasn't is left out of the rule, and the rule goes when none is here.
-func TestSharedGroupRuleSeveralModels(t *testing.T) {
-	shareHome(t, Provider{ID: "mine", Name: "Mine", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"x", "y"}})
-	text, _ := json.Marshal(SharedGroup{Magpie: ShareMark, Version: ShareVersion, Group: Group{
-		ID: "theirs", Name: "Theirs", Members: []string{"relay/x", "gone/z", "relay/y"}, Routing: Ordered,
-		Rules: []Rule{
-			{Use: "gone/z", More: []string{"relay/y", "relay/x"}, Tokens: 1000},
-			{Use: "gone/z", Agents: []string{"claude"}},
-		},
-	}})
-	res, err := ImportGroup(string(text))
-	if err != nil {
-		t.Fatal(err)
-	}
-	g := sharedAt(t, res.ID)
-	if res.Rules != 1 || len(g.Rules) != 1 || g.Rules[0].Use != "mine/y" || !slices.Equal(g.Rules[0].More, []string{"mine/x"}) {
-		t.Fatalf("left out %d, %+v", res.Rules, g.Rules)
-	}
-}
-
 // A model renamed, or the group's member removed, is renamed or taken out
 // in every rule naming it, More too; a member a rule's More names stays.
 func TestRuleMoreRenamedAndKept(t *testing.T) {

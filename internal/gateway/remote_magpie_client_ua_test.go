@@ -5,8 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -28,7 +26,7 @@ func TestRemoteMagpieTakesClientsHeaders(t *testing.T) {
 		proto                                               provider.Protocol
 	}{
 		{"claude", "/v1/messages?beta=true", `{"model":"office/relay/m1","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`,
-			"claude-cli/2.1.319 (external, cli)", "", "claude", "5m",
+			"claude-cli/2.1.319 (external, cli)", "", "claude", "",
 			`{"id":"m","type":"message","role":"assistant","model":"m1","content":[{"type":"text","text":"hello"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`, provider.Anthropic},
 		{"codex", "/v1/responses", `{"model":"office/relay/m1","input":"hi","stream":false}`,
 			"codex_cli_rs/0.159.2 (Mac OS 26.6.0; arm64) kitty", "codex_cli_rs", "codex", "",
@@ -36,13 +34,6 @@ func TestRemoteMagpieTakesClientsHeaders(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fresh(t)
-			config := t.TempDir()
-			t.Setenv("CLAUDE_CONFIG_DIR", config)
-			t.Setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", "")
-			t.Setenv("FORCE_PROMPT_CACHING_5M", "")
-			if err := os.WriteFile(filepath.Join(config, "settings.json"), []byte(`{"promptCacheTtl":"5m"}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
 			var mu sync.Mutex
 			var atRelay, atRemote *http.Request
 			relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

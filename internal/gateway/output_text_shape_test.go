@@ -203,36 +203,6 @@ func TestRelayedTextPartsHaveAnnotations(t *testing.T) {
 	})
 }
 
-// The reporter's case through the gateway: a plugin's Responses model,
-// whose upstream streams parts without annotations, asked for one body
-// (gathered) and asked for a stream.
-func TestPluginReplyTextPartsHaveAnnotations(t *testing.T) {
-	pid := besideFake(t, "opendesign", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, textFixture(t, "responses_text_no_annotations.sse"))
-	}))
-	for _, stream := range []bool{false, true} {
-		t.Run(fmt.Sprint("stream ", stream), func(t *testing.T) {
-			body := fmt.Sprintf(`{"model":"%s/fake-resp","stream":%v,"input":"Say hi in one word."}`, pid, stream)
-			rec := httptest.NewRecorder()
-			New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(body)))
-			if rec.Code != 200 {
-				t.Fatalf("%d %s", rec.Code, rec.Body)
-			}
-			why := ""
-			if stream {
-				why = streamShape(t, rec.Body.String())
-			} else {
-				why = sdkReply(t, rec.Body.Bytes())
-			}
-			if why != "" {
-				t.Fatalf("%s\n%s", why, rec.Body)
-			}
-		})
-	}
-}
-
 // Every other way a reply reaches a Responses client has the same shape:
 // a Responses upstream's whole reply relayed, and a Chat upstream's reply
 // translated, whole and streamed.

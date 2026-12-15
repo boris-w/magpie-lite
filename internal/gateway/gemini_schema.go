@@ -6,40 +6,6 @@ import (
 	"github.com/tidwall/gjson"
 )
 
-// geminiToolTypes is body with a type written into each schema of its
-// tools' that has none, for a Gemini model whoever serves it. Vertex AI
-// takes a function declaration's parameters as its own Schema object, whose
-// type is required, and turns the whole request away over one schema
-// without it, though the tool is never called: 400 "Unable to submit
-// request because `mcp__cua-driver__drag` functionDeclaration
-// `parameters.target` schema didn't specify the schema type field."
-// (kthink on Discord: dsh with cua-driver's MCP tools, Command Code's
-// google/gemini-3.8-flash, which its gateway serves on Vertex). Whoever
-// relays a Chat, Responses or Messages body to Vertex — a plugin's
-// gateway, a router, a relay — turns the schema into Vertex's, and an
-// untyped node stays untyped, so it is keyed on the model, not the
-// provider.
-//
-// Each schema with no type is given the one its values (enum, const,
-// default), keywords (properties: object, items: array, pattern:
-// string …; an object's or array's before its values) or branches (anyOf, oneOf, allOf, a local $ref) say, null
-// left out: Vertex has one type a node, nullable apart. A node whose
-// branches have more than one type, or a $ref or union whose types can't
-// be told, is left as it came: no one type is right for it. One that says
-// nothing ({} or only a description) goes as a string of JSON text
-// (geminiToolJSON); a tool's root is an object. "not" and "if" are left
-// alone: a type there would turn the rule round. The type is written in place,
-// after the schema's brace, so the rest of the body and a cache's prefix
-// stay as they were; every other model's body goes as it came.
-//
-// Boolean schemas and x- keywords, which a Schema object can't hold
-// either, are taken out first (geminiSchemaShapes).
-//
-// Google's own Gemini API and Code Assist are sent parametersJsonSchema,
-// which takes JSON Schema whole, and Antigravity its own cut-down schema
-// (plainSchema), so a Gemini-shaped body isn't walked.
-func geminiToolTypes(body []byte) []byte { return geminiTypes(geminiToolJSON(body), false) }
-
 // geminiToolJSON is body with the client's own free objects and
 // unconstrained parameters as JSON text (gemini_free_objects.go), for a
 // Gemini model. forwardOnce runs it before a vendor's schema fitting

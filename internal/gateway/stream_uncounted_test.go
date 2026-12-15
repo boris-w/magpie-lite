@@ -42,7 +42,7 @@ func TestUncountedEmptyReplyFails(t *testing.T) {
 	for name, c := range uncountedEnds {
 		t.Run(name, func(t *testing.T) {
 			n := shapeUpstream(t, c.proto, c.body)
-			code, body := post(t, "/backend-api/codex/responses", shapeRequest)
+			code, body := post(t, "/v1/responses", shapeRequest)
 			typ, status, msg, _ := responsesEnd(body)
 			if code == 200 && (typ != "response.failed" || status != "failed") {
 				t.Fatalf("ended %s %q, want response.failed: %s", typ, status, body)

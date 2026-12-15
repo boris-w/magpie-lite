@@ -57,8 +57,4 @@ func TestHTTP1OwnProviderOnly(t *testing.T) {
 	if err := Save(Provider{ID: "ollama", Name: "Ollama", Preset: "ollama", Chat: srv.URL + "/v1", HTTP1: true}); err == nil {
 		t.Fatal("a preset's provider saved with HTTP1")
 	}
-	hand := Provider{ID: "codex", Chat: srv.URL + "/v1", HTTP1: true}
-	if hand.TakesHTTP1() {
-		t.Fatal("a subscription's id takes HTTP1")
-	}
 }

@@ -24,7 +24,7 @@ import (
 // every other provider, model and retrieval (rerank, decisions), which
 // are asked as before.
 func (j *jsonRetrieval) nativeAt(p provider.Provider, model string) (*vendorAsk, string) {
-	if !j.embeds || !p.IsVertex() || p.IsPlugin() || p.IsRemoteMagpie() || p.Account != nil {
+	if !j.embeds || !p.IsVertex() || p.IsRemoteMagpie() {
 		return nil, ""
 	}
 	bare := strings.TrimPrefix(strings.TrimPrefix(model, "google/"), "models/")

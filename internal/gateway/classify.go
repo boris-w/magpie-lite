@@ -371,19 +371,6 @@ func GroupClassifierFailure(group, model string) (why string, at time.Time, ok b
 	return f.err, f.at, true
 }
 
-// ClassifierFailure is why model, a routing group's classifier, couldn't
-// say which intent or effort a turn is the last time it was asked, and
-// when; ok is false once it answers, and before it is asked. The Routing
-// page says it on the group's card (#1929, versun): a classifier that fails
-// at every turn otherwise only showed in each request's own details, while
-// its group's rules with an intent quietly never matched.
-func ClassifierFailure(model string) (why string, at time.Time, ok bool) {
-	classified.Lock()
-	defer classified.Unlock()
-	f, ok := classified.last[model]
-	return f.err, f.at, ok
-}
-
 // userText is what the user said to begin the turn: the words (userSaid)
 // of the last user message that has any — not what agents add to it, or
 // put in after it, for the model (<system-reminder>…, a task
@@ -780,14 +767,6 @@ func (s *Server) askWaited(ctx context.Context) classifier {
 		who = who.HeldToGroup(held.Group, held.Accounts)
 		return s.askClassifierIn(min(classifyTimeout(), left), who, model, intents, prev, effort, text)
 	}
-}
-
-// askClassifier asks a decision provider's model through its own API, and
-// any other model through the gateway itself, as a client would: which of
-// intents the message is and, when effort, how hard the turn is, each in a
-// call of its own, at once.
-func (s *Server) askClassifier(model string, intents []string, prev before, effort bool, text string) (verdict, error) {
-	return s.askClassifierIn(classifyTimeout(), access.Identity{}, model, intents, prev, effort, text)
 }
 
 // askClassifierIn is askClassifier given wait to answer in, all of the

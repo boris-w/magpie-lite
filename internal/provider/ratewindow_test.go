@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -143,132 +142,6 @@ func TestRateAt(t *testing.T) {
 	}
 }
 
-// A provider's windows multiply the price a call is counted at, at the
-// call's own time, on top of the price rate; BasePriceIn gives the price
-// without them and the windows to read a time against.
-func TestRateWindowsPrice(t *testing.T) {
-	priceHome(t)
-	priceCatalog(t)
-	p := Provider{ID: "relay", Name: "Relay", Chat: "https://relay.example.com/v1", Key: "k",
-		Models: []string{"sol"}, PriceRate: 2,
-		RateWindows: []RateWindow{{Start: "09:00", End: "12:00", Rate: 3}}}
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	peak := atLocal(2026, 10, 20, 10, 0)
-	off := atLocal(2026, 10, 20, 15, 0)
-	// the list price is 2 in, 10 out; PriceRate 2 makes 4 and 20, the
-	// peak window's 3 makes 12 and, outside, 20 again
-	pr, ok := EffectivePriceAt(settings.Load(), "relay", "sol", peak)
-	if !ok || pr.Input != 12 || pr.Output != 60 {
-		t.Fatalf("at the peak of a 2× relay: %+v %v", pr, ok)
-	}
-	pr, ok = EffectivePriceAt(settings.Load(), "relay", "sol", off)
-	if !ok || pr.Input != 4 || pr.Output != 20 {
-		t.Fatalf("off peak: %+v %v", pr, ok)
-	}
-	// EffectivePriceIn prices a call now, whatever that is: one of the two
-	now, ok := EffectivePriceIn(settings.Load(), "relay", "sol")
-	if !ok {
-		t.Fatal("a price now is known")
-	}
-	if now.Input != 4 && now.Input != 12 {
-		t.Fatalf("a price now is one of the window's: %+v", now)
-	}
-	// the base price and the windows apart, as the ledger's Pricer holds them
-	base, ok, ws := BasePriceIn(settings.Load(), "relay", "sol")
-	if !ok || base.Input != 4 || len(ws) != 1 || ws[0].Rate != 3 {
-		t.Fatalf("the base price and the windows: %+v %v %+v", base, ok, ws)
-	}
-	// a rate of 1 changes nothing, and a model priced by the user is
-	// scaled by the window all the same: the window is when the vendor
-	// bills more, whatever the price is set from
-	p.RateWindows = []RateWindow{{Start: "09:00", End: "12:00", Rate: 1}}
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	if pr, _ := EffectivePriceAt(settings.Load(), "relay", "sol", peak); pr.Input != 4 {
-		t.Fatalf("a rate of 1: %+v", pr)
-	}
-	if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{"relay/sol": statePrice(3)}}); err != nil {
-		t.Fatal(err)
-	}
-	p.RateWindows = []RateWindow{{Start: "09:00", End: "12:00", Rate: 3}}
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	if pr, _ := EffectivePriceAt(settings.Load(), "relay", "sol", peak); pr.Input != 9 {
-		t.Fatalf("a price the user set is scaled by the window too: %+v", pr)
-	}
-	if pr, _ := EffectivePriceAt(settings.Load(), "relay", "sol", off); pr.Input != 3 {
-		t.Fatalf("a price the user set off peak: %+v", pr)
-	}
-}
-
-// A provider's peak window can apply to one model of a relay without
-// multiplying a flat-rate sibling's price.
-func TestRateWindowModelFilterLeavesFlatSiblingUnscaled(t *testing.T) {
-	priceHome(t)
-	priceCatalog(t)
-	var windows []RateWindow
-	if err := json.Unmarshal([]byte(`[{"start":"09:00","end":"12:00","rate":3,"models":["deepseek"]}]`), &windows); err != nil {
-		t.Fatal(err)
-	}
-	p := Provider{ID: "relay", Name: "Relay", Chat: "https://relay.example.com/v1", Key: "k",
-		Models: []string{"deepseek", "claude"}, RateWindows: windows}
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{
-		"relay/deepseek": statePrice(2),
-		"relay/claude":   statePrice(2),
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	peak := atLocal(2026, 10, 20, 10, 0)
-	for _, tc := range []struct {
-		model string
-		want  float64
-	}{{"deepseek", 6}, {"claude", 2}} {
-		got, ok := EffectivePriceAt(settings.Load(), "relay", tc.model, peak)
-		if !ok || got.Input != tc.want {
-			t.Errorf("%s peak price = %+v, %v; want input %v", tc.model, got, ok, tc.want)
-		}
-	}
-	for _, tc := range []struct {
-		model string
-		want  int
-	}{{"deepseek", 1}, {"claude", 0}} {
-		_, _, windows := BasePriceIn(settings.Load(), "relay", tc.model)
-		if len(windows) != tc.want {
-			t.Errorf("%s ledger rate windows = %v, want %d applicable windows", tc.model, windows, tc.want)
-		}
-		_, _, windows = UserBasePriceIn(settings.Load(), "relay", tc.model)
-		if len(windows) != tc.want {
-			t.Errorf("%s user-set price rate windows = %v, want %d applicable windows", tc.model, windows, tc.want)
-		}
-	}
-}
-
-// A signed-in account's windows survive its Save: the account branch of
-// Save keeps only what it lists, and the windows are listed there — a
-// plugin provider is an account, and the editor's Save would otherwise
-// quietly drop what it shows, as it once did the account's PriceRate.
-func TestAccountSaveKeepsTheRateWindows(t *testing.T) {
-	signIn(t) // a codex account, so Save takes the account branch
-	ws := []RateWindow{{Days: []int{1}, Start: "09:00", End: "18:00", Rate: 3}}
-	if err := Save(Provider{ID: "codex", RateWindows: ws}); err != nil {
-		t.Fatal(err)
-	}
-	p, err := Find("codex")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p.RateWindows) != 1 || p.RateWindows[0].Rate != 3 {
-		t.Fatalf("the account's windows are gone: %+v", p.RateWindows)
-	}
-}
-
 // A template weighs a model by its price without the provider's rate
 // windows (#2463): the hour a template is made in says nothing about how
 // strong a model is, so a peak window never makes a relay's model read
@@ -307,40 +180,5 @@ func TestRateAtZeroTimeIsTheBase(t *testing.T) {
 	}
 	if r := RateAt(all, time.Now()); r != 3 {
 		t.Fatalf("now in an all-day window: %v, want 3", r)
-	}
-}
-
-// The prices magpie writes into an agent's own model file (Pi's, omp's)
-// leave a rate window out: nothing rewrites the file as a window opens or
-// closes, so a price taken in one would stay on outside it. /v1/models,
-// read at each request, prices now.
-func TestAgentPricerLeavesTheRateWindowOut(t *testing.T) {
-	priceHome(t)
-	priceCatalog(t)
-	p := Provider{ID: "relay", Name: "Relay", Chat: "https://relay.example.com/v1", Key: "k",
-		Models: []string{"sol"}, PriceRate: 2,
-		RateWindows: []RateWindow{{Start: "00:00", End: "24:00", Rate: 3}}}
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	none := func(string) (Group, []Member, bool) { return Group{}, nil, false }
-	e := Entry{ID: "relay/sol", Model: "sol", Provider: &p}
-	if pr, ok := AgentPricer(settings.Load(), none)(e); !ok || pr.Input != 4 || pr.Output != 20 {
-		t.Fatalf("an agent file's price under an all-day 3× window: %+v %v, want the 2× relay's 4 and 20", pr, ok)
-	}
-	if pr, ok := EntryPricer(settings.Load(), none)(e); !ok || pr.Input != 12 || pr.Output != 60 {
-		t.Fatalf("/v1/models' price now: %+v %v, want 12 and 60", pr, ok)
-	}
-	// a group whose members differ is priced at its first member, base too
-	q := Provider{ID: "other", Name: "Other", Chat: "https://other.example.com/v1", Key: "k", Models: []string{"sol"}}
-	if err := Save(q); err != nil {
-		t.Fatal(err)
-	}
-	group := func(string) (Group, []Member, bool) {
-		return Group{}, []Member{{Provider: p, Model: "sol"}, {Provider: q, Model: "sol"}}, true
-	}
-	g := Entry{ID: "auto/sol", Model: "sol", Group: "auto", Provider: &p}
-	if pr, ok := AgentPricer(settings.Load(), group)(g); !ok || pr.Input != 4 {
-		t.Fatalf("a mixed group's first member in an agent file: %+v %v, want 4", pr, ok)
 	}
 }

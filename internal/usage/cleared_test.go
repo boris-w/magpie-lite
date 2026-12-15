@@ -102,3 +102,21 @@ func TestClearedUsageLeavesThePages(t *testing.T) {
 		t.Fatalf("Visit after clearing everything: %d", seen)
 	}
 }
+
+func TestClearMatchesTheLastMillisecond(t *testing.T) {
+	at := time.UnixMilli(1_750_000_000_000)
+	for _, model := range []string{"", "sol"} {
+		c := &clearSet{marks: []settings.UsageClear{{At: at.UnixMilli(), Model: model}}}
+		if model == "" {
+			c.all = at
+		}
+		r := Record{Time: at.Add(time.Millisecond - time.Nanosecond), Model: "sol"}
+		if !c.hides(&r) {
+			t.Errorf("clear %q left a row in the same millisecond", model)
+		}
+		r.Time = at.Add(time.Millisecond)
+		if c.hides(&r) {
+			t.Errorf("clear %q removed a later row", model)
+		}
+	}
+}

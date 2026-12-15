@@ -108,14 +108,6 @@ func goneCheck(e *GoneError) SkillCheck {
 	return SkillCheck{Name: e.Name, Status: "gone", Error: e.Error()}
 }
 
-// RemoveGoneSkills takes out of the library, as RemoveSkills does, the
-// skills named that their sources no longer have; with none named, every
-// such skill. One found in its source again since is left, and said in
-// Unremoved.
-func RemoveGoneSkills(names []string) (*Result, error) {
-	return RemoveGoneSkillsHow(names, true)
-}
-
 // RemoveGoneSkillsHow is RemoveGoneSkills, with keep false deleting their
 // folders rather than moving them to the backups (RemoveSkillsHow).
 func RemoveGoneSkillsHow(names []string, keep bool) (*Result, error) {

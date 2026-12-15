@@ -18,8 +18,6 @@ func TestPassesUserAgent(t *testing.T) {
 	}{
 		{"key", Provider{Chat: "https://api.example.com/v1"}, true},
 		{"key, as magpie", Provider{MagpieUserAgent: true, Chat: "https://api.example.com/v1"}, false},
-		{"an account", Provider{Chat: "https://api.z.ai/api/coding/paas/v4", Account: &Account{Agent: "zcode"}}, false},
-		{"a plugin's", Provider{Chat: "https://x.example/v1", Account: &Account{Agent: "plugin:x"}}, false},
 		{"opencode", Provider{Chat: "https://opencode.ai/zen/v1"}, false},
 		{"cline", Provider{Preset: "clinepass", Chat: "https://api.cline.bot/api/v1"}, false},
 		{"kilo", Provider{Preset: "kilo", Chat: "https://api.kilo.ai/api/gateway"}, false},

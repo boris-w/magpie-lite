@@ -18,8 +18,6 @@ package library
 // a server run by any other program is never touched.
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/yetone/magpie/internal/update"
@@ -40,41 +38,4 @@ func magpieBinary(cmd string) bool {
 	base := strings.ToLower(cmd[strings.LastIndexAny(cmd, `/\`)+1:])
 	base = strings.TrimSuffix(base, ".exe")
 	return base == magpieCommand || strings.HasPrefix(base, magpieCommand+"-")
-}
-
-// runsHere is whether cmd is a program by full path on this computer.
-func runsHere(cmd string) bool {
-	if !filepath.IsAbs(cmd) {
-		return false
-	}
-	fi, err := os.Stat(cmd)
-	return err == nil && !fi.IsDir()
-}
-
-// heal points magpie's own servers whose program isn't here at this magpie.
-func (l *Library) heal() {
-	l.healMarketLines() // a market server's line that never started (market_launch.go)
-	exe := ""
-	for _, s := range l.MCP {
-		if s == nil || !ownServer(s) || runsHere(s.Command) {
-			continue
-		}
-		if exe == "" {
-			e, err := selfExe()
-			if err != nil || e == "" {
-				return
-			}
-			exe = e
-		}
-		s.Command = exe
-	}
-}
-
-// carried is s as another computer is given it: magpie's own by name.
-func carried(s *Server) *Server {
-	c := *s
-	if ownServer(s) {
-		c.Command = magpieCommand
-	}
-	return &c
 }

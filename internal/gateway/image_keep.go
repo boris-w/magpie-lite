@@ -193,23 +193,6 @@ func keptRaw(b64 []byte) ([]byte, bool) {
 	return raw[:n:n], true
 }
 
-// holdImages holds the pictures ids name once more, for a reader of a
-// body that names them while the body may go; those gone already are
-// left so.
-func holdImages(ids []int64) {
-	if len(ids) == 0 {
-		return
-	}
-	k := &keptImages
-	k.Lock()
-	defer k.Unlock()
-	for _, id := range ids {
-		if e, ok := k.byID[id]; ok {
-			e.Value.(*keptImage).held++
-		}
-	}
-}
-
 // letGoImages lets go of the pictures ids name once each, as keepImage or
 // holdImages held them; one no body holds any more goes.
 func letGoImages(ids []int64) {

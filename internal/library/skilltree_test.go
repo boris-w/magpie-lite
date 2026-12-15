@@ -12,7 +12,6 @@ import (
 	"os"
 	slash "path"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -278,53 +277,6 @@ func TestOneSkillTooBigLeavesTheOthers(t *testing.T) {
 	p, err = ProbeSkills("https://github.com/vectorize-io/hindsight/tree/HEAD/skills/hindsight-local")
 	if err != nil || len(p.Candidates) != 0 || len(p.Left) != 1 {
 		t.Fatalf("the big skill's folder: %+v, %v", p, err)
-	}
-}
-
-// #2794 (CaiusLuo): the market installs clean-code from
-// sickn33/agentic-awesome-skills, whose whole download is too big, whose
-// file list is 11 MB (over the 8 MB GitHub's answers were cut at, so it
-// failed as "unexpected end of JSON input"), and whose 8,589 skills come
-// to 287 MB, over the limit together. The list is read whole, only the
-// skill by that name is fetched, and an update asks for its folder's list
-// alone. Two skills of it updated together are each fetched, neither
-// taken for removed.
-func TestMarketSkillFromAHugeRepository(t *testing.T) {
-	sandbox(t)
-	t.Setenv("GITHUB_TOKEN", "")
-	t.Setenv("GH_TOKEN", "")
-	g := newFakeBigRepo(t)
-	g.pad = 60_000 // ~11 MB of list, as sickn33/agentic-awesome-skills'
-	// each under the limit, together over it
-	g.files["skills/hindsight-local/references/big.md"] = strings.Repeat("local ", 10<<10)
-	g.files["hindsight-integrations/cursor/skills/hindsight-recall/references/big.md"] = strings.Repeat("recall ", 10<<10)
-
-	ok(t)(InstallMarketSkill("vectorize-io/hindsight", "hindsight-docs", []string{"claude"}))
-	if b, err := os.ReadFile(filepath.Join(skillDir("hindsight-docs"), "references/changelog/index.md")); err != nil || string(b) != "# Changelog\n" {
-		t.Fatalf("hindsight-docs: %q, %v", b, err)
-	}
-	g.mu.Lock()
-	for _, r := range g.raw {
-		if !strings.HasPrefix(r, "skills/hindsight-docs/") {
-			t.Errorf("raw was asked for %s, outside the one skill the market installs", r)
-		}
-	}
-	g.raw, g.trees = nil, nil
-	g.mu.Unlock()
-
-	ok(t)(InstallMarketSkill("vectorize-io/hindsight", "hindsight-recall", []string{"claude"}))
-	g.mu.Lock()
-	g.trees = nil
-	g.mu.Unlock()
-	r, err := UpdateSkills()
-	if err != nil || len(r.Gone) > 0 || len(r.Unupdated) > 0 || len(r.Updated) != 2 {
-		t.Fatalf("update: %+v, %v", r, err)
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	sort.Strings(g.trees)
-	if want := []string{"HEAD:hindsight-integrations/cursor/skills/hindsight-recall", "HEAD:skills/hindsight-docs"}; !slices.Equal(g.trees, want) {
-		t.Errorf("an update listed %q, want each skill's own folder %q", g.trees, want)
 	}
 }
 

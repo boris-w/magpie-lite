@@ -29,14 +29,11 @@ func renamesTold(t *testing.T) *[][2]string {
 func pickedOnRelay4(s *settings.Settings) {
 	for _, p := range []*string{
 		&s.Vision, &s.Translate, &s.ImageGen, &s.VideoGen, &s.SpeechToText, &s.TextToSpeech, &s.RedactRouteTo,
-		&s.CodexTitles, &s.CodexDescriptions, &s.CodexPredictions, &s.CodexSuggestions,
-		&s.CodexAutoReview, &s.CodexImages, &s.CodexSubagentModel, &s.CodexCompactModel,
-		&s.AgySubagentModel, &s.DesktopSubagentModel, &s.DshCompactModel,
+		&s.DshCompactModel,
 		&s.GroupDraft,
 	} {
 		*p = "relay4/m1"
 	}
-	s.CodexTitles = "magpie/relay4/m1"
 	s.Searcher = "relay4"
 	s.SearcherThen = []string{"relay4/m2", "other/m1"}
 	s.DisabledModels = []string{"relay4/m1", "Relay4/*", "*relay4*", "other/m1"}
@@ -50,9 +47,6 @@ func pickedOnRelay4(s *settings.Settings) {
 	s.AgentContexts = map[string]map[string]int{"codex": {"relay4/m1": 100000, "relay4/*": 200000, "group/fast": 50000, "*": 300000}}
 	s.UsageBound = map[string]string{"relay4": "other", "quota-src": "relay4"}
 	s.UsageCleared = []settings.UsageClear{{Provider: "relay4", Model: "m1", At: 1}, {Provider: "other", At: 2}}
-	s.RelayCheckins = map[string]bool{"relay4": true, "other": true}
-	s.CheckinAtOf = map[string]string{"relay:relay4": "08:30", "relay:other": "09:00", "trae": "10:00"}
-	s.ClockZones = map[string]string{"checkinAtOf/relay:relay4": "Asia/Shanghai", "checkinAtOf/trae": "UTC"}
 	s.ProviderGroups = []settings.ProviderGroup{{ID: "g1", Name: "Relays", Members: []string{"other", "relay4"}, Folded: true},
 		{ID: "g2", Name: "Rule", Match: "relay", Out: []string{"relay4", "x"}}}
 }
@@ -64,12 +58,9 @@ func wantOnRelay5(t *testing.T, s settings.Settings) {
 	for name, got := range map[string]string{
 		"Vision": s.Vision, "Translate": s.Translate, "ImageGen": s.ImageGen, "VideoGen": s.VideoGen,
 		"SpeechToText": s.SpeechToText, "TextToSpeech": s.TextToSpeech,
-		"RedactRouteTo": s.RedactRouteTo, "CodexDescriptions": s.CodexDescriptions,
-		"CodexPredictions": s.CodexPredictions, "CodexSuggestions": s.CodexSuggestions,
-		"CodexAutoReview": s.CodexAutoReview, "CodexImages": s.CodexImages, "CodexSubagentModel": s.CodexSubagentModel,
-		"CodexCompactModel": s.CodexCompactModel, "AgySubagentModel": s.AgySubagentModel,
-		"DesktopSubagentModel": s.DesktopSubagentModel, "DshCompactModel": s.DshCompactModel,
-		"GroupDraft": s.GroupDraft,
+		"RedactRouteTo":   s.RedactRouteTo,
+		"DshCompactModel": s.DshCompactModel,
+		"GroupDraft":      s.GroupDraft,
 	} {
 		if got != "relay5/m1" {
 			t.Errorf("%s = %q, want relay5/m1", name, got)
@@ -81,7 +72,6 @@ func wantOnRelay5(t *testing.T, s settings.Settings) {
 			t.Errorf("%s = %v, want %v", name, got, want)
 		}
 	}
-	check("CodexTitles", s.CodexTitles, "magpie/relay5/m1")
 	check("Searcher", s.Searcher, "relay5")
 	check("SearcherThen", s.SearcherThen, []string{"relay5/m2", "other/m1"})
 	// a glob is the user's own; a provider's prefix is the provider's
@@ -96,9 +86,6 @@ func wantOnRelay5(t *testing.T, s settings.Settings) {
 	check("AgentContexts", s.AgentContexts, map[string]map[string]int{"codex": {"relay5/m1": 100000, "relay5/*": 200000, "group/fast": 50000, "*": 300000}})
 	check("UsageBound", s.UsageBound, map[string]string{"relay5": "other", "quota-src": "relay5"})
 	check("UsageCleared", s.UsageCleared, []settings.UsageClear{{Provider: "relay5", Model: "m1", At: 1}, {Provider: "other", At: 2}})
-	check("RelayCheckins", s.RelayCheckins, map[string]bool{"relay5": true, "other": true})
-	check("CheckinAtOf", s.CheckinAtOf, map[string]string{"relay:relay5": "08:30", "relay:other": "09:00", "trae": "10:00"})
-	check("ClockZones", s.ClockZones, map[string]string{"checkinAtOf/relay:relay5": "Asia/Shanghai", "checkinAtOf/trae": "UTC"})
 	// taken out of a rule's group by hand, it stays out under its new id
 	check("ProviderGroups", s.ProviderGroups, []settings.ProviderGroup{{ID: "g1", Name: "Relays", Members: []string{"other", "relay5"}, Folded: true},
 		{ID: "g2", Name: "Rule", Match: "relay", Out: []string{"relay5", "x"}}})

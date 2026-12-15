@@ -92,12 +92,6 @@ func State(p usage.Period) Usage { return stateOf(usage.Summarize(p)) }
 // them, and SessionCount says how many there are.
 const PageSessions = 100
 
-// Page is State with the top PageSessions sessions only, which is what the
-// Usage page asks for: over a long history (Vantiboo1ean, ~750k requests)
-// State sent the page every one of ~84k sessions (22 MB) and worked the
-// summary out again for each refresh.
-func Page(p usage.Period) Usage { return PageIn(p, nil) }
-
 // PageIn is Page with the period's days and the chart's hours in zone, the
 // reader's (ZoneOf); nil is this computer's.
 func PageIn(p usage.Period, zone *time.Location) Usage {
@@ -219,8 +213,6 @@ func providerFaces(all []provider.Provider) func(id string) Named {
 		} else if d, ok := renames.Gone(id); ok {
 			at := d.At
 			a.Name, a.Icon, a.Deleted = d.Shown(), d.Icon, &at
-		} else if id == usage.UnknownProvider {
-			a.Name = "Local session"
 		} else {
 			a.Name, a.Icon = provider.KnownFace(id)
 		}
@@ -304,7 +296,7 @@ func FilterOf(q url.Values) usage.Filter {
 // viaOf is the source a request's ?via= names, "" for both.
 func viaOf(s string) string {
 	switch s {
-	case usage.SourceGateway, usage.SourceSession, usage.SourceReported:
+	case usage.SourceGateway, usage.SourceReported:
 		return s
 	}
 	return ""
@@ -329,10 +321,6 @@ type Row struct {
 	// Canceled: its agent canceled it before it was answered
 	// (usage.Record.Canceled), which the page shows as no failure
 	Canceled bool `json:"canceled,omitempty"`
-	// SignedIn is the provider whose sign-in agy's own call was made on,
-	// when magpie's record of its switches names the account
-	// (SessionAccount) the call was made on (agySignedIn)
-	SignedIn *Named `json:"signed_in,omitempty"`
 }
 
 // ModelSpeed is a usage.ModelSpeed with the name the page shows the model by.
@@ -375,7 +363,6 @@ type Ledger struct {
 	// from the agents' own session files, which it never saw. Totals is
 	// the two together, so the page can show all three (#the usage report).
 	Through usage.Totals `json:"through"`
-	Direct  usage.Totals `json:"direct"`
 	// Reported: the calls a client told magpie of through POST
 	// /v1/magpie/usage/requests (#1874), which went straight to their vendor
 	Reported usage.Totals `json:"reported"`
@@ -450,18 +437,15 @@ type namer struct {
 	// pub: a group magpie found is named as agents pick it, auto/<model>;
 	// the ledger keeps group/auto-<slug> (provider.CanonicalRef)
 	pub func(string) string
-	agy agySignIns
 	// models: the names the Providers page shows models by
 	models modelNames
 }
 
 func newNamer() namer {
 	all := provider.All()
-	n := namer{agents: clients(), which: providerFaces(all), access: map[string]string{}, pub: provider.PublicRefs(), agy: readAgySignIns(), models: newModelNames()}
+	n := namer{agents: clients(), which: providerFaces(all), access: map[string]string{}, pub: provider.PublicRefs(), models: newModelNames()}
 	for _, pr := range all {
-		if pr.Account != nil {
-			n.access[pr.ID] = "subscription"
-		} else if pr.Key != "" {
+		if pr.Key != "" {
 			n.access[pr.ID] = "api"
 		}
 	}
@@ -482,7 +466,7 @@ func (n namer) row(r usage.Row, callerLabels, computerNames map[string]string) R
 		lr.Model, lr.Requested = n.pub(r.Model), n.pub(r.Requested)
 	}
 	lr.ModelName, lr.ReqName = n.models.of(r.Provider, r.Model), n.models.asked(r.Requested, r.Provider, r.Model)
-	if r.Source != "log" && r.Source != usage.SourceReported {
+	if r.Source != usage.SourceReported {
 		lr.Access = n.access[r.Provider]
 	}
 	if r.Priced && r.OwnCost == nil {
@@ -497,7 +481,6 @@ func (n namer) row(r usage.Row, callerLabels, computerNames map[string]string) R
 			lr.ComputerName = r.Computer
 		}
 	}
-	n.agySignedIn(&lr)
 	return lr
 }
 
@@ -524,7 +507,7 @@ func ledgerOf(p usage.Period, f usage.Filter, offset int, l usage.RequestPage) L
 	names := newNamer()
 	which, who, pub, models := names.which, names.who, names.pub, names.models
 	out := Ledger{Period: p, Rows: make([]Row, 0, len(page)), Offset: offset, Total: l.Total, Totals: l.Sum, Agents: []Named{}, Providers: []Named{}, Accounts: []Account{}}
-	out.Through, out.Direct, out.Reported = l.Through, l.Direct, l.Reported
+	out.Through, out.Reported = l.Through, l.Reported
 	out.Bucket, out.Series = l.Bucket, l.Series
 	out.Purposes = l.Purposes
 	out.BigWrite = l.Big

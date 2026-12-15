@@ -57,12 +57,7 @@ func publicMember(ref string) string {
 // preset go by their built-in ids; any other is "custom".
 func PublicProvider(p Provider) string {
 	switch {
-	case p.IsPlugin():
-		if id := p.PluginProvider(); Movable(id) || Preset(id) != nil {
-			return id
-		}
-	case p.Account != nil:
-		return p.Account.Agent
+
 	case p.Preset != "":
 		if d := Preset(p.Preset); d != nil {
 			return d.ID

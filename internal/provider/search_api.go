@@ -13,8 +13,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-
-	"github.com/yetone/magpie/internal/plugin"
 )
 
 // SearchAPI is a web search API the user gave magpie a key to.
@@ -67,25 +65,11 @@ type SearchVendor struct {
 	// gateway's askSearchAPI): a base URL given ending in one of them is
 	// that base, so the path isn't asked twice (/search/search, #509)
 	Paths []string
-	// Plugin is the spec of the plugin that gives this API (its search
-	// hook), "" for one of magpie's own; PluginID is its id there. The
-	// plugin asks it (plugin.RunSearch); ID is plugin.PluginSearch.VendorID.
-	Plugin, PluginID string
-	// NeedURL: a plugin's API the user gives an address for, as a SearXNG
-	NeedURL bool
-	// Auth: a plugin's API that signs in as the same plugin's provider of
-	// this id (plugin.SearchDef.Auth), taking no key: each search is one
-	// of that provider's accounts that are on (SearchSignIn)
-	Auth string
-	// Reads: a plugin's API that reads a page by its URL too (its read
-	// hook, plugin.SearchDef.Reads), which Settings' Read pages with can
-	// pick (settings.PageReader)
-	Reads bool
 }
 
 // WantsURL is whether the user must give its address (a SearXNG's, or a
 // plugin's that asked for one).
-func (v SearchVendor) WantsURL() bool { return v.Base == "" && (v.Plugin == "" || v.NeedURL) }
+func (v SearchVendor) WantsURL() bool { return v.Base == "" }
 
 // YouFreeSearch is You.com's search that takes no key (#1626): 100
 // searches a day for each address, then 429. With a key, You.com is
@@ -129,13 +113,7 @@ var SearchVendors = []SearchVendor{
 // are on give (their search hook), after them. A plugin note that can't be
 // read adds none.
 func AllSearchVendors() []SearchVendor {
-	out := slices.Clone(SearchVendors)
-	ps, _ := plugin.NotedSearches()
-	for _, p := range ps {
-		out = append(out, SearchVendor{ID: p.VendorID(), Name: p.Name, KeysURL: p.KeysURL, KeyOptional: p.KeyOptional,
-			Plugin: p.Spec, PluginID: p.ID, NeedURL: p.NeedURL, Auth: p.Auth, Reads: p.Reads})
-	}
-	return out
+	return slices.Clone(SearchVendors)
 }
 
 // SearchVendorOf is the vendor by its id: one of magpie's, or a plugin's.
@@ -143,13 +121,6 @@ func SearchVendorOf(id string) (SearchVendor, bool) {
 	i := slices.IndexFunc(SearchVendors, func(v SearchVendor) bool { return v.ID == id })
 	if i >= 0 {
 		return SearchVendors[i], true
-	}
-	if !strings.Contains(id, ":") {
-		return SearchVendor{}, false
-	}
-	all := AllSearchVendors()
-	if i := slices.IndexFunc(all[len(SearchVendors):], func(v SearchVendor) bool { return v.ID == id }); i >= 0 {
-		return all[len(SearchVendors)+i], true
 	}
 	return SearchVendor{}, false
 }
@@ -213,41 +184,6 @@ func (a SearchAPI) SearchKeys() []SearchKey {
 	return out
 }
 
-// putKeys makes list the API's keys: Key the ones on, KeyList the whole
-// list while one is off.
-func (a *SearchAPI) putKeys(list []SearchKey) {
-	var on []string
-	off := false
-	for _, k := range list {
-		if k.Off {
-			off = true
-		} else {
-			on = append(on, k.Key)
-		}
-	}
-	a.Key, a.KeyList = strings.Join(on, ","), nil
-	if off {
-		a.KeyList = slices.Clone(list)
-	}
-}
-
-// WithoutKeys is the API with no key, on or off: as a backup or a sync
-// that leaves keys out carries it.
-func (a SearchAPI) WithoutKeys() SearchAPI {
-	a.Key, a.KeyList = "", nil
-	return a
-}
-
-// HasKeys is whether it holds a key, on or off.
-func (a SearchAPI) HasKeys() bool { return a.Key != "" || len(a.KeyList) > 0 }
-
-// KeepKeysOf gives a, which came with no key (WithoutKeys), b's keys.
-func (a *SearchAPI) KeepKeysOf(b SearchAPI) {
-	if !a.HasKeys() {
-		a.Key, a.KeyList = b.Key, slices.Clone(b.KeyList)
-	}
-}
-
 // MaskedKey is Key as shown: each of its keys masked (MaskSearchKey), so a
 // list of them shows no more of any one than a single key does.
 func (a SearchAPI) MaskedKey() string {
@@ -306,7 +242,7 @@ func (a SearchAPI) ownBase() string {
 // asked).
 func (a SearchAPI) Ready() bool {
 	v, known := SearchVendorOf(a.Vendor)
-	return known && (a.Base() != "" || (v.Plugin != "" && !v.NeedURL)) && (a.Key != "" || v.KeyOptional || v.Auth != "")
+	return known && a.Base() != "" && (a.Key != "" || v.KeyOptional)
 }
 
 // Problem says what keeps a saved search API from being asked (no key, no
@@ -340,10 +276,7 @@ func (a SearchAPI) check() error {
 	if a.Vendor == "searxng" && a.URL == "" {
 		return fmt.Errorf("SearXNG needs its address, as url=https://…")
 	}
-	if v.Plugin != "" && v.NeedURL && a.URL == "" {
-		return fmt.Errorf("%s needs its address, as url=https://…", a.Name())
-	}
-	if a.Key == "" && !v.KeyOptional && v.Auth == "" {
+	if a.Key == "" && !v.KeyOptional {
 		return fmt.Errorf("%s needs its API key", a.Name())
 	}
 	return nil
@@ -355,329 +288,5 @@ func SearchAPIs() []SearchAPI {
 	return slices.DeleteFunc(slices.Clone(load().Searches), func(a SearchAPI) bool { return !a.Ready() || a.Off })
 }
 
-// SearchAPIsSet counts the search APIs that can be asked; a
-// providers.json that can't be read is an error, not none.
-func SearchAPIsSet() (int, error) {
-	f, err := read()
-	if err != nil {
-		return 0, err
-	}
-	n := 0
-	for _, a := range f.Searches {
-		if a.Ready() {
-			n++
-		}
-	}
-	return n, nil
-}
-
 // StoredSearchAPIs are the search APIs as saved, keys and all.
 func StoredSearchAPIs() []SearchAPI { return load().Searches }
-
-// SetSearchAPI adds a search API, last, or changes the one of its vendor
-// where it is; a change with no key keeps the key it has, and one with no
-// Pick the pick it has ("turns" puts the default back). One switched off
-// stays off, and one marked mix stays mixed.
-func SetSearchAPI(a SearchAPI) error {
-	a.Vendor = strings.ToLower(strings.TrimSpace(a.Vendor))
-	a.Key, a.URL = strings.Join(a.Keys(), ","), strings.TrimSpace(a.URL)
-	pick := strings.ToLower(strings.TrimSpace(a.Pick))
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	i := slices.IndexFunc(f.Searches, func(x SearchAPI) bool { return x.Vendor == a.Vendor })
-	if i >= 0 && a.Key == "" {
-		a.Key, a.KeyList = f.Searches[i].Key, f.Searches[i].KeyList
-	} else {
-		a.KeyList = nil // keys given are the list, every one on
-	}
-	if i >= 0 {
-		a.Off, a.Mix = f.Searches[i].Off, f.Searches[i].Mix
-	}
-	switch {
-	case pick == "turns":
-		a.Pick = SearchPickTurns
-	case pick == "" && i >= 0:
-		a.Pick = f.Searches[i].Pick
-	default:
-		a.Pick = pick
-	}
-	if err := a.check(); err != nil {
-		return err
-	}
-	if a.URL != "" {
-		// kept as its base, the field showing what is asked
-		a.URL = a.ownBase()
-	}
-	if i >= 0 {
-		f.Searches[i] = a
-	} else {
-		f.Searches = append(f.Searches, a)
-	}
-	f.QuietSearchesDropped = true // the user's list now, dropQuietSearches leaves it
-	return store(f)
-}
-
-// RemoveSearchAPI takes the vendor's search API away.
-func RemoveSearchAPI(vendor string) error {
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	n := len(f.Searches)
-	f.Searches = slices.DeleteFunc(f.Searches, func(x SearchAPI) bool { return x.Vendor == vendor })
-	if len(f.Searches) == n {
-		return fmt.Errorf("no %s search API is set up", vendor)
-	}
-	return store(f)
-}
-
-// SwitchSearchAPI switches the vendor's search API on or off (#2286),
-// keeping its key, address and place.
-func SwitchSearchAPI(vendor string, on bool) error {
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	i := slices.IndexFunc(f.Searches, func(x SearchAPI) bool { return x.Vendor == vendor })
-	if i < 0 {
-		return fmt.Errorf("no %s search API is set up", vendor)
-	}
-	if f.Searches[i].Off == !on {
-		return nil
-	}
-	f.Searches[i].Off = !on
-	return store(f)
-}
-
-// MixSearchAPIs marks the vendors' search APIs to be asked together
-// (SearchAPI.Mix, #2845), and every other one not: two or more, each set
-// up and named once. None puts every one back to being asked in order.
-func MixSearchAPIs(vendors []string) error {
-	if len(vendors) == 1 {
-		return fmt.Errorf("name two or more search APIs to ask together")
-	}
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	for i, v := range vendors {
-		if !slices.ContainsFunc(f.Searches, func(x SearchAPI) bool { return x.Vendor == v }) {
-			return fmt.Errorf("no %s search API is set up", v)
-		}
-		if slices.Contains(vendors[:i], v) {
-			return fmt.Errorf("%s is named twice", v)
-		}
-	}
-	for i := range f.Searches {
-		f.Searches[i].Mix = slices.Contains(vendors, f.Searches[i].Vendor)
-	}
-	return store(f)
-}
-
-// ArrangeSearchAPIs puts the search APIs in the order of the vendors named
-// (#2286), the order they are tried in. One not named keeps its place
-// after them; a name of none set up is refused, so an order sent from a
-// page drawn before one was removed changes nothing.
-func ArrangeSearchAPIs(order []string) error {
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	out := make([]SearchAPI, 0, len(f.Searches))
-	for _, v := range order {
-		i := slices.IndexFunc(f.Searches, func(x SearchAPI) bool { return x.Vendor == v })
-		if i < 0 {
-			return fmt.Errorf("no %s search API is set up", v)
-		}
-		if slices.ContainsFunc(out, func(x SearchAPI) bool { return x.Vendor == v }) {
-			return fmt.Errorf("%s is named twice", v)
-		}
-		out = append(out, f.Searches[i])
-	}
-	for _, a := range f.Searches {
-		if !slices.Contains(order, a.Vendor) {
-			out = append(out, a)
-		}
-	}
-	f.Searches = out
-	return store(f)
-}
-
-// RestoreSearchAPIs puts search APIs from a backup in, each replacing the
-// one of its vendor here; one that came without a key keeps the key here.
-// They are asked in the backup's order, switched on or off as they were
-// there (#2286), and one only here is asked after them.
-func RestoreSearchAPIs(as []SearchAPI) error {
-	if len(as) == 0 {
-		return nil
-	}
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	out := []SearchAPI{}
-	for _, a := range as {
-		if _, ok := SearchVendorOf(a.Vendor); !ok || slices.ContainsFunc(out, func(x SearchAPI) bool { return x.Vendor == a.Vendor }) {
-			continue
-		}
-		if i := slices.IndexFunc(f.Searches, func(x SearchAPI) bool { return x.Vendor == a.Vendor }); i >= 0 {
-			a.KeepKeysOf(f.Searches[i])
-		}
-		out = append(out, a)
-	}
-	for _, a := range f.Searches {
-		if !slices.ContainsFunc(out, func(x SearchAPI) bool { return x.Vendor == a.Vendor }) {
-			out = append(out, a)
-		}
-	}
-	f.Searches, f.QuietSearchesDropped = out, true
-	return store(f)
-}
-
-// MirrorSearchAPIs makes the search APIs exactly these, as sync brings
-// them; one that came without a key keeps the key it has here.
-func MirrorSearchAPIs(as []SearchAPI) error {
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	out := []SearchAPI{}
-	for _, a := range as {
-		if _, ok := SearchVendorOf(a.Vendor); !ok {
-			continue
-		}
-		if i := slices.IndexFunc(f.Searches, func(x SearchAPI) bool { return x.Vendor == a.Vendor }); i >= 0 {
-			a.KeepKeysOf(f.Searches[i])
-		}
-		out = append(out, a)
-	}
-	if len(out) == 0 && len(f.Searches) == 0 {
-		return nil
-	}
-	f.Searches, f.QuietSearchesDropped = out, true
-	return store(f)
-}
-
-// editSearchKeys changes the vendor's list of keys with edit and saves
-// it. A list left with no key on, for an API that needs one, is refused:
-// the API's own switch or Remove is for that.
-func editSearchKeys(vendor string, edit func([]SearchKey) ([]SearchKey, error)) error {
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	i := slices.IndexFunc(f.Searches, func(x SearchAPI) bool { return x.Vendor == vendor })
-	if i < 0 {
-		return fmt.Errorf("no %s search API is set up", vendor)
-	}
-	a := f.Searches[i]
-	list, err := edit(a.SearchKeys())
-	if err != nil {
-		return err
-	}
-	v, _ := SearchVendorOf(vendor)
-	if !v.KeyOptional && v.Auth == "" && !slices.ContainsFunc(list, func(k SearchKey) bool { return !k.Off }) {
-		return fmt.Errorf("%s needs a key on: switch the API off, or remove it, instead", a.Name())
-	}
-	a.putKeys(list)
-	f.Searches[i] = a
-	return store(f)
-}
-
-// searchKeyAt is the index in list of the key ref names.
-func searchKeyAt(list []SearchKey, ref string) (int, error) {
-	i := slices.IndexFunc(list, func(k SearchKey) bool { return SearchKeyRef(k.Key) == ref })
-	if i < 0 {
-		return 0, fmt.Errorf("no such key: it was removed or changed")
-	}
-	return i, nil
-}
-
-// AddSearchKeys puts the keys in text (one, or several separated by
-// commas, spaces or lines) after the vendor's, on; one it has already
-// is counted in had and left as it is.
-func AddSearchKeys(vendor, text string) (added, had int, err error) {
-	keys := SearchAPI{Key: text}.Keys()
-	if len(keys) == 0 {
-		return 0, 0, fmt.Errorf("no key given")
-	}
-	err = editSearchKeys(vendor, func(list []SearchKey) ([]SearchKey, error) {
-		added, had = 0, 0
-		for _, k := range keys {
-			if slices.ContainsFunc(list, func(x SearchKey) bool { return x.Key == k }) {
-				had++
-				continue
-			}
-			list = append(list, SearchKey{Key: k})
-			added++
-		}
-		return list, nil
-	})
-	return added, had, err
-}
-
-// RemoveSearchKey takes one key out of the vendor's list.
-func RemoveSearchKey(vendor, ref string) error {
-	return editSearchKeys(vendor, func(list []SearchKey) ([]SearchKey, error) {
-		i, err := searchKeyAt(list, ref)
-		if err != nil {
-			return nil, err
-		}
-		return slices.Delete(list, i, i+1), nil
-	})
-}
-
-// SwitchSearchKey switches one key on or off, keeping its place.
-func SwitchSearchKey(vendor, ref string, on bool) error {
-	return editSearchKeys(vendor, func(list []SearchKey) ([]SearchKey, error) {
-		i, err := searchKeyAt(list, ref)
-		if err != nil {
-			return nil, err
-		}
-		list[i].Off = !on
-		return list, nil
-	})
-}
-
-// ArrangeSearchKeys puts the vendor's keys in the order of refs; one not
-// named keeps its place after them, and a ref of no key is refused, so an
-// order sent from a page drawn before a key was removed changes nothing.
-func ArrangeSearchKeys(vendor string, refs []string) error {
-	return editSearchKeys(vendor, func(list []SearchKey) ([]SearchKey, error) {
-		out := make([]SearchKey, 0, len(list))
-		for _, ref := range refs {
-			i, err := searchKeyAt(list, ref)
-			if err != nil {
-				return nil, err
-			}
-			if slices.ContainsFunc(out, func(k SearchKey) bool { return k.Key == list[i].Key }) {
-				return nil, fmt.Errorf("a key is named twice")
-			}
-			out = append(out, list[i])
-		}
-		for _, k := range list {
-			if !slices.ContainsFunc(out, func(x SearchKey) bool { return x.Key == k.Key }) {
-				out = append(out, k)
-			}
-		}
-		return out, nil
-	})
-}
-
-// SearchKeyOf is the vendor's key that ref names, on or off.
-func SearchKeyOf(vendor, ref string) (string, error) {
-	for _, a := range load().Searches {
-		if a.Vendor != vendor {
-			continue
-		}
-		list := a.SearchKeys()
-		i, err := searchKeyAt(list, ref)
-		if err != nil {
-			return "", err
-		}
-		return list[i].Key, nil
-	}
-	return "", fmt.Errorf("no %s search API is set up", vendor)
-}

@@ -52,16 +52,6 @@ func Shows(names []string, e Entry) bool {
 	return false
 }
 
-// Described is set by the gateway: whether an image sent to a model that
-// can't see is described to it by one that can (Settings › Vision). Agents
-// are then told every model takes images; told a model is text-only, they
-// turn the user's image away before magpie is asked (Codex: "does not
-// support image input").
-var Described func() bool
-
-// described is Described, false before the gateway sets it.
-func described() bool { return Described != nil && Described() }
-
 // CatalogFor is the catalog as agent is shown it, and what is kept from it
 // (none when its lists aren't narrowed): its visibility's, less the models
 // taken out of its lists one by one (HiddenModels), or, when it is shown
@@ -75,59 +65,6 @@ func CatalogFor(agent string) (shown, hidden []Entry) {
 	catalogsCopied.Add(1)
 	c := catalogKept(agent)
 	return slices.Clone(c.shown), slices.Clone(c.hidden)
-}
-
-// ShownFor is CatalogFor's shown list as kept, for a caller that only
-// reads it: the agents' pickers (agent.buildVia, buildModels) build from
-// it once a minute for each agent, and a copy of the whole list for each
-// was ~8 MB of what sixteen window polls allocated.
-func ShownFor(agent string) []Entry { return catalogKept(agent).shown }
-
-// ShownEntry is the model id as CatalogFor's shown list for agent has it,
-// found without that list: Pi's thinking levels for the one model its row
-// has picked (agent.piOffered) built the list, each of its entries copied,
-// once a minute for each agent like Pi.
-func ShownEntry(agent, id string) (Entry, bool) {
-	e, ok := catalogEntry(agent, id)
-	if !ok {
-		return Entry{}, false
-	}
-	// as ListedFor and catalogFor leave it out
-	if names, ok := VisibleTo(agent); ok && !Shows(names, e) || ModelOff(agent)(e.ID) {
-		return Entry{}, false
-	}
-	st := heldSettings()
-	return withFullWindows(st, agent, withAgentWindows(st, agent, []Entry{e}))[0], true
-}
-
-// catalogEntry is the entry id of catalogOf(agent), found without a copy
-// of the catalog (catalogKeeping).
-func catalogEntry(agent, id string) (Entry, bool) {
-	entries := providerEntries()
-	for _, e := range groupEntries(entries) {
-		if e.ID == id {
-			return e, true
-		}
-	}
-	var keep func(Entry) bool
-	if strings.EqualFold(agent, "codex") {
-		keep = CodexOwn
-	}
-	var kept map[string][]string
-	for _, e := range entries {
-		if e.ID != id {
-			continue
-		}
-		if kept == nil {
-			// what the groups that list alone keep out, asked only once
-			// the model is found
-			kept = unlistedByGroups(entries)
-		}
-		if !e.Provider.Unlisted && len(kept[e.ID]) == 0 || keep != nil && keep(e) {
-			return e, true
-		}
-	}
-	return Entry{}, false
 }
 
 // catalogsCopied counts the copies CatalogFor gave its callers, for a test
@@ -163,10 +100,6 @@ func catalogFor(agent string) (shown, hidden []Entry) {
 			shown = append(shown, e)
 		}
 	}
-	// the windows the user set for this agent alone (settings.AgentContexts)
-	shown = withAgentWindows(heldSettings(), agent, shown)
-	// and, under Full window, the most each model takes
-	shown = withFullWindows(heldSettings(), agent, shown)
 	return shown, hidden
 }
 
@@ -222,11 +155,7 @@ func PickedModels(agent string) (map[string]bool, bool) {
 // given goes through it, the gateway's /v1/models for a caller no agent
 // is named for ("") too.
 func ModelOff(agent string) func(id string) bool {
-	own, every := PicksOff(agent), AgentsOff()
-	if len(every) == 0 {
-		return own
-	}
-	return func(id string) bool { return every[id] || own(id) }
+	return PicksOff(agent)
 }
 
 // PicksOff is ModelOff by agent's own picks alone: every one not picked,
@@ -238,98 +167,6 @@ func PicksOff(agent string) func(id string) bool {
 	}
 	off := HiddenModels(agent)
 	return func(id string) bool { return off[id] }
-}
-
-// SetOnlyPicked switches agent between being shown every model not taken
-// out of its lists, a new one among them, and being shown only the ones
-// picked for it (#1337). Either way the models it is shown now stay as
-// they are: switched on, they are its picks; switched off, the ones listed
-// for it and not picked are taken out, and a model that comes later is
-// shown again.
-func SetOnlyPicked(agent string, on bool) error {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if agent == "" {
-		return errors.New("no agent")
-	}
-	if _, only := PickedModels(agent); only == on {
-		return nil
-	}
-	listed, _ := ListedFor(agent)
-	// its own picks: a model turned off for every agent keeps the agent's
-	// own choice for when it is turned on again
-	off := PicksOff(agent)
-	var shown, hidden []string
-	for _, e := range listed {
-		if off(e.ID) {
-			hidden = append(hidden, e.ID)
-		} else {
-			shown = append(shown, e.ID)
-		}
-	}
-	s := settings.Load()
-	if on {
-		if s.PickedModels == nil {
-			s.PickedModels = map[string][]string{}
-		}
-		s.PickedModels[agent] = sortedIDs(shown)
-		delete(s.HiddenModels, agent)
-	} else {
-		delete(s.PickedModels, agent)
-		if hidden = sortedIDs(hidden); len(hidden) > 0 {
-			if s.HiddenModels == nil {
-				s.HiddenModels = map[string][]string{}
-			}
-			s.HiddenModels[agent] = hidden
-		} else {
-			delete(s.HiddenModels, agent)
-		}
-	}
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	catalog.Touched()
-	return nil
-}
-
-// SetPickedModels makes these entries the only ones agent's lists show, for
-// an agent shown only the models picked for it. A pick of an entry not
-// listed for it now (its provider switched off for a while, a model its
-// vendor dropped from the list) is kept, so it is shown again when it is
-// back, as it was picked.
-func SetPickedModels(agent string, ids []string) error {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if agent == "" {
-		return errors.New("no agent")
-	}
-	was, only := PickedModels(agent)
-	if !only {
-		return errors.New(agent + " is shown every model not taken out of its lists, not only the ones picked")
-	}
-	listed, _ := ListedFor(agent)
-	now := map[string]bool{}
-	for _, e := range listed {
-		now[e.ID] = true
-	}
-	keep := slices.Clone(ids)
-	for id := range was {
-		if !now[id] {
-			keep = append(keep, id)
-		}
-	}
-	keep = sortedIDs(keep)
-	s := settings.Load()
-	if slices.Equal(s.PickedModels[agent], keep) {
-		return nil
-	}
-	if s.PickedModels == nil {
-		s.PickedModels = map[string][]string{}
-	}
-	s.PickedModels[agent] = keep
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	catalog.Touched()
-	return nil
 }
 
 // sortedIDs is ids trimmed, without blanks or twins, sorted; never nil, so
@@ -345,216 +182,6 @@ func sortedIDs(ids []string) []string {
 	return keep
 }
 
-// Widen lets agent's visibility give it these entries, of those it keeps
-// now (whysugarsweet on X: Claude Desktop narrowed to five providers, set
-// from the terminal, never listed OpenCode Go added later, and the Agents
-// page's list had no way to it): each one's provider, or its group, is
-// added to the names the agent is narrowed to, so the provider's other
-// models are listed too, for its list to show or not. When nothing is
-// kept after, the agent is narrowed no more. An id not kept is passed by.
-func Widen(agent string, ids []string) error {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if agent == "" {
-		return errors.New("no agent")
-	}
-	names, narrowed := VisibleTo(agent)
-	if !narrowed || len(ids) == 0 {
-		return nil
-	}
-	_, kept := ListedFor(agent)
-	added := false
-	for _, e := range kept {
-		if !slices.Contains(ids, e.ID) {
-			continue
-		}
-		n := e.Provider.ID
-		if e.Group != "" {
-			n = e.Group
-		}
-		if !slices.ContainsFunc(names, func(v string) bool { return strings.EqualFold(v, n) }) {
-			names, added = append(names, n), true
-		}
-	}
-	if !added {
-		return nil
-	}
-	s := settings.Load()
-	if slices.ContainsFunc(kept, func(e Entry) bool { return !Shows(names, e) }) {
-		if s.Visible == nil {
-			s.Visible = map[string][]string{}
-		}
-		s.Visible[agent] = names
-	} else {
-		delete(s.Visible, agent)
-	}
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	catalog.Touched()
-	return nil
-}
-
-// SetHiddenModels takes these entries out of agent's lists, and puts back
-// every other; none shows it every model its visibility gives it. The
-// agents that keep the models in files of their own are told.
-func SetHiddenModels(agent string, ids []string) error {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if agent == "" {
-		return errors.New("no agent")
-	}
-	var keep []string
-	for _, id := range ids {
-		if id = strings.TrimSpace(id); id != "" && !slices.Contains(keep, id) {
-			keep = append(keep, id)
-		}
-	}
-	// a model taken out that its provider's list lacks now (ZCode's
-	// -Trial entries are listed from 23:00 only) isn't in the list the
-	// editor sent, so it stays taken out for when it is listed again, as
-	// SetPickedModels keeps a pick of it
-	if was := HiddenModels(agent); len(was) > 0 {
-		listed, _ := ListedFor(agent)
-		now := map[string]bool{}
-		for _, e := range listed {
-			now[e.ID] = true
-		}
-		for id := range was {
-			if !now[id] && !slices.Contains(keep, id) {
-				keep = append(keep, id)
-			}
-		}
-	}
-	slices.Sort(keep)
-	s := settings.Load()
-	if slices.Equal(s.HiddenModels[agent], keep) {
-		return nil
-	}
-	if len(keep) == 0 {
-		delete(s.HiddenModels, agent)
-	} else {
-		if s.HiddenModels == nil {
-			s.HiddenModels = map[string][]string{}
-		}
-		s.HiddenModels[agent] = keep
-	}
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	catalog.Touched()
-	return nil
-}
-
-// OwnModelsHidden reports whether agent's pickers leave out the models it
-// reaches on its own, offering magpie's alone (#1642), as the user switched
-// them off. OwnModelsLeftOut is whether they are left out now.
-func OwnModelsHidden(agent string) bool {
-	return slices.Contains(heldSettings().OwnModelsHidden, strings.ToLower(strings.TrimSpace(agent)))
-}
-
-// OwnModelsLeftOut reports whether agent's pickers leave out its own models
-// now: switched off (OwnModelsHidden), or Codex's while its ChatGPT
-// subscription is Usage only and the user hasn't switched them on since
-// (codexOwnUsageOnly). The switch at the top of the agent's model list
-// shows this, so it never reads on while Codex's picker lacks them.
-func OwnModelsLeftOut(agent string) bool {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	return OwnModelsHidden(agent) || agent == "codex" && codexOwnUsageOnly()
-}
-
-// codexOwnUsageOnly is whether Usage only on Codex's ChatGPT subscription
-// (ServesNone) keeps the account's own models out of Codex's picker
-// (#2530): unless the user switched Codex's own models on in its model
-// list (OwnModelsShown), as one who wants them there with the account's
-// usage read and nothing of it routed to other agents does (xiunianhhh on
-// X). A provider switched off leaves the picker whole, as before.
-func codexOwnUsageOnly() bool {
-	// sharedAll: read on each of Codex's pickers' options (agent.Picks)
-	p, ok := find(sharedAll(), "codex")
-	return ok && !p.Off && p.ServesNone() && !slices.Contains(heldSettings().OwnModelsShown, "codex")
-}
-
-// SetOwnModelsHidden switches agent's pickers between offering its own
-// models beside magpie's and offering magpie's alone. Codex's switched on
-// is kept in OwnModelsShown too, which Usage only on its subscription
-// reads (codexOwnUsageOnly); switched off, it leaves it.
-func SetOwnModelsHidden(agent string, on bool) error {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if agent == "" {
-		return errors.New("no agent")
-	}
-	s := settings.Load()
-	shown := agent == "codex" && !on
-	if slices.Contains(s.OwnModelsHidden, agent) == on && slices.Contains(s.OwnModelsShown, agent) == shown {
-		return nil
-	}
-	s.OwnModelsHidden = slices.DeleteFunc(s.OwnModelsHidden, func(a string) bool { return a == agent })
-	if on {
-		s.OwnModelsHidden = append(s.OwnModelsHidden, agent)
-		slices.Sort(s.OwnModelsHidden)
-	}
-	s.OwnModelsShown = slices.DeleteFunc(s.OwnModelsShown, func(a string) bool { return a == agent })
-	if shown {
-		s.OwnModelsShown = append(s.OwnModelsShown, agent)
-		slices.Sort(s.OwnModelsShown)
-	}
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	// an agent's own config says the switch too (Claude Code's modelPicker
-	// replaceBuiltInOptions, #4548), so it is written again now, as a
-	// hidden model's change is
-	catalog.Touched()
-	return nil
-}
-
-// PickerTiersHidden reports whether agent omits the extra tier rows
-// (opus, sonnet, haiku, fable) from its /model picker when its built-in
-// lineup is replaced (sleepy_shibe on Discord). Default is false (shown).
-func PickerTiersHidden(agent string) bool {
-	return slices.Contains(heldSettings().PickerTiersHidden, strings.ToLower(strings.TrimSpace(agent)))
-}
-
-// SetPickerTiersHidden switches whether agent omits the extra tier rows
-// from its /model picker when its built-in lineup is replaced.
-func SetPickerTiersHidden(agent string, hidden bool) error {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if agent == "" {
-		return errors.New("no agent")
-	}
-	s := settings.Load()
-	if slices.Contains(s.PickerTiersHidden, agent) == hidden {
-		return nil
-	}
-	s.PickerTiersHidden = slices.DeleteFunc(s.PickerTiersHidden, func(a string) bool { return a == agent })
-	if hidden {
-		s.PickerTiersHidden = append(s.PickerTiersHidden, agent)
-		slices.Sort(s.PickerTiersHidden)
-	}
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	catalog.Touched()
-	return nil
-}
-
-// Families are the families providers and groups are tagged with, sorted.
-func Families() []string {
-	var out []string
-	add := func(f string) {
-		if f != "" && !slices.Contains(out, f) {
-			out = append(out, f)
-		}
-	}
-	for _, p := range All() {
-		add(p.Family)
-	}
-	for _, g := range sharedGroups() {
-		add(g.Family)
-	}
-	slices.Sort(out)
-	return out
-}
-
 // ModelOrder is the order the user put agent's models in (OrderedModels),
 // by entry id, a found group by the id it is listed by now (PublicRef);
 // none when they never did.
@@ -564,39 +191,6 @@ func ModelOrder(agent string) []string {
 		ids[i] = PublicRef(id)
 	}
 	return ids
-}
-
-// SetModelOrder lists agent's models in this order, by entry id: the ones
-// it names first, as it names them, then every other as before; none puts
-// them back in magpie's own order. Only agent's lists follow it.
-func SetModelOrder(agent string, ids []string) error {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if agent == "" {
-		return errors.New("no agent")
-	}
-	var keep []string
-	for _, id := range ids {
-		if id = strings.TrimSpace(id); id != "" && !slices.Contains(keep, id) {
-			keep = append(keep, id)
-		}
-	}
-	s := settings.Load()
-	if slices.Equal(s.OrderedModels[agent], keep) {
-		return nil
-	}
-	if len(keep) == 0 {
-		delete(s.OrderedModels, agent)
-	} else {
-		if s.OrderedModels == nil {
-			s.OrderedModels = map[string][]string{}
-		}
-		s.OrderedModels[agent] = keep
-	}
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	catalog.Touched()
-	return nil
 }
 
 // InOrder is es in agent's order (orderPlaces): the entries ModelOrder
@@ -700,129 +294,55 @@ func orderPlaces(agent string, es []Entry) (idx []int, placed int, ok bool) {
 // CodexOwn reports whether e is one of a ChatGPT account's own models,
 // which the ChatGPT backend lists to Codex by its bare slug (e.Model).
 func CodexOwn(e Entry) bool {
-	return e.Group == "" && e.Provider.Account != nil && e.Provider.Account.Agent == "codex"
+	return false
 }
 
-// ShowFor puts entry id back in agent's lists, as the user picks it in
-// one of the agent's pickers where its lists leave it out (a routing
-// group made after the agent was narrowed, or shown only its picks): its
-// provider or group is added to the names the agent is narrowed to, and
-// it is picked for an agent shown only its picks, else no longer taken
-// out. Nothing else in the lists changes.
-func ShowFor(agent, id string) error {
+// SetHiddenModels takes these entries out of agent's lists, and puts back
+// every other; none shows it every model its visibility gives it. The
+// agents that keep the models in files of their own are told.
+func SetHiddenModels(agent string, ids []string) error {
 	agent = strings.ToLower(strings.TrimSpace(agent))
-	if id = strings.TrimSpace(id); agent == "" || id == "" {
-		return errors.New("no agent or model")
+	if agent == "" {
+		return errors.New("no agent")
 	}
-	if err := Widen(agent, []string{id}); err != nil {
-		return err
+	var keep []string
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(keep, id) {
+			keep = append(keep, id)
+		}
 	}
+	// a model taken out that its provider's list lacks now (ZCode's
+	// -Trial entries are listed from 23:00 only) isn't in the list the
+	// editor sent, so it stays taken out for when it is listed again, as
+	// SetPickedModels keeps a pick of it
+	if was := HiddenModels(agent); len(was) > 0 {
+		listed, _ := ListedFor(agent)
+		now := map[string]bool{}
+		for _, e := range listed {
+			now[e.ID] = true
+		}
+		for id := range was {
+			if !now[id] && !slices.Contains(keep, id) {
+				keep = append(keep, id)
+			}
+		}
+	}
+	slices.Sort(keep)
 	s := settings.Load()
-	changed := false
-	if picks, only := s.PickedModels[agent]; only {
-		if !slices.ContainsFunc(picks, func(p string) bool { return PublicRef(p) == id }) {
-			s.PickedModels[agent], changed = sortedIDs(append(slices.Clone(picks), id)), true
-		}
-	} else if was := s.HiddenModels[agent]; slices.ContainsFunc(was, func(h string) bool { return PublicRef(h) == id }) {
-		keep := slices.DeleteFunc(slices.Clone(was), func(h string) bool { return PublicRef(h) == id })
-		if len(keep) == 0 {
-			delete(s.HiddenModels, agent)
-		} else {
-			s.HiddenModels[agent] = keep
-		}
-		changed = true
-	}
-	if !changed {
+	if slices.Equal(s.HiddenModels[agent], keep) {
 		return nil
+	}
+	if len(keep) == 0 {
+		delete(s.HiddenModels, agent)
+	} else {
+		if s.HiddenModels == nil {
+			s.HiddenModels = map[string][]string{}
+		}
+		s.HiddenModels[agent] = keep
 	}
 	if err := settings.Save(s); err != nil {
 		return err
 	}
 	catalog.Touched()
 	return nil
-}
-
-// PicksJoin reports whether agent, shown only the models picked for it,
-// takes in the models picked for a provider as well (eiyuuzaki2333 on X):
-// a model ticked in a provider's editor is ticked for it too.
-func PicksJoin(agent string) bool {
-	return slices.Contains(heldSettings().PicksJoin, strings.ToLower(strings.TrimSpace(agent)))
-}
-
-// SetPicksJoin switches whether agent takes in the models picked for a
-// provider. It changes no pick: only the models picked from now on join.
-func SetPicksJoin(agent string, on bool) error {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if agent == "" {
-		return errors.New("no agent")
-	}
-	s := settings.Load()
-	if slices.Contains(s.PicksJoin, agent) == on {
-		return nil
-	}
-	if on {
-		s.PicksJoin = append(s.PicksJoin, agent)
-		slices.Sort(s.PicksJoin)
-	} else {
-		s.PicksJoin = slices.DeleteFunc(s.PicksJoin, func(a string) bool { return a == agent })
-	}
-	return settings.Save(s)
-}
-
-// JoinPicks ticks the models picked for p now (its Models) that before,
-// p as it was saved (nil: just added), didn't serve, for every agent shown
-// only its picks that takes in a provider's (PicksJoin), and returns those
-// agents, sorted. Only a pick the user made joins: a provider serving its
-// vendor's list (none picked) gives none, nor does a model its vendor
-// lists later, nor one it served before it was picked (a first untick in
-// a provider serving its vendor's list makes the rest picks). An agent
-// shown every model not taken out is shown a new one already, and one that
-// isn't shown only its picks keeps its list as the user left it.
-func JoinPicks(p Provider, before *Provider) ([]string, error) {
-	if p.ID == "" || p.NoModels {
-		return nil, nil
-	}
-	had := map[string]bool{}
-	if before != nil && !before.NoModels {
-		for _, m := range before.Models {
-			had[before.ListedModelID(strings.TrimSpace(m))] = true
-		}
-		if len(before.Models) == 0 {
-			for _, m := range before.Exposed() {
-				had[m.ID] = true
-			}
-		}
-	}
-	var add []string
-	for _, m := range normalModels(p.Models) {
-		if id := p.ListedModelID(m); !had[id] {
-			add = append(add, p.ID+"/"+id)
-		}
-	}
-	if len(add) == 0 {
-		return nil, nil
-	}
-	s := settings.Load()
-	var changed []string
-	for _, a := range s.PicksJoin {
-		picks, only := s.PickedModels[a]
-		if !only {
-			continue
-		}
-		next := sortedIDs(append(slices.Clone(picks), add...))
-		if slices.Equal(next, picks) {
-			continue
-		}
-		s.PickedModels[a] = next
-		changed = append(changed, a)
-	}
-	if len(changed) == 0 {
-		return nil, nil
-	}
-	if err := settings.Save(s); err != nil {
-		return nil, err
-	}
-	catalog.Touched()
-	slices.Sort(changed)
-	return changed, nil
 }

@@ -20,6 +20,9 @@ import (
 // route's id, each its own, and none for a route the ring doesn't have.
 func TestRoutingRequestOpensItsBodies(t *testing.T) {
 	sandboxHome(t)
+	if err := settings.Save(settings.Settings{ShowRequestText: true}); err != nil {
+		t.Fatal(err)
+	}
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		w.Header().Set("Content-Type", "application/json")

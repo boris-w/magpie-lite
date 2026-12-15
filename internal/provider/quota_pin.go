@@ -62,39 +62,21 @@ func (c *cardPins) pin(q SubscriptionQuota) string {
 // cardAccountIn is the id among refs, p's accounts or keys (AccountIDs),
 // of the one q is the card of; "" when not exactly one is known to be.
 func cardAccountIn(p Provider, refs []AccountRef, q SubscriptionQuota) string {
-	if p.Account == nil {
-		var want string
-		switch {
-		case q.Key != "":
-			want = q.Key
-		case strings.TrimSpace(q.User) == "" && len(cardKeys(p)) == 1:
-			want = keyID(p.Key)
-		default:
-			return ""
-		}
-		for _, r := range refs {
-			if r.Key && r.ID == want {
-				return r.ID
-			}
-		}
+
+	var want string
+	switch {
+	case q.Key != "":
+		want = q.Key
+	case strings.TrimSpace(q.User) == "" && len(cardKeys(p)) == 1:
+		want = keyID(p.Key)
+	default:
 		return ""
 	}
-	user := accountKey(q.User)
-	if user == "" {
-		if len(refs) == 1 {
-			return refs[0].ID
-		}
-		return ""
-	}
-	found := ""
 	for _, r := range refs {
-		if r.Key || accountKey(r.User) != user {
-			continue
+		if r.Key && r.ID == want {
+			return r.ID
 		}
-		if found != "" {
-			return ""
-		}
-		found = r.ID
 	}
-	return found
+	return ""
+
 }

@@ -311,7 +311,7 @@ func writeOMBIndex(path string, put map[string]map[string]any, drop []string) er
 // linked (no folder of its own) still gets the copy.
 func ombFrom(s *Skill, all []*Target) (source, root, origin string) {
 	for _, o := range all {
-		if o.Gone || o.Skills == "" || o.Agent.WSL != "" || !s.gives(o.Agent.ID) {
+		if o.Gone || o.Skills == "" || !s.gives(o.Agent.ID) {
 			continue
 		}
 		switch o.Agent.ID {
@@ -320,7 +320,7 @@ func ombFrom(s *Skill, all []*Target) (source, root, origin string) {
 		}
 	}
 	for _, o := range all {
-		if o.Gone || o.Skills == "" || o.Agent.WSL != "" || o.Agent.ID != "codex" || !s.gives(o.Agent.ID) {
+		if o.Gone || o.Skills == "" || o.Agent.ID != "codex" || !s.gives(o.Agent.ID) {
 			continue
 		}
 		return "codex", o.Skills, filepath.Join(o.Skills, s.Name)

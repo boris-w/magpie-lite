@@ -36,7 +36,6 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/yetone/magpie/internal/lazyre"
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -174,22 +173,6 @@ type capHold struct {
 	spends string
 }
 
-// capHoldOf is the hold h of the account a, its caps caps, puts on it:
-// the window and the cap there, and what a cap the user set keeps it from
-// spending past its vendor's 100%.
-func capHoldOf(h *provider.CapHold, a *provider.Account, caps provider.WindowCaps) *capHold {
-	out := &capHold{cap: h.Cap, used: h.Used, back: h.Back, noCredits: h.Credits, extra: h.Credits && a.Agent == "claude", amount: h.Amount, count: h.Count, unit: h.Unit, window: h.Window, own: h.Own}
-	if !h.Credits && !caps.Credits {
-		switch a.Agent {
-		case "codex":
-			out.spends = "credits"
-		case "claude":
-			out.spends = "extra usage"
-		}
-	}
-	return out
-}
-
 // spendHold is how a key is held at its spend cap: the cap, what magpie
 // counted spent in its period, and the period (its start for one in all).
 // amount and cur are the cap as the user typed it and its currency, so a
@@ -248,21 +231,11 @@ func (c candidate) label() string {
 	if c.rest == c.p.ID {
 		return c.p.ID
 	}
-	if c.p.Account != nil {
-		return c.p.ID + " (" + c.p.AccountShown(c.p.Account.User) + ")"
-	}
+
 	return c.p.ID + " (" + provider.KeyShown(c.p.KeyName, c.p.Key) + ")"
 }
 
-// restKey is what a candidate rests by: an account by its user, whether
-// or not the agent is signed in to it — magpie can sign Codex in to the
-// next account when the one it is on is out, and the one out stays out.
-func (c candidate) restKey() string {
-	if a := c.p.Account; a != nil && a.User != "" {
-		return c.p.ID + "@" + strings.ToLower(a.User)
-	}
-	return c.rest
-}
+func (c candidate) restKey() string { return c.rest }
 
 // seat is the candidate as one of a group's members has it: its key or
 // account, the model, and the effort the member is fixed at.
@@ -271,7 +244,7 @@ func (c candidate) seat() string {
 }
 
 func (c candidate) isOpenRouterFree() bool {
-	return c.p.VendorPreset() == "openrouter" && strings.HasSuffix(c.model, ":free")
+	return c.p.Preset == "openrouter" && strings.HasSuffix(c.model, ":free")
 }
 
 // restID is the candidate's model's own rest key: a free OpenRouter
@@ -283,18 +256,6 @@ func (c candidate) restID() string {
 	return c.restKey() + "/" + c.model
 }
 
-// pooled says whether the candidate's subscription, refused for its
-// allowance, is out for its model alone (provider.Allowance.Pooled).
-func (c candidate) pooled(now time.Time) bool { return c.pooledIn(allowances, now) }
-
-// pooledIn is pooled with the account's windows read through read.
-func (c candidate) pooledIn(read func(string) map[string]provider.Allowance, now time.Time) bool {
-	if c.p.Account == nil {
-		return false
-	}
-	return read(c.p.Account.UsageAgent())[c.p.Account.User].Pooled(c.windowsModel(), provider.SpentShareOf(c.p.Routing), now)
-}
-
 // who is the key or account itself, however many the provider has on: a
 // provider's one key rests as the provider, and as itself once another
 // is added, and a conversation it answered stays with it all the same.
@@ -302,7 +263,7 @@ func (c candidate) pooledIn(read func(string) map[string]provider.Allowance, now
 // agent is on by the provider's id alone, which a switch of the agent's
 // account hands to another (#209).
 func (c candidate) who() string {
-	if c.p.Account == nil && c.p.Key != "" {
+	if c.p.Key != "" {
 		return c.p.ID + "#" + provider.KeyID(c.p.Key)
 	}
 	return c.restKey()
@@ -349,28 +310,6 @@ func (c candidate) vendor() string {
 // is the key or account alone.
 func (c candidate) sameVendor(who, model string) bool {
 	return c.who() == who && (model == "" || remoteUpstream(c.p, c.model) == remoteUpstream(c.p, model))
-}
-
-// perKey is a provider once per key it has on, in order — or, for a
-// signed-in agent, once per account it has on, its own first. A key made
-// for one protocol only serves on that one's endpoint, and the keys that
-// suit the request go first: the Anthropic key for a Claude model, the
-// OpenAI one for a GPT model, else the key that speaks what the agent
-// spoke, so nothing is translated that needn't be.
-func perKey(p provider.Provider, model string, from provider.Protocol) []candidate {
-	out, aside, _ := perKeyOf(p, model, from)
-	return append(out, aside...)
-}
-
-// perKeyOf is perKey, split: the keys routing goes over, those made for
-// another protocol, and the accounts or keys it left out as not listing
-// the model. Keys made for different protocols are not one pool: routing
-// weighs, rotates and keeps conversations over those made for the
-// protocol that suits the request best, and the others are tried only
-// after them, in the order they suit it.
-func perKeyOf(p provider.Provider, model string, from provider.Protocol) (out, aside, left []candidate) {
-	out, aside, left, _ = perKeyBarred(p, model, from)
-	return out, aside, left
 }
 
 // perKeyBarred is perKeyOf, and the accounts or keys the user set not to
@@ -439,27 +378,6 @@ func keepAtOnce(n int, out, aside []candidate) ([]candidate, []candidate) {
 	return keptOf(out, 0), append(keptOf(aside, len(out)), reserves...)
 }
 
-// accountsOn are the accounts of p (signed in: p.Account) a request may
-// take, in the user's order (provider.AccountsOn). A search API that
-// signs in as a plugin's provider takes its accounts so too
-// (search_signin.go).
-func accountsOn(p provider.Provider, model string) []candidate {
-	var all []candidate
-	for _, a := range p.AccountsOn() {
-		all = append(all, accountCandidate(p, a, model, nil))
-	}
-	return all
-}
-
-// accountCandidate is a of p's accounts as a candidate for model.
-func accountCandidate(p provider.Provider, a provider.AccountOn, model string, capped *capHold) candidate {
-	rest := p.ID
-	if !a.Own {
-		rest += "@" + a.Account.User
-	}
-	return candidate{p: a.Provider, model: model, rest: rest, rank: a.Rank, capped: capped}
-}
-
 // keyCandidate is k of p's keys as a candidate for model.
 func keyCandidate(p provider.Provider, k provider.KeyOn, model string, capped *capHold) candidate {
 	rest := p.ID
@@ -478,40 +396,7 @@ func perKeyEvery(p provider.Provider, model string, from provider.Protocol) (out
 	if _, off := provider.ModelDisabled(p.ID, model); off || provider.DisabledUnknown() {
 		return nil, nil, nil, nil // the user disabled it (#1867): never planned, a fallback no more than the model asked
 	}
-	if p.Account != nil {
-		// an account at its usage cap is used up for routing until the
-		// window it filled renews: never tried, so groups, fallbacks and
-		// the other accounts take the request (provider/account_caps.go);
-		// so is a Codex account at 100% set not to spend its credits
-		// (provider/codex_credits.go)
-		now := time.Now()
-		caps := map[int]*capHold{}
-		past := map[int]bool{}
-		on, unlisted, off := p.AccountsFor(model, func(a provider.AccountOn) bool {
-			h := capHeld(p, a.Provider, model, now)
-			if h != nil {
-				caps[a.Rank] = h
-			} else if p.CapsPassed {
-				// what the caps would have held, for the trace
-				past[a.Rank] = capHeld(capsSet(p), capsSet(a.Provider), model, now) != nil
-			}
-			return h != nil
-		})
-		for _, a := range on {
-			c := accountCandidate(p, a, model, nil)
-			c.pastCap = past[a.Rank]
-			out = append(out, c)
-		}
-		for _, a := range unlisted {
-			c := accountCandidate(p, a, model, nil)
-			c.pastCap = past[a.Rank]
-			left = append(left, c)
-		}
-		for _, a := range off {
-			barred = append(barred, accountCandidate(p, a, model, caps[a.Rank]))
-		}
-		return out, nil, left, barred
-	}
+
 	// a key at the spend cap set on it is used up for routing until the
 	// period renews: never tried, so the other keys and the fallbacks
 	// take the request (provider/key_spend.go)
@@ -1163,43 +1048,6 @@ func capsSet(p provider.Provider) provider.Provider {
 	return p
 }
 
-// capHeld is how the account acct of p is held at its usage cap for
-// model at now — a window at or past its own cap, else the account's — or
-// at 100% as a Codex account set not to spend its credits or a Claude
-// account not to spend extra usage; nil when
-// nothing holds it or every window is below its share. Its windows
-// are those last read (allowances), as smart routing weighs them.
-func capHeld(p, acct provider.Provider, model string, now time.Time) *capHold {
-	if acct.Account == nil {
-		return nil
-	}
-	a := acct.Account
-	caps := provider.HoldCaps(p, a.Agent, a.User)
-	if a.Agent == "codex" && freeOnChatGPT(model, a.Plan) {
-		// a call ChatGPT counts in no window spends nothing a usage cap
-		// keeps (#1593); credits set not to be spent still hold it at
-		// 100%, as nothing says the backend answers it there
-		caps = provider.WindowCaps{Credits: caps.Credits}
-	}
-	if !caps.Holds() {
-		return nil
-	}
-	al, known := allowances(a.UsageAgent())[a.User]
-	m := acct.OwnModelID(model)
-	h := al.CapHeld(m, caps, now)
-	if h == nil {
-		if p.CapCareful {
-			// what can't be told is not spent (plugins#349)
-			if why := carefulDoubt(a, al, known, m, caps, now); why != "" {
-				used, _ := al.For(m, now)
-				return &capHold{cap: capShare(caps), used: used, unread: why}
-			}
-		}
-		return nil
-	}
-	return capHoldOf(h, a, caps)
-}
-
 // cappedError says why a request for model went nowhere when every account
 // that could take it is held at its usage cap, as the vendor's own refusal
 // would when all are used up; the soonest one is back is the wait.
@@ -1649,51 +1497,24 @@ func restLast(out []candidate, pl planned) ([]candidate, planned) {
 		if r, ok := restingOf(out[0]); ok {
 			pl.order[0].Rest = &r // tried all the same: there is no other
 		}
-		pl.order[0].CreditsLast = out[0].creditsLast(time.Now())
 		return out, pl
 	}
-	now := time.Now()
-	over := settings.Shared().BusyLoad
-	var ready, busy, resting, last []candidate
-	var wReady, wBusy, wResting, wLast []Weighed
+	var ready, resting []candidate
+	var wReady, wResting []Weighed
 	for i, c := range out {
 		r, isResting := restingOf(c)
 		if isResting {
 			pl.order[i].Rest = &r
 		}
-		load, isBusy := busyOf(c, over, now)
 		switch {
-		case c.creditsLast(now):
-			pl.order[i].CreditsLast = true
-			last, wLast = append(last, c), append(wLast, pl.order[i])
 		case isResting:
 			resting, wResting = append(resting, c), append(wResting, pl.order[i])
-		case isBusy:
-			pl.order[i].Busy = load
-			busy, wBusy = append(busy, c), append(wBusy, pl.order[i])
 		default:
 			ready, wReady = append(ready, c), append(wReady, pl.order[i])
 		}
 	}
-	pl.order = append(append(append(wReady, wBusy...), wResting...), wLast...)
-	return append(append(append(ready, busy...), resting...), last...), pl
-}
-
-// busyOf is the load c's plugin last reported for its model on c's own
-// account, else for the provider as a whole, and whether that is over the
-// percent over (settings.BusyLoad; 0 is off). A model with no load
-// reported, or none within plugin.LoadFresh, isn't busy: unknown is never
-// taken for idle nor for busy. The plugin reports it by its own id of the
-// model, so a model the user lists by another is looked up by that
-// (axelburks on Discord); and by the account, so one account busy on a
-// model leaves another of the same provider ready on it (Axel Burks on
-// Discord: each account's plan, permissions and pool are its own).
-func busyOf(c candidate, over int, now time.Time) (float64, bool) {
-	if over <= 0 {
-		return 0, false
-	}
-	load, _, ok := plugin.AccountLoad(c.p.PluginProvider(), c.p.PluginAccountKey(), c.p.OwnModelID(c.model), now)
-	return load, ok && load > float64(over)
+	pl.order = append(wReady, wResting...)
+	return append(ready, resting...), pl
 }
 
 // probeOne keeps, of the candidates resting after a failure, only the one
@@ -1828,7 +1649,7 @@ func quotaHeld(cs []candidate) (Rest, time.Time, bool) {
 	now := time.Now()
 	for i, c := range cs {
 		r, ok := restingOf(c)
-		if !ok || c.p.Account != nil && !copilotHeld(c, r) || r.there || r.Why != failQuota && r.Why != failCredit || !quotaStatus(r.Status) || r.said == "" {
+		if !ok || r.there || r.Why != failQuota && r.Why != failCredit || !quotaStatus(r.Status) || r.said == "" {
 			return Rest{}, time.Time{}, false
 		}
 		at := r.asksAt(now)
@@ -1843,15 +1664,6 @@ func quotaHeld(cs []candidate) (Rest, time.Time, bool) {
 		}
 	}
 	return first, back, len(cs) > 0
-}
-
-// copilotHeld says c, a Copilot account, rests on GitHub's 402 for its
-// allowance (copilotQuotaOut): held as a key is, as it spends no resets
-// by itself, and asked again before its rest ends it is refused the same
-// (AlanOpsLab, plugins#2123: a lone copilot/auto asked on every request,
-// 6 to 12 seconds each, its Codex WebSocket again every quarter hour).
-func copilotHeld(c candidate, r Rest) bool {
-	return copilotAccount(c.p) && r.Why == failQuota && r.Status == http.StatusPaymentRequired
 }
 
 // timedHeld is, when every candidate of cs rests on a 429 for as long as
@@ -1945,7 +1757,7 @@ func overloadedFailure(c candidate, status int, header http.Header, body []byte)
 	if c.model == "" || failureOf(c, status, body) != failOther {
 		return false
 	}
-	if modelRefused(status, body) || codeAssistModelMissing(c.p, status, body) || zcodeTrialBlocked(c, status, body) {
+	if modelRefused(status, body) || codeAssistModelMissing(c.p, status, body) {
 		return false
 	}
 	return vendorOverloaded(status, body)
@@ -2190,11 +2002,6 @@ func liftedRests() map[string]time.Time {
 	return out
 }
 
-func (s *Server) resting(id string) bool {
-	_, ok := restOf(id)
-	return ok
-}
-
 // restOf is why a candidate is resting, while it is.
 func restOf(id string) (Rest, bool) {
 	restingUntil.Lock()
@@ -2219,7 +2026,7 @@ var quotaWords = provider.QuotaWords
 // is too long for the model, whose "context_length_exceeded" or "exceeds
 // the maximum" holds quotaWords' "exceeded" (#1944).
 func quotaSaid(msg string) bool {
-	return quotaWords.MatchString(msg) && !tooLong(http.StatusBadRequest, msg) && !strings.Contains(msg, claudeTUIErrLead)
+	return quotaWords.MatchString(msg) && !tooLong(http.StatusBadRequest, msg)
 }
 
 // unservedWords are how a vendor says the model isn't one it serves this
@@ -2278,13 +2085,9 @@ var poolLastError = lazyre.New(`(?i)no auth available \(providers=[^;)"]*; last 
 // Google AI Pro). Only that model rests, on that account; its others are
 // asked as before.
 func codeAssistModelMissing(p provider.Provider, status int, body []byte) bool {
-	if status != http.StatusNotFound || p.Account == nil || p.IsPlugin() {
-		return false
-	}
-	if p.Account.Agent != "antigravity" && p.Account.Agent != "gemini" {
-		return false
-	}
-	return bodyHas(body, "NOT_FOUND") || bodyHas(bytes.ToLower(body), "not found")
+
+	return false
+
 }
 
 // retiredWords are how a vendor says the model is retired, though its
@@ -2469,28 +2272,6 @@ func shapeRefused(status int, body []byte) bool {
 // shapeRefused, and the plugin doesn't rest.
 const shapeToldHeader = "X-Magpie-Shape-Told"
 
-// notePluginShape takes provider.ShapeRefusedHeader off a reply, and
-// keeps it as shapeToldHeader only when p is a plugin and the reply a 400
-// or 422: a vendor, a relay or another magpie saying so is not taken at
-// its word, and neither is a note of magpie's own it sent.
-func notePluginShape(p provider.Provider, res *http.Response) {
-	if res == nil || res.Header == nil {
-		return
-	}
-	said := strings.TrimSpace(res.Header.Get(provider.ShapeRefusedHeader)) == "1"
-	res.Header.Del(provider.ShapeRefusedHeader)
-	res.Header.Del(shapeToldHeader)
-	if said && p.IsPlugin() && (res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusUnprocessableEntity) {
-		res.Header.Set(shapeToldHeader, "1")
-	}
-}
-
-// pluginShapeRefused says a try's error was a plugin's word that another
-// member may take the request (notePluginShape).
-func pluginShapeRefused(status int, header http.Header) bool {
-	return (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && header.Get(shapeToldHeader) != ""
-}
-
 // regionWords are how a vendor says it doesn't serve where the request
 // comes from: Google's 400 FAILED_PRECONDITION "User location is not
 // supported for the API use." (Gemini, Antigravity, Code Assist; #1621),
@@ -2634,7 +2415,7 @@ func riskRefused(c candidate, status int, header http.Header, body []byte) bool 
 		return false
 	}
 	status = carriedStatus(status, body)
-	return !googleSuspended(c.p, status, body) && !claudeAccountOff(c.p, status, body) && !bodyHas(wordsOf(body), provider.CopilotToSHint)
+	return !googleSuspended(c.p, status, body) && !claudeAccountOff(c.p, status, body)
 }
 
 // elsewhereWeighed is elsewhere on a list of candidates beside their
@@ -2673,11 +2454,6 @@ func retryable(status int, body []byte) bool {
 	case overflowed(status, body):
 		// a conversation too long for the model is as long on every
 		// account of it: the agent is told, and compacts
-		return false
-	case status == http.StatusBadRequest && bodyHas(body, claudeTUIErrLead):
-		// a tuiRefusal (400) is the same on every account: words quoted
-		// from Claude Code's TUI screen (such as "5-hour usage limit")
-		// must not make the fallback ask the next account
 		return false
 	case status == 401, status == 402, status == 403, status == 404, status == 408, status == 429, status >= 500:
 		return true
@@ -2831,47 +2607,9 @@ const copilotGeminiMargin = 1.0
 // wrote it or with the provider's name before it, as the gateway hands it
 // on ("Copilot: invalid request body").
 func copilotGeminiBare(p provider.Provider, model string, status int, body []byte) bool {
-	if status != 400 || p.Account == nil || p.Account.Agent != "copilot" || !geminiNamed(model) {
-		return false
-	}
-	said := strings.ToLower(strings.TrimSpace(vendorMessage(body)))
-	if head, ok := strings.CutSuffix(said, ": invalid request body"); ok {
-		return !strings.Contains(head, ":")
-	}
-	return said == "invalid request body"
-}
 
-// tooLongUnsaid says a failure that doesn't say why was the request being too
-// long for the model, as a few vendors put it (unsaidOverflows): Devin's
-// 502 "capacity issues", WorkBuddy's 400 "Invalid request parameters",
-// Qoder's 400 "Error in upstream response" — each for a conversation well
-// past the model's window, and answered at a size it holds (b3ab3e42e) —
-// and Factory's 413 "Request Entity Too Large" for one whose text alone is
-// past it (#711). Retried, or asked of another account of the model, it
-// fails the same, and the agent, told it as a vendor's error, never
-// compacts. The message it is told instead says the prompt is too long.
-// Not for a rate limit, an account's trouble, a model it doesn't serve, a
-// region it doesn't serve, or one already saying it overflowed.
-//
-// Every other provider's failure reaches the agent as the vendor said it,
-// its status, code and body, however long the request: a custom
-// Responses relay's plain 502, and the 400 or 413 any relay, OpenAI or
-// Anthropic may give for something else entirely, aren't magpie's to
-// read as an overflow (#5486, NEKO-CwC: ne9ko9's relay had a 502 at 385K
-// told to Codex as more than gpt-6-astra's 272K, and Codex ended the
-// turn). One exception is a request error whose own words say the
-// request is too long (saysLength), from any vendor: the vendor named
-// the cause, and lengthMargin of the window rules out the other things
-// such words are said of. The other is Copilot's bare 400 "invalid
-// request body" for a Gemini model, past copilotGeminiMargin of its
-// window (copilotGeminiBare). Nor is a failure that is no answer at all
-// (transportFailed): a dial or read that timed out, a connection reset, a
-// stream cut short, each in magpie's own words. held is the most the
-// model was seen to answer for this provider (Server.heldOf), and the
-// window is never less than it, nor than the most the provider's list
-// says the model may be asked for (windowMost).
-func tooLongUnsaid(p provider.Provider, model string, tokens, held, status int, body []byte) (string, bool) {
-	return tooLongUnsaidOf(p, model, func() int { return tokens }, held, status, body)
+	return false
+
 }
 
 // tooLongUnsaidOf is tooLongUnsaid with the request's size counted only
@@ -2879,8 +2617,7 @@ func tooLongUnsaid(p provider.Provider, model string, tokens, held, status int, 
 // 5xx most of them, then never read the whole request again. A count
 // below zero is a request that can't be read, never too long.
 func tooLongUnsaidOf(p provider.Provider, model string, tokens func() int, held, status int, body []byte) (string, bool) {
-	unsaid := unsaidOverflows(p, status)
-	if !unsaid && status != 400 && status != 422 {
+	if status != 400 && status != 422 {
 		return "", false
 	}
 	raw := body
@@ -2891,7 +2628,7 @@ func tooLongUnsaidOf(p provider.Provider, model string, tokens func() int, held,
 	}
 	length := saysLength(status, raw)
 	bare := copilotGeminiBare(p, model, status, raw)
-	if !unsaid && !length && !bare {
+	if !length && !bare {
 		return "", false
 	}
 	if overflowed(status, body) || failure(status, body) != failOther || quotaWords.Match(body) ||
@@ -2907,7 +2644,7 @@ func tooLongUnsaidOf(p provider.Provider, model string, tokens func() int, held,
 	switch {
 	case length:
 		margin = lengthMargin
-	case bare && !unsaid:
+	case bare:
 		margin = copilotGeminiMargin
 	}
 	est := tokens()
@@ -2927,32 +2664,6 @@ func tooLongUnsaidOf(p provider.Provider, model string, tokens func() int, held,
 		return full, true
 	}
 	return fmt.Sprintf("%s (%s answered %d)", msg, p.Name, status), true
-}
-
-// unsaidStatus are the statuses a vendor was seen to answer a request
-// past its model's window with, saying nothing of length, by the id of
-// the plugin that serves it now (each is retired as a built-in, so only
-// its plugin serves it): Devin's 502 "We are currently experiencing
-// capacity issues" for about 300K tokens on swe-1.7-lightning (202,752),
-// Qoder's 400 "Error in upstream response" for 1.8M on qmodel (1M) and
-// WorkBuddy's 400 "Invalid request parameters" on glm-5.1, each answered
-// at a size it holds (b3ab3e42e, v0.1.735), and Factory's 413 for a
-// request whose text alone is past the window (#711, v0.1.808). Keyed by
-// the plugin, never by the provider's id, which a user's own provider
-// may share.
-var unsaidStatus = map[string][]int{
-	"devin":        {500, 502, 503, 504},
-	"qoder":        {400, 413, 422},
-	"qoder-cn":     {400, 413, 422},
-	"workbuddy":    {400, 413, 422},
-	"workbuddy-ai": {400, 413, 422},
-	"factory":      {413},
-}
-
-// unsaidOverflows says p's vendor answers a request past its model's
-// window with status, saying nothing of length (unsaidStatus).
-func unsaidOverflows(p provider.Provider, status int) bool {
-	return slices.Contains(unsaidStatus[p.PluginProvider()], status)
 }
 
 // transportWords are a failure that never reached a vendor's answer, as Go,
@@ -3055,20 +2766,9 @@ func windowIn(served func() []provider.Entry, p provider.Provider, model string)
 // a long tier priced above its window.
 func roomIn(served func() []provider.Entry, p provider.Provider, model string) int {
 	w := windowIn(served, p, model)
-	if p.Account == nil || p.Account.Agent != "codex" || p.Contexts[model] > 0 {
-		return w
-	}
-	cat := served()
-	for i := range cat {
-		e := &cat[i]
-		if e.Group == "" && e.Provider.ID == p.ID && (e.Model == model || e.ID == model) {
-			if e.WindowSet {
-				return w
-			}
-			return max(w, e.MaxContext)
-		}
-	}
+
 	return w
+
 }
 
 const (
@@ -3358,7 +3058,7 @@ const retellMost = 100_000
 // claudeAccount is whether c is a Claude subscription account, served
 // through Claude Code (serveClaudeSubscription).
 func (c candidate) claudeAccount() bool {
-	return c.p.Account != nil && c.p.Account.Agent == "claude"
+	return false
 }
 
 // tooBigToRetell is whether a conversation is too big to be told again to
@@ -3400,7 +3100,7 @@ func otherThanAnthropic(left []candidate, refused candidate, wires map[string]st
 }
 
 func isAnthropicCandidate(x, refused candidate, wires map[string]string) bool {
-	if x.p.ID == refused.p.ID || x.claudeAccount() || x.p.VendorHost() == "api.anthropic.com" {
+	if x.p.ID == refused.p.ID || x.claudeAccount() || x.p.Host() == "api.anthropic.com" {
 		return true
 	}
 	if anthropicModel.MatchString(x.model) {
@@ -3900,20 +3600,6 @@ func sseStart(head []byte) (sse, sure bool) {
 		}
 	}
 	return false, true
-}
-
-// streamEnds are how each protocol's stream says it is over, in every
-// spelling a relay sends: SSE makes the space after "data:" and "event:"
-// optional, and JSON the one after a colon (data:[DONE] from a relay was
-// logged 499 when the agent hung up on it, #1978). A JSON marker can only
-// appear outside a quoted string, as text that says so is escaped; an SSE
-// one starts a line, which text inside the JSON can't.
-var streamEnds = [][]byte{
-	[]byte(`"type":"response.completed"`), []byte(`"type": "response.completed"`), // Responses
-	[]byte(`"type":"response.incomplete"`), []byte(`"type": "response.incomplete"`),
-	[]byte(`"type":"message_stop"`), []byte(`"type": "message_stop"`), // Anthropic
-	[]byte("\nevent: message_stop"), []byte("\nevent:message_stop"),
-	[]byte("\ndata: [DONE]"), []byte("\ndata:[DONE]"), // Chat Completions
 }
 
 // holdTail is how much of a stream's last write see reads the next after:
@@ -5909,15 +5595,6 @@ func refusedCode(data string) string {
 	return ""
 }
 
-// refusedReply tells whether a whole reply, not streamed, is the vendor's
-// safety filter refusing with nothing said: Anthropic's stop_reason
-// "refusal", Chat's finish_reason "content_filter", Responses' incomplete
-// for content_filter, Gemini's SAFETY — with no text or call in it.
-func refusedReply(b []byte) (string, bool) {
-	msg, refused, _ := readWhole(b)
-	return msg, refused
-}
-
 // readWhole reads a whole reply, not streamed, once: whether it is a
 // refusal with nothing said (refusedReply), and whether it is a turn
 // ended with nothing in it at all — no text, no reasoning, no call — as
@@ -6184,11 +5861,6 @@ func magpieSaid(msg string) bool {
 func streamStatus(msg string) int {
 	l := strings.ToLower(msg)
 	switch {
-	case strings.Contains(msg, claudeTUIErrLead):
-		// magpie's own TUI refusal/startup error relayed in a stream is
-		// never an upstream quota, credit, or rate-limit refusal even
-		// when the quoted screen mentions a usage limit
-		return http.StatusBadGateway
 	case tooLong(http.StatusBadRequest, msg):
 		// before the quota words: the ChatGPT backend's response.failed
 		// for a Codex conversation past the model's window says

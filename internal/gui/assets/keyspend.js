@@ -235,14 +235,14 @@ window.keySpendFill = function (row, p, k) {
   // a key whose usage windows magpie reads takes the usage cap an account
   // does (@wanggenjidev on X): the same pill, the same note when held
   if (k.usageCap) {
-    const cp = accountCapPill(p, k.id, accountCapOf(p, k.id), "", true);
+    const cp = accountCapPill(p, k.id, accountCapOf(p, k.id));
     pill.before(cp);
     if (k.capHeld) {
       const h = k.capHeld, back = h.back ? Date.parse(h.back) : 0;
       // the cap holds its paid models alone: OpenCode Go's free ones,
       // which no window counts, still go to it (xzhih on X, #7773)
       const n = h.free?.length ? el("span", "using acap-held", back ? t("Paid models at its cap · back {in}", { in: untilText(back) }) : t("Paid models at its cap"))
-        : capHeldNote({ used: h.used, cap: h.cap, back, all: true, some: [] }, h.cap, p.keyList?.filter((x) => x.on).length > 1, "");
+        : capHeldNote({ used: h.used, cap: h.cap, back, all: true, some: [] }, h.cap, p.keyList?.filter((x) => x.on).length > 1);
       if (h.free?.length) n.title = t("A usage window is at {n}%, past this key's {cap}% cap, so magpie sends its paid models' requests to the next key or a fallback until it renews. Its free models still use this key: {models}", { n: Math.round(h.used), cap: h.cap, models: h.free.join(", ") });
       const cl = el("div", "key-rest-line key-cap-line");
       cl.append(n);

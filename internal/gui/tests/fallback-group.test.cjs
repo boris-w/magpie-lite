@@ -28,7 +28,6 @@ function serve(lang, posts) {
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/providers") return json(providers);
     if (url.pathname === "/api/groups") return json({ groups: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (route.request().method() === "POST" && url.pathname.startsWith("/api/provider")) {
       posts.push({ path: url.pathname, body: route.request().postDataJSON() });
       return json(providers);

@@ -58,54 +58,6 @@ func promoReadable(t *testing.T, h http.Header, words string) {
 	}
 }
 
-// @canlee886 on X: every Codex account at its usage cap set in magpie,
-// the cap's window back in 3 hours. The 429 said "wait 3 hours" and
-// nothing Codex stops on, so Codex slept the Retry-After on "Thinking",
-// the turn never ending. It is told as Codex's own usage limit now:
-// usage_limit_reached with resets_at, magpie's words in the promo header,
-// which Codex never retries and shows. The request is in the log as the
-// refusal it was.
-func TestEveryAccountCappedEndsCodexTurn(t *testing.T) {
-	codexSignedIn(t, "spare@example.com")
-	b := newResetBackend(t)
-	capUsage(t, map[string]float64{"me@example.com": 75, "spare@example.com": 92})
-	for user, cap := range map[string]float64{"me@example.com": 70, "spare@example.com": 90} {
-		if err := provider.SetAccountCap("codex", user, cap); err != nil {
-			t.Fatal(err)
-		}
-	}
-	srv := New()
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":"ping"}`))
-	req.Header.Set("Authorization", "Bearer chatgpt-token")
-	req.Header.Set("chatgpt-account-id", "acct-1")
-	srv.Handler().ServeHTTP(rec, req)
-	if tried, _ := b.seen(); rec.Code != 429 || tried != "" {
-		t.Fatalf("%d tried %q: %s", rec.Code, tried, rec.Body)
-	}
-	typ, at := codexReads(t, rec.Body.Bytes())
-	if typ != "usage_limit_reached" {
-		t.Fatalf("type %q: Codex sleeps the Retry-After on it, want usage_limit_reached: %s", typ, rec.Body)
-	}
-	if back := time.Now().Add(3 * time.Hour).Unix(); at < back-120 || at > back+120 {
-		t.Errorf("resets_at %d, want the cap's window back (%d)", at, back)
-	}
-	promoReadable(t, rec.Header(), "usage cap")
-	if got := rec.Header().Get("X-Should-Retry"); got != "false" {
-		t.Errorf("X-Should-Retry %q, want false", got)
-	}
-	// what a magpie in front reads to rest the account is still said
-	if ra, _ := strconv.Atoi(rec.Header().Get("Retry-After")); ra < 2*3600 {
-		t.Errorf("Retry-After %q, want the window's reset kept", rec.Header().Get("Retry-After"))
-	}
-	if msg := gjson.Get(rec.Body.String(), "error.message").String(); !strings.Contains(msg, "past its 70% cap") {
-		t.Errorf("magpie's words are gone from the message: %q", msg)
-	}
-	if calls := srv.Recent(); len(calls) == 0 || calls[0].Status != 429 || calls[0].Error != "every account at its usage cap" {
-		t.Fatalf("request log %+v", calls)
-	}
-}
-
 // Each client protocol is told a far 429 in the words its agents stop on,
 // and a near one (a rate limit) goes out as it was, byte for byte.
 func TestFarResetEndsTheTurnInEveryProtocol(t *testing.T) {

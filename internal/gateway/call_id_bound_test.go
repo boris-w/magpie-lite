@@ -103,22 +103,6 @@ func (u *callIDChecker) sent() [][]string {
 	return append([][]string(nil), u.asked...)
 }
 
-// copilotAt signs in a fake Copilot whose /responses is up, serving
-// gpt-6.1 on /responses alone.
-func copilotAt(t *testing.T, up http.Handler) {
-	t.Helper()
-	copilotAPIFake(t, map[string]string{"gpt-6.1": `["/responses"]`}, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/models":
-			io.WriteString(w, `{"data":[]}`)
-		case "/responses":
-			up.ServeHTTP(w, r)
-		default:
-			w.WriteHeader(404)
-		}
-	})
-}
-
 // checkPairBound fails unless ids are a call and its output, both
 // cursorCallID bound to 64 characters at most, the same way.
 func checkPairBound(t *testing.T, ids []string) {
@@ -131,41 +115,6 @@ func checkPairBound(t *testing.T, ids []string) {
 	}
 	if ids[0] != provider.BoundCallID(cursorCallID) || len(ids[0]) > 64 {
 		t.Errorf("call id sent %q (%d), want %q", ids[0], len(ids[0]), provider.BoundCallID(cursorCallID))
-	}
-}
-
-// IotXws97689 on X: Claude Code Desktop routed to a GPT model on GitHub
-// Copilot, whose history held a tool call another provider had made with
-// an 87-character id. Claude Code sends Messages, magpie built Copilot's
-// /responses with the id as it came, and Copilot turned every turn away:
-// "Invalid 'input[157].call_id': string too long. Expected a string with
-// maximum length 64, but got a string with length 87 instead." The call
-// and its result now go bound the same way, the same on every turn, and a
-// call Copilot makes in its reply reaches Claude Code under Copilot's id.
-func TestCopilotTakesClaudeCodesOverlongCallID(t *testing.T) {
-	up := &callIDChecker{call: "call_copilot_next"}
-	copilotAt(t, up)
-	ask := `{"model":"copilot/gpt-6.1","max_tokens":1024,"stream":true,"messages":[
-		{"role":"user","content":"list the files"},
-		{"role":"assistant","content":[{"type":"text","text":"Listing."},{"type":"tool_use","id":"` + cursorCallID + `","name":"Bash","input":{"command":"ls"}}]},
-		{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + cursorCallID + `","content":"main.go"},{"type":"text","text":"now again"}]}]}`
-	s := New()
-	for turn := range 2 {
-		rec := httptest.NewRecorder()
-		s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(ask)))
-		if rec.Code != 200 || strings.Contains(rec.Body.String(), "string too long") {
-			t.Fatalf("turn %d: %d %s", turn, rec.Code, rec.Body.String())
-		}
-		if !strings.Contains(rec.Body.String(), `"id":"call_copilot_next"`) {
-			t.Errorf("turn %d: Copilot's call reached Claude Code under another id: %s", turn, rec.Body.String())
-		}
-	}
-	asked := up.sent()
-	if len(asked) != 2 {
-		t.Fatalf("asked Copilot %d times, want once a turn", len(asked))
-	}
-	for _, ids := range asked {
-		checkPairBound(t, ids)
 	}
 }
 
@@ -329,56 +278,4 @@ func TestResponsesOverlongCallIDToChatBound(t *testing.T) {
 		t.Fatalf("asked the upstream %d times, want once", len(asked))
 	}
 	checkPairBound(t, asked[0])
-}
-
-// A Responses client's own request relayed to an upstream magpie can't
-// tell checks call ids goes byte for byte, until the upstream refuses an
-// overlong call_id: asked once more with call ids bound, and from then on
-// asked that way at once. An upstream known to check them (Copilot) is
-// sent them bound from the first ask.
-func TestRelayRefusingOverlongCallIDAskedAgain(t *testing.T) {
-	ask := `{"model":"%s","stream":true,"store":false,"input":[
-		{"type":"message","role":"user","content":[{"type":"input_text","text":"list the files"}]},
-		{"type":"function_call","call_id":"` + cursorCallID + `","name":"shell","arguments":"{\"cmd\":\"ls\"}"},
-		{"type":"function_call_output","call_id":"` + cursorCallID + `","output":"main.go"}]}`
-	t.Run("relay", func(t *testing.T) {
-		fresh(t)
-		up := &callIDChecker{}
-		srv := httptest.NewServer(up)
-		t.Cleanup(srv.Close)
-		if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Models: []string{"gpt-6.1"}, Responses: srv.URL + "/v1"}); err != nil {
-			t.Fatal(err)
-		}
-		s := New()
-		for turn := range 2 {
-			rec := httptest.NewRecorder()
-			s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(strings.Replace(ask, "%s", "relay/gpt-6.1", 1))))
-			if rec.Code != 200 || !strings.Contains(rec.Body.String(), "DONE") {
-				t.Fatalf("turn %d: %d %s", turn, rec.Code, rec.Body.String())
-			}
-		}
-		asked := up.sent()
-		if len(asked) != 3 {
-			t.Fatalf("asked the relay %d times, want the refusal, the ask again and the next turn", len(asked))
-		}
-		if asked[0][0] != cursorCallID {
-			t.Errorf("the first ask went as %q, not as the client sent it", asked[0][0])
-		}
-		checkPairBound(t, asked[1])
-		checkPairBound(t, asked[2])
-	})
-	t.Run("copilot", func(t *testing.T) {
-		up := &callIDChecker{}
-		copilotAt(t, up)
-		rec := httptest.NewRecorder()
-		New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/responses", strings.NewReader(strings.Replace(ask, "%s", "copilot/gpt-6.1", 1))))
-		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "DONE") {
-			t.Fatalf("%d %s", rec.Code, rec.Body.String())
-		}
-		asked := up.sent()
-		if len(asked) != 1 {
-			t.Fatalf("asked Copilot %d times, want once", len(asked))
-		}
-		checkPairBound(t, asked[0])
-	})
 }

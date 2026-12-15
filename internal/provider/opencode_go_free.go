@@ -3,13 +3,13 @@ package provider
 import (
 	"bytes"
 	"fmt"
+	"github.com/tidwall/gjson"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -28,19 +28,6 @@ import (
 // itself asks it, with the user's key as OpenCode holding it sends it
 // (opencode_go_zen.go). Refused there too, the refusal says what each
 // gateway said and where the model is served.
-
-// openCodeUnavailable is whether b is the refusal OpenCode's gateway
-// gives a model it doesn't serve: "Upstream request failed: Model is
-// unavailable.", or, since, Go's "Model hy4-flash-free isn't included in
-// OpenCode Go. See the models it includes at …" (plugins#1818), for a free
-// model it gave Zen's free tier.
-func openCodeUnavailable(status int, b []byte) bool {
-	if status != http.StatusBadRequest {
-		return false
-	}
-	msg := apiError(b, "")
-	return strings.Contains(msg, "Model is unavailable") || OpenCodeNotIncluded(msg)
-}
 
 // openCodeNotIncluded is Go's word for a model its plan doesn't include,
 // the apostrophe typed either way.
@@ -73,6 +60,19 @@ func openCodeGoToZenFree(u string, proto Protocol) string {
 	pu.Path = "/zen" + rest
 	pu.RawPath = ""
 	return OpenCodeFreeURL(pu.String(), proto)
+}
+
+// openCodeUnavailable is whether b is the refusal OpenCode's gateway
+// gives a model it doesn't serve: "Upstream request failed: Model is
+// unavailable.", or, since, Go's "Model hy4-flash-free isn't included in
+// OpenCode Go. See the models it includes at …" (plugins#1818), for a free
+// model it gave Zen's free tier.
+func openCodeUnavailable(status int, b []byte) bool {
+	if status != http.StatusBadRequest {
+		return false
+	}
+	msg := apiError(b, "")
+	return strings.Contains(msg, "Model is unavailable") || OpenCodeNotIncluded(msg)
 }
 
 // RetryOpenCodeFreeOnZen asks Zen's free tier for a free model p's OpenCode
@@ -118,7 +118,6 @@ func RetryOpenCodeFreeOnZen(p Provider, proto Protocol, req *http.Request, res *
 			// tier (opencode_account.go, opencode_console.go), and
 			// signed out when Zen turns it away (RetryZenFreePublic,
 			// opencode_go_zen.go)
-			OpenCodeFreeAuth(again)
 			got, err := do(again)
 			if err == nil {
 				got, err = RetryZenFreePublic(p, proto, again, got, do)
@@ -147,4 +146,66 @@ func RetryOpenCodeFreeOnZen(p Provider, proto Protocol, req *http.Request, res *
 	}
 	res.Header.Set("Content-Length", strconv.Itoa(len(b)))
 	return res, nil
+}
+
+// zenPublicRefusal is an answer from Zen's free tier that turns the key
+// away as a key: 401, 402 (no balance on it) or 403.
+func zenPublicRefusal(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusPaymentRequired || status == http.StatusForbidden
+}
+
+// RetryZenFreePublic asks Zen's free tier again signed out, with
+// OpenCode's public key, when it turned away (req, res), a request of an
+// OpenCode Go provider's signed with the user's key, as a key (401, 402,
+// 403): what OpenCode with no key of the user's sends, and what magpie
+// sent before it sent the key. So is one of any OpenCode provider's
+// signed with the OpenCode account's token (opencode_account.go). Zen's
+// answer to that is returned. Any other request or answer is res as it
+// was.
+func RetryZenFreePublic(p Provider, proto Protocol, req *http.Request, res *http.Response, do func(*http.Request) (*http.Response, error)) (*http.Response, error) {
+	// the OpenCode account's token turned away is refreshed before it
+	// goes again (opencode_account.go)
+	if res == nil || !zenPublicRefusal(res.StatusCode) || req.GetBody == nil || !p.atOpenCodeGo() || !zenFreeTier(req) ||
+		req.Header.Get("Authorization") == "Bearer "+OpenCodeAnonymousKey {
+		return res, nil
+	}
+	body, err := req.GetBody()
+	if err != nil {
+		return res, nil
+	}
+	sent, _ := io.ReadAll(body)
+	body.Close()
+	again := req.Clone(req.Context())
+	again.Body = io.NopCloser(bytes.NewReader(sent))
+	again.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(sent)), nil }
+	again.ContentLength = int64(len(sent))
+	// signed out, OpenCode asks no Console, so nothing it gave the key
+	// goes (opencode_console.go)
+	again.Header.Set("Authorization", "Bearer "+OpenCodeAnonymousKey)
+	if again.Header.Get("x-api-key") != "" || proto == Anthropic {
+		again.Header.Set("x-api-key", OpenCodeAnonymousKey)
+	}
+	got, err := do(again)
+	if err != nil {
+		return res, nil
+	}
+	io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
+	res.Body.Close()
+	return got, nil
+}
+
+// zenFreeTier says req goes to Zen's free tier: an OpenCode host's
+// /inference paths, where OpenCodeFreeURL sends its free models. Go's
+// own gateway under them (/inference/go/…, its presets' URLs since
+// v0.1.3777) and a custom gateway's (/inference/custom/…) are not Zen's:
+// a Go key's paid models stay on Go's transport, as every other client of
+// Go's reaches it. Taken for the free tier, every Go request went out
+// through Bun since v0.1.4355, past Go's transport (its IPv4 fallback,
+// whole-record TLS after a mangled stream); where Bun's connection to
+// opencode.ai was reset, every Go request and model test failed with
+// "ECONNRESET: The socket connection was closed unexpectedly", while CC
+// Switch and other agents were answered on the same key (L_8ang on X).
+func zenFreeTier(req *http.Request) bool {
+	return req.URL != nil && openCodeHost(req.URL.Hostname()) && strings.HasPrefix(req.URL.Path, "/inference/") &&
+		openCodeGateway(req.URL.String()) == "zen"
 }

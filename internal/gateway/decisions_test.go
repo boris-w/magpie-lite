@@ -31,8 +31,8 @@ func decisionAsked(model string) string {
 const decisionAnswer = `{"answers":[{"type":"predicate","name":"visible_damage","probability":0.92},{"type":"choice","name":"condition","choice":"used","confidence":0.8,"probabilities":[{"value":"new","probability":0.2},{"value":"used","probability":0.8}]}],"model":"gpt-6-luna","usage":{"input_tokens":1200,"input_tokens_details":{"cached_tokens":1000,"cache_write_tokens":50},"output_tokens":3,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":1203}}`
 
 type decisionHit struct {
-	host, path, auth, apiKey string
-	body                     map[string]any
+	host, path, auth, decisionAPIKey string
+	body                             map[string]any
 }
 
 // decider is a vendor that serves the Decisions API at /v1/decisions and
@@ -47,7 +47,7 @@ func (d *decider) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	json.Unmarshal(raw, &body)
 	d.mu.Lock()
-	d.hits = append(d.hits, decisionHit{host: r.Host, path: r.URL.Path, auth: r.Header.Get("Authorization"), apiKey: r.Header.Get("api-key"), body: body})
+	d.hits = append(d.hits, decisionHit{host: r.Host, path: r.URL.Path, auth: r.Header.Get("Authorization"), decisionAPIKey: r.Header.Get("api-key"), body: body})
 	d.mu.Unlock()
 	if r.URL.Path != "/v1/decisions" && r.URL.Path != "/openai/v1/decisions" {
 		w.WriteHeader(404)
@@ -156,8 +156,8 @@ func TestDecisionsReachOpenAIAndAzure(t *testing.T) {
 				t.Fatalf("input sent: %s", b)
 			}
 			if tc.up == other {
-				if h.apiKey != "azure-key" || h.auth != "" {
-					t.Fatalf("azure signed with %q %q", h.apiKey, h.auth)
+				if h.decisionAPIKey != "azure-key" || h.auth != "" {
+					t.Fatalf("azure signed with %q %q", h.decisionAPIKey, h.auth)
 				}
 			} else if h.auth != "Bearer sk-openai" {
 				t.Fatalf("openai signed with %q", h.auth)
@@ -195,29 +195,6 @@ func TestDecisionsRefusedWhereNotServed(t *testing.T) {
 	// no model, no JSON
 	if code, raw := postJSON(t, New(), "/v1/decisions", `{"input":"hi","questions":[]}`); code != 400 || !strings.Contains(raw, "name the model") {
 		t.Fatalf("no model: %d %s", code, raw)
-	}
-}
-
-// canDecide: OpenAI's API with a key, Azure OpenAI and another magpie;
-// never a ChatGPT sign-in on OpenAI's host, a plugin, or a relay.
-func TestCanDecide(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		p    provider.Provider
-		want bool
-	}{
-		{"openai key", provider.Provider{ID: "openai", Key: "sk", Chat: "https://api.openai.com/v1"}, true},
-		{"azure", provider.Provider{ID: "az", Preset: provider.AzurePreset, Key: "k", Chat: "https://res.openai.azure.com/openai/v1"}, true},
-		{"azure by its host", provider.Provider{ID: "az2", Key: "k", Chat: "https://res.openai.azure.com/openai/v1"}, true},
-		{"another magpie", provider.Provider{ID: "office", Preset: provider.RemoteMagpiePreset, Key: "k", Chat: "http://192.168.1.20:3425/v1"}, true},
-		{"a chatgpt sign-in", provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "me@example.com"}, Chat: "https://api.openai.com/v1"}, false},
-		{"a plugin", provider.PluginForTest("grok", "grok"), false},
-		{"a relay", provider.Provider{ID: "relay", Key: "k", Chat: "https://relay.example/v1"}, false},
-		{"openai with no key", provider.Provider{ID: "openai", Chat: "https://api.openai.com/v1"}, false},
-	} {
-		if got := canDecide(tc.p); got != tc.want {
-			t.Errorf("%s: %v", tc.name, got)
-		}
 	}
 }
 

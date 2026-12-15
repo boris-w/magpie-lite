@@ -48,7 +48,6 @@ function server(lang, posts, st) {
       st.skills = [...st.skills.map((s) => (body.names || []).includes(s.name) ? sk(s.name) : s), ...hit.map((n) => sk(n.name))];
       return route.fulfill({ json: { ...lib(st), result: { updated: body.names || [], installed: hit.map((n) => n.name) } } });
     }
-    if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
     if (url.pathname === "/api/usage/quotas") return route.fulfill({ json: [] });
     if (url.pathname === "/api/groups") return route.fulfill({ json: { groups: [] } });
     if (url.pathname === "/api/providers") return route.fulfill({ json: { providers: [], gateway: { running: true } } });

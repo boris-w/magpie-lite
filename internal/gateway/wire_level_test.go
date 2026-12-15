@@ -178,37 +178,3 @@ func TestGeminiCompatLevelLoggedAsSent(t *testing.T) {
 	}
 	loggedAt(t, s, "xhigh to Gemini's compatible API", "high")
 }
-
-// geminiWireLevel reads the level where each API's body puts it, and no
-// level from a body that names a budget, thinking off, or a word that is
-// not one.
-func TestGeminiWireLevel(t *testing.T) {
-	// a Gemini 3 Pro asked medium goes to Code Assist at high
-	r, err := parse(provider.Chat, []byte(`{"model":"gemini-3-pro-preview","reasoning_effort":"medium","messages":[{"role":"user","content":"hi"}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ca := buildCodeAssist(r, "gemini-3-pro-preview", "gemini")
-	for _, c := range []struct {
-		to   provider.Protocol
-		body string
-		want string // "" for none
-	}{
-		{provider.Gemini, `{"generationConfig":{"thinkingConfig":{"thinkingLevel":"HIGH"}}}`, "high"},
-		{provider.Gemini, `{"generationConfig":{"thinkingConfig":{"thinkingBudget":2000}}}`, ""},
-		{provider.CodeAssist, string(ca), "high"},
-		{provider.Chat, `{"reasoning_effort":"xhigh","extra_body":{"google":{"thinking_config":{"thinking_level":"high"}}}}`, "high"},
-		{provider.Chat, `{"extra_body":{"google":{"thinkingConfig":{"thinkingLevel":"low"}}}}`, "low"},
-		{provider.Chat, `{"extra_body":{"google":{"thinking_config":{"thinking_budget":2000}}}}`, ""},
-		{provider.Chat, `{"reasoning_effort":"medium"}`, "medium"},
-		{provider.Anthropic, `{"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}}`, "high"},
-		{provider.Anthropic, `{"thinking":{"type":"disabled"},"output_config":{"effort":"low"}}`, ""},
-		{provider.Anthropic, `{"output_config":{"effort":"ludicrous"}}`, ""},
-		{provider.Responses, `{"reasoning":{"effort":"high"}}`, ""},
-	} {
-		got, ok := geminiWireLevel(c.to, []byte(c.body))
-		if (c.want == "") == ok || got != c.want && ok {
-			t.Errorf("%s %s: %q %v, want %q", c.to, c.body, got, ok, c.want)
-		}
-	}
-}

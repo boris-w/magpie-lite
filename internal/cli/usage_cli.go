@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/fx"
 	pr "github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -202,34 +201,18 @@ func usageTo(out io.Writer, args []string) error {
 		return stats.WriteCSV(out, rows)
 	}
 	loadCostCurrency()
-	// s is the calls through magpie, d the calls the agents made on their
-	// own, read from their session files: the window's Requests tab counts
-	// them too (Kumo31 on Discord). Asked together, both are of one day when
-	// midnight falls while they are read.
-	s, d := stats.Summaries(period)
+	s := stats.Summarize(period)
 	title := map[stats.Period]string{stats.Today: "today", stats.Week: "last 7 days", stats.Month: "last 30 days", stats.All: "all time"}[s.Period]
 	if dur := s.Period.Last(); dur > 0 {
 		title = "last " + humanWindow(dur)
 	}
-	if s.Calls == 0 && d.Calls == 0 {
-		fmt.Fprintln(out, muted.Render("no calls "+title+" ·"), "route an agent through magpie and its usage shows up here")
+	if s.Calls == 0 {
+		fmt.Fprintln(out, muted.Render("no calls "+title+" ·"), "requests through the gateway will appear here")
 		fmt.Fprintln(out, faint.Render("  "+stats.Path()))
 		return nil
 	}
 	names := map[string]string{}
-	for _, a := range agent.All() {
-		names[a.ID] = a.Name
-	}
-	if s.Calls == 0 {
-		fmt.Fprintln(out, muted.Render("no calls through magpie "+title))
-	} else {
-		printUsage(out, s, title, names)
-	}
-	if d.Calls > 0 {
-		fmt.Fprintln(out)
-		fmt.Fprintln(out, muted.Render("not through magpie · the agents' own requests, read from their session files"))
-		printUsage(out, d, title, names)
-	}
+	printUsage(out, s, title, names)
 	fmt.Fprintln(out, faint.Render("  "+stats.Path()))
 	return nil
 }
@@ -290,12 +273,6 @@ func printUsage(out io.Writer, s stats.Summary, title string, names map[string]s
 			fmt.Fprintln(out, "  "+pad(name(g), w), muted.Render(share), pad(fmtTokens(g.Tokens()), 7), faint.Render(pad(plural(g.Calls, "call"), 10)), costOf(g.Totals, g.Provider), faint.Render(speed(g.Totals)), muted.Render(stats.FormatCredits(g.Totals)))
 		}
 	}
-	provider := func(id string) string {
-		if id == stats.UnknownProvider {
-			return "local session"
-		}
-		return id
-	}
 	table("agents", s.Agents, func(g stats.Group) string {
 		if n := names[g.ID]; n != "" {
 			return n
@@ -303,9 +280,6 @@ func printUsage(out io.Writer, s stats.Summary, title string, names map[string]s
 		return g.ID
 	})
 	table("models", s.Models, func(g stats.Group) string {
-		if g.Provider == stats.UnknownProvider {
-			return provider(g.Provider) + "/" + g.PickedName()
-		}
 		return g.ID
 	})
 	if len(s.ProviderKeys) > 0 {
@@ -325,7 +299,7 @@ func printUsage(out io.Writer, s stats.Summary, title string, names map[string]s
 			if who == "" {
 				who = "account not recorded"
 			}
-			return provider(g.Provider) + " / " + who
+			return g.Provider + " / " + who
 		})
 	}
 	if len(s.CallerKeys) > 0 {
@@ -352,33 +326,17 @@ func printUsage(out io.Writer, s stats.Summary, title string, names map[string]s
 	}
 }
 
-// speed is how long the timed calls took to their first token (#196),
-// and how fast the replies wrote, as the app's Usage page says it
-// (ledGroupSpeed, through stats.Totals.SpeedParts): "125 tok/s · 1 timed
-// reply", a floor of those read from session files "≥100 tok/s · 30
-// replies", the one of more replies first; "" when it tells neither.
+// speed reports the gateway's measured reply speed and first token time.
 func speed(t stats.Totals) string {
-	var says []string
-	for _, p := range t.SpeedParts() {
-		s := p.Rounded() + " tok/s"
-		if p.Floor {
-			s = "≥" + s
+	var out string
+	if v := t.Speed(); v > 0 {
+		out = stats.Grouped(int64(math.Round(v))) + " tok/s"
+		if t.DecodeN == 1 {
+			out += " · 1 timed reply"
+		} else if t.DecodeN > 1 {
+			out += " · " + stats.Grouped(int64(t.DecodeN)) + " timed replies"
 		}
-		k := stats.Grouped(int64(p.N))
-		switch {
-		case p.N == 0:
-		case p.Floor && p.N == 1:
-			s += " · " + k + " reply"
-		case p.Floor:
-			s += " · " + k + " replies"
-		case p.N == 1:
-			s += " · " + k + " timed reply"
-		default:
-			s += " · " + k + " timed replies"
-		}
-		says = append(says, s)
 	}
-	out := strings.Join(says, "; ")
 	if t.Timed > 0 {
 		ttft := "ttft " + fmtMs(t.MeanTTFT())
 		if out == "" {
@@ -451,7 +409,7 @@ func costOf(t stats.Totals, providerID string) string {
 		return faint.Render("no price")
 	}
 	cncy := costSettings.TotalCostIn()
-	if providerID != "" && providerID != stats.UnknownProvider {
+	if providerID != "" {
 		cncy = costSettings.CostIn(costYuan[providerID])
 	}
 	s := stats.FormatCost(t.Cost, cncy, costRate)

@@ -43,7 +43,7 @@ func googleAPIHost(host string) bool {
 // an account's or a plugin's requests, whose vendor's own client says
 // what they carry, are none.
 func (p Provider) GeminiRelay() bool {
-	if p.Gemini == "" || p.Account != nil || p.IsVertex() || p.IsRemoteMagpie() || p.FactoryGemini() || p.IsOpenCode() {
+	if p.Gemini == "" || p.IsVertex() || p.IsRemoteMagpie() || p.IsOpenCode() {
 		return false
 	}
 	u, err := url.Parse(GeminiAsked(p.Gemini))
@@ -144,7 +144,3 @@ func (p Provider) geminiListAuth(base string) catalog.GeminiAuth {
 		Learned: func() { geminiBearers.Store(geminiBearerKey(p.ID, u), true) },
 	}
 }
-
-// ForgetGeminiBearers forgets every relay host learned to take a Bearer
-// token, for tests.
-func ForgetGeminiBearers() { geminiBearers.Clear() }

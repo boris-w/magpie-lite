@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"github.com/yetone/magpie/internal/usage"
 	"hash/maphash"
 	"log"
 	"net/http"
@@ -784,4 +785,32 @@ func writeLocalText(w http.ResponseWriter, from provider.Protocol, req *Request,
 	events <- Event{Kind: KStop, Stop: "stop"}
 	close(events)
 	relayStatus(w, from, "magpie", req, events, &Usage{}, func() {})
+}
+
+// answeredHere records a request magpie answered itself with write,
+// sending it nowhere: the Routing view has it tried on magpie alone, who
+// naming why, and the Recent calls and the usage ledger have it as
+// answered by magpie, rejected, with why as its error, so Usage and the
+// Sessions it belongs to say what became of it.
+func (s *Server) answeredHere(r *http.Request, from provider.Protocol, body []byte, who, why string, write func()) {
+	start := time.Now()
+	usage.Saw(agentOf(r))
+	metadata := requestSessionMetadata(r.Header, body)
+	kind := requestCallKind(r.Header, metadata)
+	model := modelOf(body)
+	seat := Weighed{ID: "magpie", Provider: "magpie", Name: "magpie", Who: who, Kind: "provider", Model: model}
+	by := callerOf(r) // as it is recorded: another magpie's agent by its own name
+	tr := s.trace.beginFor(r, Route{Time: start, Agent: by.agent, Session: sessionOf(r.Header), ParentSession: titleParentSession(r.Header, metadata, kind),
+		Kind: kind, Model: model, Provider: "magpie", Order: []Weighed{seat}, Tries: []Try{{ID: seat.ID, Model: model, Start: start}}})
+	write()
+	ms := time.Since(start).Milliseconds()
+	s.trace.update(tr, func(t *Route) {
+		t.Tries[0].Done, t.Tries[0].Status, t.Tries[0].Millis, t.Tries[0].Error = true, 200, ms, why
+		t.Done, t.Status, t.Error, t.Millis = true, 200, why, ms
+	})
+	s.record(Call{Route: tr.ID, Time: start, From: from, To: from, Model: model, Provider: "magpie",
+		Agent: by.agent, Via: by.via, Kind: kind, Status: 200, Millis: ms, Error: why})
+	appendUsage(r, usage.Record{RouteID: tr.ID, Time: start, Agent: by.agent, Via: by.via, Provider: "magpie", Model: model, Requested: model,
+		Millis: ms, Status: 200, Rejected: true, Error: why, Session: sessionOf(r.Header), NativeSession: nativeSessionOf(r.Header),
+		Kind: kind, Endpoint: r.URL.Path})
 }

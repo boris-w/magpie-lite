@@ -105,17 +105,3 @@ func TestYouKeyOutOfCredit(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
-
-// You.com, like SearXNG, can be added with no key; the others still can't.
-func TestYouNeedsNoKey(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := provider.SetSearchAPI(provider.SearchAPI{Vendor: "you"}); err != nil {
-		t.Fatal(err)
-	}
-	if as := provider.SearchAPIs(); len(as) != 1 || as[0].Vendor != "you" || !as[0].Ready() {
-		t.Fatalf("%+v", as)
-	}
-	if err := provider.SetSearchAPI(provider.SearchAPI{Vendor: "tavily"}); err == nil {
-		t.Fatal("Tavily added with no key")
-	}
-}

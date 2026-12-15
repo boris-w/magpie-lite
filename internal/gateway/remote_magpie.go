@@ -91,11 +91,7 @@ type caller struct {
 	// one (HopsHeader)
 	hops int
 	// cacheTTL is the Claude Code cache lifetime another magpie named
-	// (ClaudeCacheTTLHeader); claudeHere, that the request is Claude
-	// Code's on this computer, whose user's pick is read here
-	// (claudeTTLOf)
-	cacheTTL   string
-	claudeHere bool
+	cacheTTL string
 	// maskedAs: the magpie that passed it on masked it by the settings
 	// this fingerprint names (MaskedAsHeader)
 	maskedAs string
@@ -228,10 +224,6 @@ func callerFrom(r *http.Request) caller {
 			}
 			c.chain = chainOf(r.Header.Get(ViaChainHeader), c.via)
 		}
-	} else {
-		// Claude Code, known by its token or its User-Agent; Claude
-		// Desktop's keeps a settings.json of its own
-		c.claudeHere = (c.agent == "claude" || fromClaudeCode(r.Header)) && c.agent != "claude-desktop" && local(r)
 	}
 	return c
 }
@@ -257,32 +249,13 @@ func chainOf(v, via string) []string {
 	return chain
 }
 
-// claudeTTLOf is how long the prompt cache of c's request is to be kept,
-// as the user of the computer its Claude Code runs on picked it: "5m",
-// "1h", "default" for no pick, "" when unknown (not Claude Code's, from
-// a magpie that didn't say, or Claude Code's settings.json unreadable).
-// Claude Code on this computer: this computer's pick, as claudeRunTTL
-// reads it.
+// claudeTTLOf forwards a cache preference provided by another gateway.
+// Local client settings are outside the gateway's scope.
 func claudeTTLOf(c caller) string {
 	if c.cacheTTL == "" && c.agent == "claude-desktop" {
-		// Claude Desktop reaches magpie with a gateway key, which Claude
-		// Code takes for an API key and marks five minutes with no ttl
-		// (its docs: automatic is 1 hour on a subscription, 5 minutes on an
-		// API key), though magpie's run is on a subscription. Its marks
-		// can't say a pick, so none is read from them: the run keeps
-		// Claude Code's own default (DIYgod on X)
 		return "default"
 	}
-	if c.cacheTTL != "" || !c.claudeHere {
-		return c.cacheTTL
-	}
-	if !claudeSettingsKnown() {
-		return ""
-	}
-	if ttl := claudePickedTTL(os.Environ()); ttl != "" {
-		return ttl
-	}
-	return "default"
+	return c.cacheTTL
 }
 
 // callerOf is who the request is recorded as.

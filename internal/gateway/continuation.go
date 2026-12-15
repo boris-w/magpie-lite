@@ -198,7 +198,7 @@ func saysItsEnd(p provider.Provider, proto provider.Protocol, model string) bool
 	case proto == provider.Anthropic, proto == provider.Responses, geminiKin(proto):
 		return true
 	case proto == provider.Chat:
-		return geminiCompat(p.VendorHost(), model) || p.VendorHost() == commandCodeHost
+		return geminiCompat(p.Host(), model) || p.Host() == commandCodeHost
 	}
 	return false
 }
@@ -348,11 +348,6 @@ func withFallback(ctx context.Context) context.Context {
 	return context.WithValue(ctx, fallbackKey{}, true)
 }
 
-func hasFallback(ctx context.Context) bool {
-	v, _ := ctx.Value(fallbackKey{}).(bool)
-	return v
-}
-
 // prefillHow is how the upstream a reply is translated to goes on from
 // the part of it the client has, sent back as the conversation's last
 // assistant message: an Anthropic Messages upstream natively, a Chat one
@@ -365,7 +360,7 @@ func prefillHow(p provider.Provider, to provider.Protocol, model string) string 
 	case provider.Anthropic:
 		return "anthropic"
 	case provider.Chat:
-		return chatPrefill(p.VendorHost(), model)
+		return chatPrefill(p.Host(), model)
 	}
 	return ""
 }
@@ -706,7 +701,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				if turnedAway {
 					markAntigravityTurnsAway(w, request.System)
 				}
-				if p.VendorPreset() == "openrouter" && openRouterSharedPool(b) {
+				if p.Preset == "openrouter" && openRouterSharedPool(b) {
 					markOpenRouterSharedPool(w)
 				}
 				keepRetry(w.Header(), res.Header, b)
@@ -861,7 +856,7 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				failed = emptyReplyFailed(p.Name, this)
 				break
 			}
-			if voids && replyCheck(r.Context()) == nil && cutVoid(stop, !said, this.Output, request.MaxTokens) {
+			if voids && cutVoid(stop, !said, this.Output, request.MaxTokens) {
 				// a void cut at its length fails at once, asked again
 				// nowhere: its budget is spent, and a second ask at the
 				// same max_tokens would mostly spend it twice over before

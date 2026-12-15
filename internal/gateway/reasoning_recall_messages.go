@@ -32,7 +32,7 @@ import (
 // (thinkingBackNeeded). Never Anthropic's API or a Claude model, whose
 // thinking goes back signed by the client or not at all.
 func (s *Server) recallsThinking(p provider.Provider, model string, body []byte) bool {
-	host := p.VendorHost()
+	host := p.Host()
 	wire := topGet(body, "model").String()
 	if host == "api.anthropic.com" || anthropicModel.MatchString(model) || anthropicModel.MatchString(wire) {
 		return false

@@ -96,15 +96,6 @@ var system = sync.OnceValue(platform)
 // else the system's own (current, ppocr.go). A var for tests.
 var engine = current
 
-// SetEngine has images read by e (nil: none) until the returned func
-// puts the one there was back. For tests.
-func SetEngine(e Engine) (undo func()) {
-	old := engine
-	engine = func() Engine { return e }
-	purge()
-	return func() { engine = old; purge() }
-}
-
 // Available is the name of the reader images are read by, or "" when
 // there is none.
 func Available() string {
@@ -823,11 +814,6 @@ type covered struct{ typ, data string }
 type readKey struct {
 	sum    [32]byte
 	reader string
-}
-
-func purge() {
-	reads.clear()
-	outs.clear()
 }
 
 // readCached is the lines e reads in the image in data, read once for

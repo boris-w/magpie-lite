@@ -57,7 +57,6 @@ func TestVolcPlanOf(t *testing.T) {
 		{Provider{Chat: "https://ark.ap-southeast.volces.com/api/plan"}, "GetAFPUsage", "Agent Plan", "ap-southeast"},
 		{Provider{Chat: "https://ark.cn-beijing.volces.com/api/v3"}, "", "", ""},
 		{Provider{Chat: "https://relay.example.com/api/coding/v3"}, "", "", ""},
-		{Provider{Chat: "https://ark.cn-beijing.volces.com/api/coding/v3", Account: &Account{}}, "", "", ""},
 	} {
 		action, plan, region, ok := volcPlanOf(c.p)
 		if action != c.action || plan != c.plan || region != c.region || ok != (c.action != "") {

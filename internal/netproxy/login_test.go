@@ -5,13 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
-
-	"github.com/yetone/magpie/internal/settings"
 )
 
 // The login Settings › Proxy saves (微雨南山 on Discord): a username and
@@ -50,132 +47,6 @@ func fakeHTTPProxy(t *testing.T, user, pass string) *httptest.Server {
 	}))
 	t.Cleanup(srv.Close)
 	return srv
-}
-
-// throughSaved gets target through the proxy settings name, as a vendor
-// request takes it (For; Func skips the test servers' loopback).
-func throughSaved(t *testing.T, target string) (string, int) {
-	t.Helper()
-	tr := &http.Transport{Proxy: func(r *http.Request) (*url.URL, error) { return For(r.URL) }}
-	defer tr.CloseIdleConnections()
-	res, err := (&http.Client{Transport: tr}).Get(target)
-	if err != nil {
-		t.Fatalf("GET %s through the saved proxy: %v", target, err)
-	}
-	defer res.Body.Close()
-	b, _ := io.ReadAll(res.Body)
-	return string(b), res.StatusCode
-}
-
-// A password holding @ : / % # and spaces, saved as the Settings page
-// saves it, reads back as typed and signs in to an HTTP proxy and a
-// SOCKS5 one; one off by a character is refused, so the fakes check it.
-// Nothing shown of the address carries either part of the login.
-func TestProxyLoginWithReservedCharacters(t *testing.T) {
-	vendor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "vendor "+r.URL.Path) }))
-	defer vendor.Close()
-
-	t.Run("http", func(t *testing.T) {
-		clearProxyEnv(t)
-		p := fakeHTTPProxy(t, loginUser, loginPass)
-		saved := "http://" + loginUserEnc + ":" + loginPassEnc + "@" + strings.TrimPrefix(p.URL, "http://")
-		if err := settings.Save(settings.Settings{Proxy: saved}); err != nil {
-			t.Fatal(err)
-		}
-		if got := settings.Load().Proxy; got != saved {
-			t.Fatalf("saved %q, read back %q", saved, got)
-		}
-		u, _ := url.Parse("http://vendor.example/v1/models")
-		pu, err := For(u)
-		if err != nil || pu == nil {
-			t.Fatalf("For = %v, %v", pu, err)
-		}
-		if pw, _ := pu.User.Password(); pu.User.Username() != loginUser || pw != loginPass {
-			t.Fatalf("login read back as %q / %q", pu.User.Username(), pw)
-		}
-		if body, code := throughSaved(t, "http://vendor.example/v1/models"); code != 200 || body != "carried http://vendor.example/v1/models" {
-			t.Fatalf("through the HTTP proxy: %d %q", code, body)
-		}
-		// a CLI magpie starts gets the same login in its *_PROXY
-		for _, e := range EnvWith("", []string{}) {
-			if k, v, _ := strings.Cut(e, "="); k == "HTTPS_PROXY" {
-				eu, err := url.Parse(v)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if pw, _ := eu.User.Password(); eu.User.Username() != loginUser || pw != loginPass {
-					t.Fatalf("HTTPS_PROXY's login is %q / %q", eu.User.Username(), pw)
-				}
-			}
-		}
-		// one character off is refused
-		wrong := "http://" + loginUserEnc + ":" + strings.Replace(loginPassEnc, "%23", "%2523", 1) + "@" + strings.TrimPrefix(p.URL, "http://")
-		if err := settings.Save(settings.Settings{Proxy: wrong}); err != nil {
-			t.Fatal(err)
-		}
-		if _, code := throughSaved(t, "http://vendor.example/"); code != http.StatusProxyAuthRequired {
-			t.Fatalf("a wrong password was carried: %d", code)
-		}
-		assertHidden(t)
-	})
-
-	t.Run("socks5", func(t *testing.T) {
-		clearProxyEnv(t)
-		socks, n := fakeSOCKS(t, loginUser, loginPass)
-		saved := "socks5://" + loginUserEnc + ":" + loginPassEnc + "@" + socks.Host
-		if err := settings.Save(settings.Settings{Proxy: saved}); err != nil {
-			t.Fatal(err)
-		}
-		// Go's transport speaks SOCKS5 itself
-		if body, code := throughSaved(t, vendor.URL+"/go"); code != 200 || body != "vendor /go" {
-			t.Fatalf("through the SOCKS5 proxy: %d %q", code, body)
-		}
-		// and the plugin host's Bun goes through the bridge, whose own
-		// handshake (socksHandshake) sends the login
-		pu, err := Parse(saved)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, err := Bridge(pu)
-		if err != nil {
-			t.Fatal(err)
-		}
-		bu, _ := url.Parse(b)
-		res, err := (&http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(bu)}}).Get(vendor.URL + "/bridge")
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, _ := io.ReadAll(res.Body)
-		res.Body.Close()
-		if string(got) != "vendor /bridge" {
-			t.Fatalf("through the bridge: %d %q", res.StatusCode, got)
-		}
-		if n.Load() != 2 {
-			t.Fatalf("the SOCKS proxy carried %d connections, want 2", n.Load())
-		}
-		wrong := "socks5://" + loginUserEnc + ":" + strings.TrimSuffix(loginPassEnc, "x") + "@" + socks.Host
-		if err := settings.Save(settings.Settings{Proxy: wrong}); err != nil {
-			t.Fatal(err)
-		}
-		tr := &http.Transport{Proxy: func(r *http.Request) (*url.URL, error) { return For(r.URL) }}
-		defer tr.CloseIdleConnections()
-		if _, err := (&http.Client{Transport: tr}).Get(vendor.URL + "/no"); err == nil {
-			t.Fatal("a wrong SOCKS password was carried")
-		}
-		assertHidden(t)
-	})
-}
-
-// assertHidden: what Settings shows of the saved proxy names neither
-// part of the login, decoded or not.
-func assertHidden(t *testing.T) {
-	t.Helper()
-	shown, source := Describe()
-	for _, secret := range []string{loginUser, loginPass, loginUserEnc, loginPassEnc, "p@ss", "p%40ss", "corp"} {
-		if strings.Contains(shown, secret) || strings.Contains(Redact(settings.Load().Proxy), secret) {
-			t.Fatalf("Describe (%s) shows %q: %q", source, secret, shown)
-		}
-	}
 }
 
 // Bun, which the plugin host's fetches and Claude Code run on, signs in

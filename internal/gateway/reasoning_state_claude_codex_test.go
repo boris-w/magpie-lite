@@ -9,7 +9,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/yetone/magpie/internal/claudeseal"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -192,62 +191,6 @@ func TestCodexToolLoopGivesClaudeItsThinkingBack(t *testing.T) {
 				t.Fatalf("stream=%t: block %d:\n got %s\nwant %s\nsent %s", stream, i, got[i], w, last)
 			}
 		}
-	}
-}
-
-// claudeConversation is a Codex conversation that went through Claude and
-// now goes on with another model: a reasoning item with a summary and
-// Claude's block, one with Claude's block alone, and one OpenAI sealed.
-func claudeConversation() string {
-	think := claudeThinking("I should list the files.", "ErUBCkYIBxgCIkB2signed")
-	redacted := claudeseal.Seal([]byte(redactedBlock))
-	return `{"type":"message","role":"user","content":[{"type":"input_text","text":"What is here?"}]},` +
-		`{"type":"reasoning","summary":[{"type":"summary_text","text":"I should list the files."}],"encrypted_content":"` + think + `"},` +
-		`{"type":"reasoning","summary":[],"encrypted_content":"` + redacted + `"},` +
-		`{"type":"function_call","call_id":"call_1","name":"shell","arguments":"{\"command\":[\"ls\"]}"},` +
-		`{"type":"function_call_output","call_id":"call_1","output":"a.go"},` +
-		`{"type":"reasoning","id":"rs_openai","summary":[],"encrypted_content":"gAAAA-openai-sealed"},` +
-		`{"type":"message","role":"user","content":[{"type":"input_text","text":"and now?"}]}`
-}
-
-// Claude's blocks are Claude's: a Responses API (a relay here, the
-// ChatGPT backend for Codex's own models) is sent each item as it was
-// before magpie carried them, its summary alone or nothing, and never the
-// envelope, which OpenAI would refuse as invalid_encrypted_content. What
-// OpenAI sealed goes on untouched.
-func TestClaudeBlocksNeverGoToAResponsesAPI(t *testing.T) {
-	fresh(t)
-	u := &relayUpstream{}
-	saveRelay(t, u)
-	body := `{"model":"relay/gpt-5.4","stream":true,"store":false,"include":["reasoning.encrypted_content"],"input":[` + claudeConversation() + `]}`
-	if rec := codexPostTo(New(), body); rec.Code != 200 {
-		t.Fatalf("%d %s", rec.Code, rec.Body)
-	}
-	asked := u.asked()
-	if len(asked) != 1 {
-		t.Fatalf("relay asked %d times", len(asked))
-	}
-	sent, _ := json.Marshal(asked[0])
-	if strings.Contains(string(sent), claudeseal.Mark) || !strings.Contains(string(sent), "gAAAA-openai-sealed") {
-		t.Fatalf("relay was sent %s", sent)
-	}
-	if !strings.Contains(string(sent), "I should list the files.") {
-		t.Fatalf("the summary went missing: %s", sent)
-	}
-
-	// Codex's own model on the ChatGPT backend
-	out, _ := codexInputAs([]byte(`{"model":"gpt-5.4","input":[`+claudeConversation()+`]}`), false, false)
-	if strings.Contains(string(out), claudeseal.Mark) || !strings.Contains(string(out), "gAAAA-openai-sealed") {
-		t.Fatalf("ChatGPT backend would be sent %s", out)
-	}
-	if strings.Count(string(out), `"reasoning"`) != 1 {
-		t.Fatalf("want only OpenAI's reasoning item: %s", out)
-	}
-
-	// and nothing to take out, the body goes byte for byte
-	plain := []byte(`{"input":[{"type":"reasoning","summary":[],"encrypted_content":"gAAAA"}],"x":1}`)
-	if got := withoutClaudeSeals(plain); string(got) != string(plain) {
-		t.Fatalf("%s became %s", plain, got)
 	}
 }
 

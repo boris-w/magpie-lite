@@ -34,7 +34,6 @@ function serve(lang, posts) {
     if (pathname === "/api/settings") return json(settings);
     if (pathname === "/api/usage/quotas") return json([]);
     if (pathname === "/api/groups") return json({ groups: [], models: [] });
-    if (pathname === "/api/plugins") return json({ plugins: [] });
     if (pathname === "/api/davsync") return json(sync);
     if (pathname === "/api/davsync/save") {
       const body = request.postDataJSON();

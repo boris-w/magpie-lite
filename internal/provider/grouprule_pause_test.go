@@ -57,24 +57,6 @@ func TestPauseRuleCleanAndMatch(t *testing.T) {
 	}
 }
 
-// Typed: pause=<model> with hours, days or agents, read back the same.
-func TestParsePauseRule(t *testing.T) {
-	g := Group{ID: "g", Members: []string{"zhipu/glm-5.3", "kimi/k3"}}
-	r, _, _, err := ParseRule(g, RuleWords("pause=glm-5.3 time=14:00-18:00 days=mon-fri"))
-	if err != nil || !r.Pause || r.Use != "zhipu/glm-5.3" || r.Time == nil {
-		t.Fatalf("%+v %v", r, err)
-	}
-	r.Time.clean()
-	if got := r.Line(); got != "pause=zhipu/glm-5.3 time=14:00-18:00 days=mon-fri" {
-		t.Fatal(got)
-	}
-	for _, bad := range []string{"pause=glm-5.3", "pause=glm-5.3 tokens=200k time=09:00-10:00", "pause=glm-5.3 images agents=codex"} {
-		if _, _, _, err := ParseRule(g, RuleWords(bad)); err == nil {
-			t.Errorf("%s parsed", bad)
-		}
-	}
-}
-
 // A pause leaves out the models it holds for: the group's own, every model
 // of a group in it it names, or the model a group in the group pauses.
 func TestPausedOut(t *testing.T) {

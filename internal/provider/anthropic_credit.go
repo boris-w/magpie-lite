@@ -44,7 +44,7 @@ func (p Provider) RefusalHint(status int, body []byte) string {
 // its own upstream's credit, and a Claude subscription's account isn't
 // paid from a Console organization's: neither is told it.
 func (p Provider) NoCreditHint(status int, body []byte) string {
-	if status != http.StatusBadRequest || p.Account != nil || !anthropicOwnHosts[HostOf(p.Base(Anthropic))] {
+	if status != http.StatusBadRequest || !anthropicOwnHosts[HostOf(p.Base(Anthropic))] {
 		return ""
 	}
 	if !anthropicNoCredit.Match(catalog.Words(body)) {

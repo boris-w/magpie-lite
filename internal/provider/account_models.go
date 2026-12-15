@@ -86,9 +86,7 @@ func (p Provider) listServes(ref, model string) bool {
 	if own != model && slices.Contains(ms, own) {
 		return true
 	}
-	// an id a plugin's model was listed by before (plugin_former.go)
-	now := p.nowListedAs(model)
-	return now != model && slices.Contains(ms, now)
+	return false
 }
 
 // newToList says whether model is one the vendor added after the list of
@@ -158,30 +156,20 @@ func releasedOf(p Provider, model string) string {
 // AccountModels knows them, as routing takes them (AccountsOn, KeysOn).
 func (p Provider) refsOn() []string {
 	var out []string
-	if p.Account == nil {
-		if p.Key == "" {
-			return nil
-		}
-		for _, k := range append([]KeyAccount{p.first()}, p.Keys...) {
-			if k.Key == "" || k.Off && k.Key != p.Key {
-				continue
-			}
-			if id := keyID(k.Key); !slices.Contains(out, id) {
-				out = append(out, id)
-			}
-		}
-		return out
+
+	if p.Key == "" {
+		return nil
 	}
-	also := p.alsoOn(false)
-	if p.Account.User != "" && (len(also) == 0 || !p.OwnPaused()) {
-		out = append(out, p.Account.User)
-	}
-	for _, q := range also {
-		if q.Account != nil && q.Account.User != "" {
-			out = append(out, q.Account.User)
+	for _, k := range append([]KeyAccount{p.first()}, p.Keys...) {
+		if k.Key == "" || k.Off && k.Key != p.Key {
+			continue
+		}
+		if id := keyID(k.Key); !slices.Contains(out, id) {
+			out = append(out, id)
 		}
 	}
 	return out
+
 }
 
 // decisionUnlisted says model is the decision model a vendor serves on
@@ -216,32 +204,19 @@ func (p Provider) servesUnlisted(model string) bool {
 // account failover (#1959, parkavenue9639). ChatGPT serves it to every
 // plan, free since 2026-10-06 (#1593).
 func codexOwnHidden(p Provider, model string) bool {
-	return p.Account != nil && p.Account.Agent == "codex" && strings.EqualFold(strings.TrimSpace(model), "codex-auto-review")
+	return false
 }
 
 // AccountRefs are the provider's accounts, or keys, as AccountModels
 // knows them: a signed-in account's name, a key's KeyID.
 func (p Provider) AccountRefs() []string {
 	var out []string
-	if p.Account == nil {
-		for _, k := range p.KeyList() {
-			out = append(out, k.ID)
-		}
-		return out
-	}
-	agent := p.Account.Agent
-	if p.IsPlugin() {
-		agent = p.ID
-	}
-	if p.Account.User != "" {
-		out = append(out, p.Account.User)
-	}
-	for _, l := range Logins(agent) {
-		if !slices.ContainsFunc(out, func(u string) bool { return accountKey(u) == accountKey(l.User) }) {
-			out = append(out, l.User)
-		}
+
+	for _, k := range p.KeyList() {
+		out = append(out, k.ID)
 	}
 	return out
+
 }
 
 // AccountRef is one of a provider's accounts or keys as a gateway key's
@@ -260,25 +235,12 @@ type AccountRef struct {
 // its fingerprint, with the name and plan each is shown by.
 func (p Provider) AccountIDs() []AccountRef {
 	var out []AccountRef
-	if p.Account == nil {
-		for _, k := range p.KeyList() {
-			out = append(out, AccountRef{ID: k.ID, User: k.Shown(), Key: true})
-		}
-		return out
-	}
-	agent := p.Account.Agent
-	if p.IsPlugin() {
-		agent = p.ID
-	}
-	if p.Account.User != "" {
-		out = append(out, AccountRef{ID: LoginID(agent, p.Account.User), User: p.Account.User, Plan: p.Account.Plan})
-	}
-	for _, l := range Logins(agent) {
-		if !slices.ContainsFunc(out, func(r AccountRef) bool { return accountKey(r.User) == accountKey(l.User) }) {
-			out = append(out, AccountRef{ID: LoginID(agent, l.User), User: l.User, Plan: l.Plan})
-		}
+
+	for _, k := range p.KeyList() {
+		out = append(out, AccountRef{ID: k.ID, User: k.Shown(), Key: true})
 	}
 	return out
+
 }
 
 // ResolveAccount is the entry "<provider>/<id>" an account list — a
@@ -296,23 +258,15 @@ func ResolveAccount(pid, ref string) (string, error) {
 			return p.ID + "/" + r.ID, nil
 		}
 	}
-	if p.Account == nil {
-		return "", fmt.Errorf("%s has no key %q", p.Name, ref)
-	}
-	return "", fmt.Errorf("%s has no account %q", p.Name, ref)
+
+	return "", fmt.Errorf("%s has no key %q", p.Name, ref)
+
 }
 
 // AccountID is the stable id of p's account or key as a gateway key's
 // account list knows it (#905): the account's, kept through renames, or
 // a key's fingerprint.
 func (p Provider) AccountID() string {
-	if a := p.Account; a != nil && a.User != "" {
-		agent := a.Agent
-		if p.IsPlugin() {
-			agent = p.ID
-		}
-		return LoginID(agent, a.User)
-	}
 	return KeyID(p.Key)
 }
 
@@ -357,23 +311,13 @@ func (p Provider) accountRef(ref string) (string, bool) {
 			return r, true
 		}
 	}
-	if p.Account != nil {
-		if u, err := AccountByName(p.ID, p.AccountRefs(), ref); err == nil && u != "" {
-			return u, true
-		}
-		for _, a := range p.AccountIDs() {
-			if strings.EqualFold(a.ID, ref) {
-				return a.User, true
-			}
+
+	for _, k := range p.KeyList() {
+		if k.Name != "" && strings.EqualFold(k.Name, ref) {
+			return k.ID, true
 		}
 	}
-	if p.Account == nil {
-		for _, k := range p.KeyList() {
-			if k.Name != "" && strings.EqualFold(k.Name, ref) {
-				return k.ID, true
-			}
-		}
-	}
+
 	return "", false
 }
 
@@ -389,10 +333,9 @@ func SetAccountModels(id, ref string, models []string, offered ...string) error 
 	}
 	r, ok := p.accountRef(ref)
 	if !ok {
-		if p.Account == nil {
-			return fmt.Errorf("%s has no key %q", p.Name, ref)
-		}
-		return fmt.Errorf("%s has no account %q", p.Name, ref)
+
+		return fmt.Errorf("%s has no key %q", p.Name, ref)
+
 	}
 	ms := normalModels(models)
 	// what the picker offered, so a model the vendor adds later is told
@@ -409,7 +352,7 @@ func SetAccountModels(id, ref string, models []string, offered ...string) error 
 	}
 	// a key set to every model by the user is remembered as theirs, so a
 	// Fetch models doesn't tick its own list for it again
-	all := len(ms) == 0 && p.Account == nil
+	all := len(ms) == 0
 	if len(ms) == 0 && p.AccountModels[accountKey(r)] == nil && (!all || p.AccountModelsAll[accountKey(r)]) {
 		return nil
 	}
@@ -459,23 +402,6 @@ func AccountModelsOf(id, ref string) (string, []string, error) {
 		return "", nil, fmt.Errorf("%s has no account or key %q", p.Name, ref)
 	}
 	return r, p.AccountModels[accountKey(r)], nil
-}
-
-// SetModels gives the provider id the models the user picked for its
-// agents; none gives them the vendor's list again. Picks that are the
-// ones saved, with a model listed since served beside them
-// (withNewlyListed), leave it out: the user unticked it (SavePicks).
-func SetModels(id string, models []string) error {
-	p, err := Find(id)
-	if err != nil {
-		return err
-	}
-	ms := normalModels(models)
-	if slices.Equal(ms, normalModels(p.Picks())) && !p.ServesNone() && !p.BestInFamily && !p.FreeOnly {
-		return nil
-	}
-	p.Models, p.NoModels, p.BestInFamily, p.FreeOnly = ms, false, false, false
-	return SavePicks(*p)
 }
 
 // normalModels is a list of model ids as it is kept: trimmed, each once,

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -173,74 +172,5 @@ func keptThenFailed(t *testing.T, code int, body, model string) {
 	}
 	if !strings.Contains(body, `{"error":`) {
 		t.Fatalf("no error in the stream: %q", body)
-	}
-}
-
-// #3728's own route: fx on magpie's codex provider (Codex's sign-in), its
-// Chat turn asked on the ChatGPT backend, which hangs up once fx was kept
-// alive, each time it is asked. The error is the report's EOF.
-func TestKeptAliveChatOnCodexErrorNamesTheModel(t *testing.T) {
-	quietFast(t)
-	codexSignedIn(t)
-	pause := retryPause
-	retryPause = time.Millisecond
-	t.Cleanup(func() { retryPause = pause })
-	heard := make(chan struct{})
-	up := lateUpstream(t, heard, reply{})
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
-	code, body, _ := askChat(t, New(), "codex/gpt-5.5", heard)
-	keptThenFailed(t, code, body, "codex/gpt-5.5")
-	if !strings.Contains(body, "EOF") {
-		t.Fatalf("the error isn't the backend's EOF: %q", body)
-	}
-}
-
-// The same on Codex's own sign-in (codexBackend): the backend overloaded,
-// Codex kept alive while the turn waits to be asked again, then the
-// backend gone. The response.created and response.failed Codex is sent
-// name the model it asked for.
-func TestKeptAliveCodexErrorNamesTheModel(t *testing.T) {
-	quietFast(t)
-	codexSignedIn(t)
-	var mu sync.Mutex
-	asked := 0
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.ReadAll(r.Body)
-		mu.Lock()
-		asked++
-		n := asked
-		mu.Unlock()
-		if n == 1 {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(529)
-			io.WriteString(w, overloadedStatus)
-			return
-		}
-		if c, _, err := w.(http.Hijacker).Hijack(); err == nil {
-			c.Close()
-		}
-	}))
-	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
-	// asked again after 500ms, Codex kept alive past keepHeldAfter's 40ms
-	pause := retryPause
-	retryPause = 500 * time.Millisecond
-	t.Cleanup(func() { retryPause = pause })
-	code, body := codexPost(t, oneAccountTurn)
-	if code != http.StatusOK || !strings.Contains(body, ": keepalive") || !strings.Contains(body, "event: response.failed") {
-		t.Fatalf("not kept alive, then failed in the stream: %d %q", code, body)
-	}
-	models := streamModels(t, body)
-	if len(models) == 0 {
-		t.Fatalf("no model named: %q", body)
-	}
-	for _, m := range models {
-		if m != "gpt-5.5" {
-			t.Fatalf("model %q, want gpt-5.5: %q", m, body)
-		}
 	}
 }

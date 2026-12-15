@@ -20,7 +20,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/zipzstd"
 )
 
@@ -56,9 +55,7 @@ func pack(dir, out string) error {
 			if err != nil {
 				return err
 			}
-			if name := filepath.ToSlash(rel); !edition.OmitAsset(name) {
-				names = append(names, name)
-			}
+			names = append(names, filepath.ToSlash(rel))
 		}
 		return nil
 	})

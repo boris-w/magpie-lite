@@ -34,7 +34,7 @@ func TestProviderSaveResolve(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		info := providerInfo(*p, nil)
+		info := providerInfo(*p)
 		if !info.TakesResolve || !reflect.DeepEqual(info.Resolve, p.Resolve) {
 			t.Fatalf("the editor is shown %v (takes %v), saved %v", info.Resolve, info.TakesResolve, p.Resolve)
 		}

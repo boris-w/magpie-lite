@@ -193,12 +193,9 @@ func (w *captureResponseWriter) Write(p []byte) (int, error) {
 	return w.ResponseWriter.Write(p)
 }
 
-// spool keeps a body whole for the request archive, beyond the first 256
-// KiB Recent calls holds: in a temporary file, not in memory, up to limit
-// bytes; past that only its size is counted. A negative limit keeps every
-// byte (#538). A file that can't be written leaves what was kept so far, cut.
+// spool stores a bounded response for requests that need the whole body.
 type spool struct {
-	pattern string // empty uses the request archive
+	pattern string
 
 	f           *os.File
 	limit, kept int64
@@ -212,11 +209,7 @@ func (s *spool) add(p []byte) {
 		return
 	}
 	if s.f == nil {
-		pattern := s.pattern
-		if pattern == "" {
-			pattern = "magpie-archive-*"
-		}
-		f, err := os.CreateTemp("", pattern)
+		f, err := os.CreateTemp("", s.pattern)
 		if err != nil {
 			s.failed = true
 			return

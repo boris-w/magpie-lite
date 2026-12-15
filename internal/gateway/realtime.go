@@ -666,7 +666,7 @@ func (rs *realtimeSession) heard(kind string, b []byte) {
 		rs.mu.Unlock()
 		c := rs.c
 		keyID, keyName := "", ""
-		if c.p.Account == nil && c.p.Key != "" {
+		if c.p.Key != "" {
 			keyID, keyName = provider.KeyID(c.p.Key), c.p.KeyName
 		}
 		who := callerOf(rs.r)

@@ -80,22 +80,6 @@ func (c readClaim) told() {
 	}
 }
 
-type readClaimKey struct{}
-
-// withReadClaim is ctx carrying the claim of the turn it sends, for its
-// reply to make good (toldReading).
-func withReadClaim(ctx context.Context, c readClaim) context.Context {
-	return context.WithValue(ctx, readClaimKey{}, c)
-}
-
-// toldReading notes that the reply to the turn ctx sends told its
-// account's usage.
-func toldReading(ctx context.Context) {
-	if c, ok := ctx.Value(readClaimKey{}).(readClaim); ok {
-		c.told()
-	}
-}
-
 // readThrough notes a reading of who's usage that has its first n turns
 // come back: read again with none out (nearCapAgain).
 func (l *lanes) readThrough(who string, n int) {
@@ -105,14 +89,6 @@ func (l *lanes) readThrough(who string, n int) {
 		l.read = map[string]int{}
 	}
 	l.read[who] = max(l.read[who], n)
-}
-
-// inReading is how many of who's turns come back the reading last told
-// has at most: those come back as one of its turns last took its lane.
-func (l *lanes) inReading(who string) int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.read[who]
 }
 
 // plan counts a turn out on who before it takes its lane, and gives back
@@ -230,15 +206,6 @@ var errMoved = errors.New("gave way to one with room")
 // another with room with nothing given back meanwhile: a minute's room
 // (MaxRPM) comes back with nothing said.
 const laneRecheck = 5 * time.Second
-
-// acquire waits for one of who's limit slots, in turn, with no bound on
-// the queue or the wait. It answers the release, to call once the request
-// is done with the vendor, and false with no slot taken when ctx ended
-// first. A limit of 0 never waits; the request is only counted.
-func (l *lanes) acquire(ctx context.Context, who string, limit int) (release func(), ok bool) {
-	release, _, err := l.take(ctx, who, limit, 0, 0, nil)
-	return release, err == nil
-}
 
 // take is acquire with at most queue waiting (0: no bound, below 0: none,
 // the provider's NoQueue) for at most
@@ -611,13 +578,6 @@ func (l *lanes) idle(ctx context.Context, who string, own int) error {
 			return err
 		}
 	}
-}
-
-// idling is how many turns wait in idle.
-func (l *lanes) idling() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.idles
 }
 
 // grant lets those first in the queue go while there is room.

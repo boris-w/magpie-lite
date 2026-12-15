@@ -42,33 +42,3 @@ func TestProviderSetMaxImages(t *testing.T) {
 		t.Fatalf("max-images=0 left %v", p.MaxImages)
 	}
 }
-
-// max-images.<model>=n caps that model alone, beside the one for all
-// models, and its 0 clears it alone.
-func TestProviderSetMaxImagesPerModel(t *testing.T) {
-	groupsHome(t)
-	for _, kv := range []string{"max-images=8", "max-images.gemini-3-flash=10"} {
-		if _, err := printed(t, func() error { return providerCmd([]string{"provider", "set", "a", kv}) }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if p := mustFind(t, "a"); p.MaxImages["*"] != 8 || p.MaxImages["gemini-3-flash"] != 10 || len(p.MaxImages) != 2 {
-		t.Fatalf("both set: %v", p.MaxImages)
-	}
-	if p := mustFind(t, "a"); p.ImageCapOf("gemini-3-flash") != 10 || p.ImageCapOf("other") != 8 {
-		t.Fatalf("ImageCapOf: %d %d", p.ImageCapOf("gemini-3-flash"), p.ImageCapOf("other"))
-	}
-	out, err := printed(t, func() error { return providerCmd([]string{"provider", "a"}) })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "gemini-3-flash=10") {
-		t.Fatalf("show doesn't say the model's cap:\n%s", out)
-	}
-	if _, err := printed(t, func() error { return providerCmd([]string{"provider", "set", "a", "max-images.gemini-3-flash=0"}) }); err != nil {
-		t.Fatal(err)
-	}
-	if p := mustFind(t, "a"); p.MaxImages["*"] != 8 || len(p.MaxImages) != 1 {
-		t.Fatalf("its 0 cleared more than it: %v", p.MaxImages)
-	}
-}

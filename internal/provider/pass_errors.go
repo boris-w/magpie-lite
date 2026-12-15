@@ -5,7 +5,7 @@ package provider
 // plugin's provider never take it: magpie reads their errors to keep the
 // account well (a sign-in to renew, a plan's window to wait out).
 func (p Provider) TakesPassErrors() bool {
-	return p.Account == nil && hasEndpoint(p) && !subscriptionID(p.ID)
+	return hasEndpoint(p)
 }
 
 // PassesErrors says the gateway hands p's errors to the agent as they came

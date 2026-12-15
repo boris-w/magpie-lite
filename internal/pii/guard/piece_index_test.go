@@ -5,7 +5,6 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -111,69 +110,4 @@ func piecesOf(pieces map[string]int) pieceIndex {
 		starts = append(starts, uint32(text.Len()))
 	}
 	return newPieceIndex(text.String(), starts)
-}
-
-// realTokenizer is the tokenizer.json MAGPIE_TOKENIZER names (the
-// embedder's, 250,002 pieces), and its count of pieces.
-func realTokenizer(tb testing.TB) (string, int) {
-	path := os.Getenv("MAGPIE_TOKENIZER")
-	if path == "" {
-		tb.Skip("MAGPIE_TOKENIZER is not set")
-	}
-	n := embVocab
-	if strings.Contains(path, "guard") {
-		n = vocabSize
-	}
-	return path, n
-}
-
-func heapNow() uint64 {
-	var m runtime.MemStats
-	runtime.GC()
-	runtime.GC()
-	runtime.ReadMemStats(&m)
-	return m.HeapAlloc
-}
-
-// BenchmarkTokenizerReal loads the real tokenizer (held-MB is what it
-// holds) and encodes the embedder's test texts with it.
-func BenchmarkTokenizerReal(b *testing.B) {
-	path, n := realTokenizer(b)
-	base := heapNow()
-	tk, err := loadTokenizer(path, n)
-	if err != nil {
-		b.Fatal(err)
-	}
-	held := heapNow() - base
-	raw, err := os.ReadFile("testdata/embedder.json")
-	if err != nil {
-		b.Fatal(err)
-	}
-	var texts []struct{ Text string }
-	if err := json.Unmarshal(raw, &texts); err != nil {
-		b.Fatal(err)
-	}
-	var all []string
-	for _, w := range texts {
-		all = append(all, w.Text)
-	}
-	text := strings.Join(all, " ")
-	b.ReportAllocs()
-	b.ResetTimer()
-	for b.Loop() {
-		tk.encode(text)
-	}
-	b.ReportMetric(float64(held)/(1<<20), "held-MB")
-	b.ReportMetric(float64(len(text)), "text-bytes")
-	runtime.KeepAlive(tk)
-}
-
-func BenchmarkTokenizerLoad(b *testing.B) {
-	path, n := realTokenizer(b)
-	b.ReportAllocs()
-	for b.Loop() {
-		if _, err := loadTokenizer(path, n); err != nil {
-			b.Fatal(err)
-		}
-	}
 }

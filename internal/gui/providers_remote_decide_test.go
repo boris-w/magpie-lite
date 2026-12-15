@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -26,7 +27,7 @@ func TestRemoteMagpieDecisionPicker(t *testing.T) {
 		if err := catalog.SaveLive(p.ID, p.Chat, ms); err != nil {
 			t.Fatal(err)
 		}
-		out := providerInfo(*p, nil)
+		out := providerInfo(*p)
 		want := []string{"relay/typesafe/jev-router"}
 		for _, m := range decisions {
 			want = append(want, m.ID)
@@ -77,7 +78,7 @@ func TestBailianTokenPlanDecisionPicker(t *testing.T) {
 	if err := catalog.SaveLive(saved.ID, saved.Chat, []catalog.Model{{ID: "qwen3.8-max"}, {ID: "glm-5.3"}}); err != nil {
 		t.Fatal(err)
 	}
-	out := providerInfo(*saved, nil)
+	out := providerInfo(*saved)
 	if out.Deciders == nil || !slices.Equal(*out.Deciders, []string{provider.BailianDecision}) {
 		t.Fatalf("editor decisions: %v", out.Deciders)
 	}
@@ -110,8 +111,32 @@ func TestOpenRouterDecisionVariantPicker(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := provider.Find("openrouter")
-	out := providerInfo(*p, nil)
+	out := providerInfo(*p)
 	if out.Deciders == nil || !slices.Contains(*out.Deciders, variant) || slices.Contains(*out.Deciders, "liquid/lfm-2.5-2.6b:free") {
 		t.Fatalf("editor decisions: %v", out.Deciders)
+	}
+}
+
+// The provider editor reports the Library's actual choice on every reopen.
+func TestRemoteMCPEditorReflectsLibrary(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	const remote = "http://127.0.0.1:1"
+	p := provider.Provider{ID: "office", Preset: provider.RemoteMagpiePreset, Chat: remote + "/v1", Anthropic: remote, Key: "remote-key"}
+	if err := provider.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []bool{false, true, false} {
+		if _, err := library.SetRemoteMCP(p.ID, want); err != nil {
+			t.Fatal(err)
+		}
+		got := providersState().Providers
+		i := slices.IndexFunc(got, func(v providerJSON) bool { return v.ID == p.ID })
+		if i < 0 || got[i].LibraryMCP != want {
+			t.Fatalf("remote MCP selection not preserved, want %t", want)
+		}
 	}
 }

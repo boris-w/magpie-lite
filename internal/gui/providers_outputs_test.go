@@ -44,7 +44,7 @@ func TestProviderSaveOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := providerInfo(*p, nil).Outputs; !maps.Equal(got, map[string]int{"*": 32000, "sol": 128000}) {
+	if got := providerInfo(*p).Outputs; !maps.Equal(got, map[string]int{"*": 32000, "sol": 128000}) {
 		t.Errorf("the editor is given %v", got)
 	}
 	if w := post(save + `}`); w.Code != 200 || !maps.Equal(settings.Load().ModelOutputs, want) {

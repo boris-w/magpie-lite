@@ -154,18 +154,6 @@ func readAnthropic(body []byte, clientMarks, facts bool) (*Request, error) {
 	return readAdvised(body, clientMarks, facts, false)
 }
 
-// readAdvised is readAnthropic; advised, Claude Code's advisor is one
-// magpie runs (advisor_serve.go): its calls and results in the
-// conversation are read as the model's tool calls and their results, and
-// its instructions stay as Claude Code wrote them.
-// anthropicFactBlocks reads the part kinds and text of an Anthropic message
-// block array for readFacts without unquoting or copying inline image/video/
-// document base64 payloads or tool_result contents. Returns ok=false on any
-// unusual casing or type mismatch so the caller falls back to decodeJSON.
-func anthropicFactBlocks(arr []byte) ([]Part, bool) {
-	return anthropicFactBlocksInto(nil, arr)
-}
-
 // arenaTake is a message's parts, appended to arena's spare room, and the
 // arena after them. Parts that outgrew the room are in an array of their
 // own and leave the arena as it was: growing the arena would copy every
@@ -741,11 +729,6 @@ func turnEffort(body []byte) string {
 // for a session title, sent without thinking, spent their tokens thinking.
 const thinkingOffSuffix = `"thinking":{"type":"disabled"}}`
 
-func thinkingOffUnlessAsked(body []byte) []byte {
-	out, _ := thinkingOffWithLong(body, false)
-	return out
-}
-
 func thinkingOffUnlessAskedHeld(body []byte) ([]byte, func()) {
 	out, pre := thinkingOffWithLong(body, true)
 	if pre == nil {
@@ -1020,15 +1003,6 @@ func refusesThinkingOff(b []byte) bool {
 	// alwaysThinks' words are matched decoded, too (#1678): 思考 escaped as \uXXXX
 	return alwaysThinks.Match(wordsOf(b)) || mandatoryReasoning.Match(b) || thinkingOffRefused.Match(b) ||
 		effortLevelsNamed.Match(b) && noneQuoted.Match(b)
-}
-
-// ThinksOnlyWhenAsked is a model that takes thinking turned off on the
-// Messages API whatever its levels: one of Anthropic's own (anthropicModel,
-// or a relay's opus-5.5). Another vendor's model there takes it off only
-// when none is among its levels; without it, it always thinks, and GLM-5.3
-// turns thinking disabled away (#699).
-func ThinksOnlyWhenAsked(model string) bool {
-	return anthropicModel.MatchString(model) || claudeVersion.MatchString(strings.ToLower(model))
 }
 
 // withoutThinkingOff is body with its thinking left to the model, when it
@@ -1393,10 +1367,6 @@ func withoutSampling(body []byte) ([]byte, bool) {
 	return withoutFields(body, "temperature", "top_p", "top_k"), true
 }
 
-// AdaptiveThinking is adaptiveOnly for agents told how to ask a model: a
-// Claude that takes thinking.type=adaptive and an effort, never a budget.
-func AdaptiveThinking(model string) bool { return adaptiveOnly(model) }
-
 // effortInOutputConfig is a model that takes how hard it thinks from
 // output_config.effort, beside thinking turned on, as ZCode asks it: Z.ai's
 // GLM-5.2 and GLM-5.3 on their Anthropic endpoints. A budget alone leaves
@@ -1443,37 +1413,6 @@ var deepseekEfforts = []string{"low", "high", "max"}
 func outputEffortAt(host, model string) bool {
 	return host == deepseekHost || effortInOutputConfig.MatchString(model)
 }
-
-// AdaptiveWithEffort is, for agents told how to ask a model, one of
-// effortInOutputConfig's that takes thinking adaptive with its level in
-// output_config.effort: Z.ai's GLM-5.2 and GLM-5.3 (tried live on GLM-5.3,
-// 10-24: max thought about three times high's). An agent whose budget
-// can't say max (pi-ai clamps it to high's) asks them so. MiniMax's
-// M3.1-Flash isn't, until it is tried (#3496).
-func AdaptiveWithEffort(model string) bool { return glmOutputEffort.MatchString(model) }
-
-// AsksAdaptively is a model an agent on pi-ai (dsh's and Pi's) asks on
-// Anthropic's Messages API with compat.forceAdaptiveThinking: thinking
-// adaptive, its level in output_config.effort. Without the switch pi-ai
-// sends a budget, and its budget path clamps xhigh and max to high's 16384
-// (clampReasoning). It is one of:
-//   - a Claude that thinks only adaptively (AdaptiveThinking), which turns
-//     a budget away;
-//   - Z.ai's GLM-5.2 and GLM-5.3 (AdaptiveWithEffort), whose Max reached
-//     them as high (01huadalang on Discord, 10-24);
-//   - a Gemini 3 or later (geminiGeneration), which is asked a level, never
-//     a budget: geminiLevelBody turns a budget sent to a relay into this
-//     same shape, and agy-cli's plugin reads output_config.effort first. Its
-//     xhigh reached agy-cli/gemini-4-hydrogen as high (#6778).
-//
-// pi-ai still sends thinking disabled for reasoning off with the switch on,
-// so a model that can stop thinking still does.
-func AsksAdaptively(model string) bool {
-	return adaptiveOnly(model) || AdaptiveWithEffort(model) || geminiGeneration(strings.ToLower(model)) >= 3
-}
-
-// glmOutputEffort is effortInOutputConfig's Z.ai half.
-var glmOutputEffort = lazyre.New(`(?i)glm-5\.[23](?:$|[-.:/\[])`)
 
 // withOutputEffort is body asking, in output_config.effort, for the level
 // of levels nearest the reasoning it asks for; body when it asks for none.

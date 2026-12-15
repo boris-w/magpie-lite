@@ -35,7 +35,6 @@ function serve(lang, saved) {
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/providers") return json(list());
     if (url.pathname === "/api/groups") return json({ groups: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/provider/test") return json({ results: [{ protocol: "chat", ok: true, ms: 120, model: "gpt-5.5", region: "cn" }] });
     if (url.pathname === "/api/provider/save") { saved.push(route.request().postDataJSON()); return json(list("China")); }
     if (url.pathname.startsWith("/api/")) return json({});

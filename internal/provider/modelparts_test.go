@@ -70,7 +70,6 @@ func TestGeminiURLModel(t *testing.T) {
 	for name, p := range map[string]Provider{
 		"no placeholder": {ID: "relay", Key: "k", Headers: map[string]string{"X-M": "${modelName}"}},
 		"no headers":     {ID: "relay", Key: "k"},
-		"an account":     {ID: "relay", Account: &Account{}, Headers: split.Headers},
 	} {
 		if got := p.GeminiURLModel("example/model-demo", "example/model-demo"); got != "example/model-demo" {
 			t.Errorf("%s: %q", name, got)

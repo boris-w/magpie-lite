@@ -381,3 +381,8 @@ func (l *Library) renameProjectServers(old, name string) {
 		}
 	}
 }
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}

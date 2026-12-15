@@ -63,20 +63,6 @@ type serveFollow struct {
 	stopped bool
 }
 
-// newServeFollow follows the program this process runs, for s; nil when
-// it can't be told (no path, or no file there).
-func newServeFollow(s *gateway.Server, stop func()) *serveFollow {
-	exe, err := update.Executable()
-	if err != nil {
-		return nil
-	}
-	st, err := os.Stat(exe)
-	if err != nil {
-		return nil
-	}
-	return &serveFollow{exe: exe, started: st, busy: s.Busy, released: update.Released(version), stop: stop}
-}
-
 // run looks every serveFollowTick until ctx ends or serve is stopped.
 func (f *serveFollow) run(ctx context.Context) {
 	if f == nil || !f.released {
@@ -160,20 +146,4 @@ func (f *serveFollow) answer(string) gateway.RestartReply {
 	}
 	f.mu.Unlock()
 	return gateway.RestartReply{State: "waiting", Busy: &b, Drain: int(serveDrainMost / time.Second)}
-}
-
-// answerNow is answer for `magpie update --force`: serve restarts at once,
-// whatever is in flight.
-func (f *serveFollow) answerNow(string) gateway.RestartReply {
-	switch {
-	case f == nil || !f.released:
-		return gateway.RestartReply{State: "unsupported"}
-	case !update.Replaced(f.exe, f.started):
-		return gateway.RestartReply{State: "current"}
-	}
-	f.mu.Lock()
-	f.asked = time.Now().Add(-serveDrainMost)
-	f.mu.Unlock()
-	go f.check(time.Now())
-	return gateway.RestartReply{State: "restarting", Forced: true}
 }

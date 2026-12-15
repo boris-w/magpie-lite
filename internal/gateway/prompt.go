@@ -1011,11 +1011,6 @@ type rawBlock struct {
 	Source    json.RawMessage `json:"source"`
 }
 
-// blocksOf reads content that is a string or a list of blocks.
-func blocksOf(c json.RawMessage) []rawBlock {
-	return blocksOfIn(c, false)
-}
-
 // blocksOfIn reads content without reflection. When view is true, plain ASCII
 // string fields alias c's bytes and must not outlive the caller's body slice.
 func blocksOfIn(c json.RawMessage, view bool) []rawBlock {
@@ -2345,18 +2340,6 @@ func promptCounted(us []RouteUsage) int {
 	return u.Input + u.CacheRead + u.CacheWrite
 }
 
-// windowFor is the context window of a provider's model; 0 when unknown.
-func windowFor(id, model string) int {
-	if id == "" || model == "" {
-		return 0
-	}
-	p, err := provider.Find(id)
-	if err != nil || p == nil {
-		return 0
-	}
-	return windowOf(*p, model)
-}
-
 // livePrompt is p as a route still answering shows it: in the window of
 // the model its try went to, read as the try went out (packinggoods on
 // Discord: a request in flight on a remote magpie's claude-opus-5-5 said
@@ -2405,22 +2388,35 @@ func (s *Server) inspectPrompt(tr *Route, from provider.Protocol, body, masked [
 	}
 }
 
-// convOf is the conversation of a request that names no session: a digest
-// of its first user turn, the same from one request of it to the next.
-// Dim's is the first words its user typed (dimConv), read off plain, the
-// body as the agent wrote it: a value masked in body has a placeholder
-// of its own on each request, where the session's file has the words.
-func convOf(h http.Header, agent string, plain, body []byte) string {
-	return convOfBy(h, agent, plain, func() string { return conversationID(h, body) })
-}
-
 // convOfBy is convOf with conv the request's conversationID.
 func convOfBy(h http.Header, agent string, plain []byte, conv func() string) string {
 	if sessionOf(h) != "" {
 		return ""
 	}
-	if c := dimConv(agent, plain); c != "" {
-		return c
-	}
 	return conv()
+}
+
+var dimMarkers = []string{
+	"dim-agent-approval", "dim-agent-approval-ended", "dim-agent-message", "dim-agent-report",
+	"dim-branch-ended", "dim-branch-idle", "dim-branch-line", "dim-branch-lines", "dim-branch-message",
+	"dim-branch-parent", "dim-digest", "dim-event", "dim-event-guide", "dim-goal", "dim-hooks",
+	"dim-notification", "dim-rule", "dim-scheduler", "dim-shell-input", "dim-skill", "dim-state",
+	"dim-summary", "dim-workflow",
+}
+
+// dimRuntime is whether a text block opens one of those elements, as
+// markup.rs' element tells it: the name whole, then '>' or a space.
+func dimRuntime(text string) bool {
+	open, ok := strings.CutPrefix(text, "<")
+	if !ok {
+		return false
+	}
+	for _, m := range dimMarkers {
+		if rest, ok := strings.CutPrefix(open, m); ok && rest != "" {
+			if r, _ := utf8.DecodeRuneInString(rest); r == '>' || unicode.IsSpace(r) {
+				return true
+			}
+		}
+	}
+	return false
 }

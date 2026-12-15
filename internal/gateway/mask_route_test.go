@@ -136,37 +136,6 @@ func TestMaskedRequestGoesToTheModelSet(t *testing.T) {
 	})
 }
 
-// A turn of Codex's on one of its own models, relayed on its ChatGPT
-// sign-in, goes to the model set too, and the ChatGPT backend gets none.
-func TestCodexSigninTurnGoesToTheModelSet(t *testing.T) {
-	for _, routeTo := range []string{"", "near/qwen"} {
-		t.Run("route "+routeTo, func(t *testing.T) {
-			_, local := maskRouteSetup(t, routeTo, nil)
-			chatgpt := &fake{reply: sse(`data: {"type":"response.created","response":{"id":"r1","model":"gpt-5.5"}}`,
-				`data: {"type":"response.output_text.delta","delta":"chatgpt"}`,
-				`data: {"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":7,"output_tokens":1}}}`)}
-			up := httptest.NewServer(chatgpt)
-			t.Cleanup(up.Close)
-			was := provider.CodexBase
-			provider.CodexBase = up.URL + "/backend-api/codex"
-			t.Cleanup(func() { provider.CodexBase = was })
-			code, reply := codexPost(t, `{"model":"gpt-5.5","stream":true,"store":false,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"`+routeWord+`这家公司怎么样"}]}]}`)
-			if code != http.StatusOK {
-				t.Fatalf("%d %s", code, reply)
-			}
-			if routeTo == "" {
-				if local.calls != 0 || chatgpt.calls != 1 || strings.Contains(string(chatgpt.got), routeWord) {
-					t.Fatalf("local %d; ChatGPT got %s", local.calls, chatgpt.got)
-				}
-				return
-			}
-			if chatgpt.calls != 0 || !strings.Contains(string(local.got), routeWord) || !strings.Contains(reply, "local") {
-				t.Fatalf("ChatGPT asked %d; local got %s; answered %s", chatgpt.calls, local.got, reply)
-			}
-		})
-	}
-}
-
 // What the GUI lists and the setting takes: a model whose every route goes
 // unmasked, not a vendor's, nor one that falls back to one.
 func TestMaskRouteTakesOnlyUnmaskedRoutes(t *testing.T) {

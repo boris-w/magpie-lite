@@ -256,7 +256,7 @@ func (s *Server) recalledReasoning(ctx context.Context, p provider.Provider, to 
 // recallMistral is whether p is Mistral's API, which takes an earlier
 // turn's thinking only as a typed part of its content.
 func recallMistral(p provider.Provider) bool {
-	return p.VendorPreset() == "mistral" || p.VendorHost() == "api.mistral.ai"
+	return p.Preset == "mistral" || p.Host() == "api.mistral.ai"
 }
 
 // sameBytes is whether a and b are the one slice: editMessages gives the

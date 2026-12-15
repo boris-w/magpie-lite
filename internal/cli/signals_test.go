@@ -3,15 +3,11 @@
 package cli
 
 import (
-	"context"
 	"os"
 	"os/signal"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/yetone/magpie/internal/proc"
 )
 
 // deaths records what the signal handler would die of, and takes the
@@ -100,86 +96,4 @@ func TestOwnSignalsKeepsHangUp(t *testing.T) {
 	ownSignals()
 	send(t, syscall.SIGHUP)
 	diesOf(t, died, syscall.SIGHUP)
-}
-
-// a command ending itself on Ctrl+C is left to, even when it is done by the
-// time the probes are ended (which can take a moment): that it was there is
-// asked first
-func TestInterruptWhileEndingProbes(t *testing.T) {
-	died := deaths(t, os.Interrupt)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	proc.ProbeContext(ctx, "true") // never run: EndProbes waits a while on it
-	endProbesOnSignal()
-	_, stop := interruptContext()
-	send(t, syscall.SIGINT)
-	time.Sleep(300 * time.Millisecond) // the handler is ending the probes
-	stop()                             // and the command is done
-	select {
-	case s := <-died:
-		t.Fatalf("magpie died of %v in a command ending itself on Ctrl+C", s)
-	case <-time.After(2 * time.Second):
-	}
-}
-
-// the TUI asks CLIs while it loads, before bubbletea listens for signals:
-// one then is still magpie's, which ends those probes, and the TUI takes the
-// signals once it is ready
-func TestTUIKeepsSignalsWhileLoading(t *testing.T) {
-	died := deaths(t, syscall.SIGTERM)
-	theirs := make(chan os.Signal, 1) // bubbletea's, once it runs
-	signal.Notify(theirs, syscall.SIGTERM)
-	defer signal.Stop(theirs)
-	old := tuiRun
-	tuiRun = func(ready func()) error {
-		send(t, syscall.SIGTERM) // while loading
-		diesOf(t, died, syscall.SIGTERM)
-		<-theirs
-		ready()
-		send(t, syscall.SIGTERM) // once running
-		<-theirs
-		livesOn(t, died, "while the TUI quits on it its own way")
-		return nil
-	}
-	defer func() { tuiRun = old }()
-	endProbesOnSignal()
-	if err := runTUI(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// a signal writes the session index before magpie dies of it: `magpie web`
-// or `serve` ended by a service manager or a terminal's Ctrl+C kept none of
-// a scan's last minute, so the next start read those files again; an index
-// that won't write doesn't hold the signal past saveOnSignal
-func TestSignalSavesTheSessionIndex(t *testing.T) {
-	died := deaths(t, syscall.SIGTERM)
-	oldSave, oldWait := sessionsSaved, saveOnSignal
-	t.Cleanup(func() { sessionsSaved, saveOnSignal = oldSave, oldWait })
-	// both set before the handler runs, never between signals: a signal
-	// sent to oneself is no ordering the race detector sees
-	saved := make(chan struct{}, 1)
-	stuck := make(chan struct{})
-	t.Cleanup(func() { close(stuck) })
-	var stalls atomic.Bool
-	sessionsSaved = func() {
-		if stalls.Load() {
-			<-stuck
-			return
-		}
-		saved <- struct{}{}
-	}
-	saveOnSignal = time.Second
-	endProbesOnSignal()
-	send(t, syscall.SIGTERM)
-	diesOf(t, died, syscall.SIGTERM)
-	select {
-	case <-saved:
-	default:
-		t.Fatal("died without the session index saved")
-	}
-
-	stalls.Store(true)
-	send(t, syscall.SIGTERM)
-	diesOf(t, died, syscall.SIGTERM) // saveOnSignal's 1s, inside diesOf's 3s
 }

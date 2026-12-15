@@ -22,8 +22,4 @@ func TestProviderSetErrors(t *testing.T) {
 	if err := applyPairs(&p, []string{"errors=loud"}); err == nil || !p.PassErrors {
 		t.Fatalf("errors=loud taken: %v", err)
 	}
-	a := provider.Provider{ID: "codex", Name: "Codex", Account: &provider.Account{}, Chat: "https://x/v1"}
-	if err := applyPairs(&a, []string{"errors=pass"}); err == nil || a.PassErrors {
-		t.Fatalf("an account took errors=pass: %v", err)
-	}
 }

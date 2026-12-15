@@ -53,9 +53,7 @@ const thinkingRefusedMost = 1 << 14
 // thinkingOwner is who a refusal is remembered for: the provider, and the
 // account signed in to it.
 func thinkingOwner(p provider.Provider) string {
-	if p.Account != nil {
-		return p.ID + "\x00" + p.Account.User
-	}
+
 	return p.ID
 }
 
@@ -293,7 +291,7 @@ func withoutForeignThinking(p provider.Provider, body []byte) []byte {
 		return body
 	}
 	model := modelOf(body)
-	if anthropicReplaysThinking(p.VendorHost(), model) || p.VendorHost() != "api.anthropic.com" && !anthropicModel.MatchString(model) {
+	if anthropicReplaysThinking(p.Host(), model) || p.Host() != "api.anthropic.com" && !anthropicModel.MatchString(model) {
 		return body
 	}
 	return withoutThinkingBlocks(body, func(_, _ int, b gjson.Result) bool {

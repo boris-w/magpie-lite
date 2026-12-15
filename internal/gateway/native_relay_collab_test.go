@@ -185,9 +185,7 @@ func TestSealsItsOwnIsOpenAIOnly(t *testing.T) {
 	}{
 		{"OpenAI's API", provider.Provider{ID: "openai", Responses: "https://api.openai.com/v1"}, true},
 		{"Azure", provider.Provider{ID: "az", Responses: "https://x.openai.azure.com/openai/v1"}, true},
-		{"a ChatGPT account", provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex"}}, true},
 		{"a relay", provider.Provider{ID: "ucloud", Responses: "https://api.modelverse.cn/v1"}, false},
-		{"a Grok account", provider.Provider{ID: "grok", Account: &provider.Account{Agent: "grok"}, Responses: "https://api.x.ai/v1"}, false},
 	} {
 		if got := sealsItsOwn(tc.p); got != tc.own {
 			t.Errorf("%s: sealsItsOwn %v, want %v", tc.name, got, tc.own)

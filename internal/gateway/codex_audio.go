@@ -20,7 +20,7 @@ import (
 // codexAudioAccount is whether p is a Codex ChatGPT account, whose backend
 // reads input_audio in Codex's shape.
 func codexAudioAccount(p provider.Provider) bool {
-	return p.Account != nil && p.Account.Agent == "codex"
+	return false
 }
 
 // codexAudio is a Responses body for a Codex account with each input_audio

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -20,7 +19,7 @@ import (
 // (KeptOnly), gives what was read last instead (quota_clock.go).
 func Quotas(ctx context.Context) []SubscriptionQuota {
 	subs, plans, balances := quotas(timedRead(ctx, time.Now()))
-	return withSignInEnds(cardsServed(subs, plans, balances, LastServed()), time.Now())
+	return cardsServed(subs, plans, balances, LastServed())
 }
 
 // InProviderOrder is qs in the order the user put the providers in on the
@@ -49,8 +48,7 @@ func InProviderOrder(qs []SubscriptionQuota) []SubscriptionQuota {
 // whose allowance runs out and starts again, which is what magpie quota
 // wait waits on; no key's balance is asked for.
 func Allotted(ctx context.Context) []SubscriptionQuota {
-	plans, subs := seatCards(PlanQuotas(ctx), SubscriptionUsage(ctx))
-	return append(withAccountNames(subs), withKeyNames(plans)...)
+	return withKeyNames(PlanQuotas(ctx))
 }
 
 func quotas(ctx context.Context) (subs, plans, balances []SubscriptionQuota) {
@@ -60,9 +58,8 @@ func quotas(ctx context.Context) (subs, plans, balances []SubscriptionQuota) {
 	go func() { b <- KeyBalances(ctx) }()
 	go func() { p <- PlanQuotas(ctx) }()
 	go func() { r <- RemoteCards(ctx) }()
-	plans, subs = seatCards(<-p, SubscriptionUsage(ctx))
-	subs, balances = WithImageLane(withAccountNames(subs), time.Now()), withKeyNames(<-b)
-	plans = withKeyNames(plans)
+	plans = withKeyNames(<-p)
+	balances = withKeyNames(<-b)
 	// a remote magpie's cards, each after this computer's of its kind
 	for _, q := range <-r {
 		switch q.Kind {
@@ -115,17 +112,8 @@ type Quota struct {
 	// "auto", over when "off", either when "".
 	Until *time.Time `json:"until,omitempty"`
 	Renew string     `json:"renew,omitempty"`
-	// SignInEnds is SubscriptionQuota's: when a Claude account's sign-in
-	// ends, set only within a week of it or past it.
-	SignInEnds *time.Time `json:"signInEnds,omitempty"`
 	// Resets are a Codex account's rate-limit resets, when it holds any.
 	Resets *ResetCredits `json:"resets,omitempty"`
-	// ResetsUsed are the Codex account's resets magpie spent, newest
-	// first, by itself or by hand (codex_resets_used.go)
-	ResetsUsed []ResetUse `json:"resetsUsed,omitempty"`
-	// Actions are the buttons a plugin's card names, which `magpie quota
-	// action` runs (SubscriptionQuota.Actions).
-	Actions []plugin.UsageAction `json:"actions,omitempty"`
 	// LastServedAt is when the account, plan or key last answered a
 	// request through the gateway, nil when it hasn't in the last 30 days
 	// (served.go); Last is on the latest of them (#570).
@@ -227,7 +215,7 @@ var ReckonHolds func(qs []SubscriptionQuota, now time.Time) []SubscriptionQuota
 // QuotaReport is Quotas as Quota, the reset times made absolute from now.
 func QuotaReport(ctx context.Context, now time.Time) []Quota {
 	subs, plans, balances := quotas(ctx)
-	return withServed(quotaReport(withSignInEnds(subs, now), plans, balances, now), LastServed())
+	return withServed(quotaReport(subs, plans, balances, now), LastServed())
 }
 
 // KeptQuotaReport is QuotaReport from what was last read (CachedCards),
@@ -279,7 +267,7 @@ func cardsReport(subs, plans, balances []SubscriptionQuota, now time.Time, holds
 	}{{"subscription", subs}, {"plan", plans}, {"balance", balances}} {
 		for _, q := range g.qs {
 			r := Quota{Provider: q.Provider, Name: q.Name, Kind: g.kind, Plan: q.Plan, User: q.User, AsOf: q.AsOf, ReadAt: q.ReadAt, ReadDeferred: q.ReadDeferred, ReadWhenAsked: q.ReadWhenAsked, ReadError: q.ReadError,
-				Windows: []QuotaSpan{}, Balance: q.Balance, BalanceSplit: q.BalanceSplit, SharedBalance: q.SharedBalance, CreditsPool: q.CreditsPool, Error: q.Error, Until: q.Until, Renew: q.Renew, SignInEnds: q.SignInEnds, Resets: q.Resets, ResetsUsed: q.ResetsUsed, Actions: q.Actions, From: q.From, Alias: q.Alias, Seat: q.Seat, Pin: pins.pin(q)}
+				Windows: []QuotaSpan{}, Balance: q.Balance, BalanceSplit: q.BalanceSplit, SharedBalance: q.SharedBalance, CreditsPool: q.CreditsPool, Error: q.Error, Until: q.Until, Renew: q.Renew, Resets: q.Resets, From: q.From, Alias: q.Alias, Seat: q.Seat, Pin: pins.pin(q)}
 			// a pool's own windows stand in for the models' drawing on it,
 			// as the usage page shows them
 			for _, w := range PooledWindows(q.Windows) {

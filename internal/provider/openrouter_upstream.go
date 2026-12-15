@@ -45,9 +45,7 @@ const OpenRouterHost = "openrouter.ai"
 // OpenRouter: a key's provider with an API at openrouter.ai. Not a plugin's,
 // whose requests its own fetch sends.
 func (p Provider) PicksUpstream() bool {
-	if p.Account != nil {
-		return false
-	}
+
 	for _, proto := range []Protocol{Chat, Responses, Anthropic} {
 		if HostOf(p.Base(proto)) == OpenRouterHost {
 			return true
@@ -83,14 +81,6 @@ func CleanUpstream(v string) (string, error) {
 		return "", fmt.Errorf("%q is no provider of OpenRouter's: give its slug, as deepinfra or deepinfra/fp4", v)
 	}
 	return v, nil
-}
-
-// SetModelUpstream sends a provider's model, spelt "provider/model", to the
-// upstream slug at OpenRouter; "" gives it OpenRouter's own choice back.
-// Only an OpenRouter provider's model takes one (PicksUpstream).
-func SetModelUpstream(ref, slug string) error {
-	_, err := setModelUpstream(ref, slug)
-	return err
 }
 
 func setModelUpstream(ref, slug string) (bool, error) {
@@ -130,7 +120,7 @@ func (p Provider) UpstreamOf(ctx context.Context, to Protocol) string {
 	if to != Chat && to != Responses && to != Anthropic {
 		return ""
 	}
-	if p.Account != nil || HostOf(p.Base(to)) != OpenRouterHost {
+	if HostOf(p.Base(to)) != OpenRouterHost {
 		return ""
 	}
 	return ModelUpstream(p.ID, p.modelOf(ctx))

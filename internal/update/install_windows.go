@@ -82,17 +82,6 @@ func webViewDefault(exe string) string {
 	return filepath.Join(a, filepath.Base(exe))
 }
 
-// hide gives p the hidden attribute, which Explorer leaves out of view.
-func hide(p string) {
-	u, err := windows.UTF16PtrFromString(p)
-	if err != nil {
-		return
-	}
-	if a, err := windows.GetFileAttributes(u); err == nil {
-		windows.SetFileAttributes(u, a|windows.FILE_ATTRIBUTE_HIDDEN)
-	}
-}
-
 // installKey holds InstallLocation, the folder the user chose to install
 // magpie in (Settle). Uninstall removes it. A var so the test writes a
 // key of its own.
@@ -144,29 +133,4 @@ func writeDeclined(exe string) error {
 	}
 	defer k.Close()
 	return k.SetStringValue(declinedValue, exe)
-}
-
-// ForgetInstallDir takes out the record of the folder magpie was
-// installed in, and of a copy kept uninstalled, and its key once nothing
-// else is in it.
-func ForgetInstallDir() error {
-	k, err := registry.OpenKey(registry.CURRENT_USER, installKey, registry.SET_VALUE|registry.QUERY_VALUE)
-	if err != nil {
-		return nil
-	}
-	err = k.DeleteValue("InstallLocation")
-	if derr := k.DeleteValue(declinedValue); derr != nil && derr != registry.ErrNotExist && (err == nil || err == registry.ErrNotExist) {
-		err = derr
-	}
-	n, _ := k.Stat()
-	k.Close()
-	if err != nil && err != registry.ErrNotExist {
-		return err
-	}
-	if n != nil && n.ValueCount == 0 && n.SubKeyCount == 0 {
-		if err := registry.DeleteKey(registry.CURRENT_USER, installKey); err != nil && err != registry.ErrNotExist {
-			return err
-		}
-	}
-	return nil
 }

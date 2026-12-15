@@ -123,48 +123,6 @@ func TestUnfence(t *testing.T) {
 	}
 }
 
-// Moving the schema into instructions must not lose the client's JSON
-// requirement, and buffering its text must preserve reasoning, usage and IDs.
-func TestStructuredOutputFenceAfterSystemFallback(t *testing.T) {
-	const memory = "{\"raw_memory\":\"Keep ``` examples\",\"rollout_summary\":\"test\"}"
-	for _, stream := range []bool{false, true} {
-		t.Run(map[bool]string{false: "whole", true: "streamed"}[stream], func(t *testing.T) {
-			req := (&Request{Model: "m", Stream: stream, Format: &Format{Type: "json_object"}}).inSystem()
-			input := []Event{
-				{Kind: KStart, MsgID: "resp_fence"},
-				{Kind: KThink, Text: "reasoning"},
-				{Kind: KText, Text: "``"},
-				{Kind: KText, Text: "`json\n" + memory},
-				{Kind: KUsage, Usage: Usage{Input: 5, Output: 8}},
-				{Kind: KText, Text: "\n```"},
-				{Kind: KStop, Stop: "stop"},
-			}
-			ch := make(chan Event, len(input))
-			for _, ev := range input {
-				ch <- ev
-			}
-			close(ch)
-			rec := httptest.NewRecorder()
-			var u Usage
-			code, failed := relayStatus(rec, provider.Responses, "fixture", req, ch, &u, func() {})
-			if code != 200 || failed != "" {
-				t.Fatalf("status %d: %s", code, failed)
-			}
-			out := rec.Body.String()
-			if got := responsesText(t, out, stream); got != memory {
-				t.Fatalf("text = %q, want %q", got, memory)
-			}
-			res, err := compactReply([]byte(out))
-			if err != nil || messageText(res) != memory || res.Status != "completed" {
-				t.Fatalf("final reply: %+v, error %v", res, err)
-			}
-			if !strings.Contains(out, "reasoning") || u.ResponseID != "resp_fence" || u.Input != 5 || u.Output != 8 {
-				t.Fatalf("metadata lost: usage %+v, reply %s", u, out)
-			}
-		})
-	}
-}
-
 func TestStructuredOutputFencePreservesIncompleteReplies(t *testing.T) {
 	const partial = "```json\n{\"raw_memory\":"
 	for _, failed := range []bool{false, true} {

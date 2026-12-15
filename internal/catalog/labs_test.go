@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 )
 
@@ -37,55 +36,6 @@ func useCatalogs(t *testing.T, api, labs string) {
 		}
 	}
 	Reset()
-}
-
-// A model models.dev keeps under its lab alone is still known: an account
-// or a vendor's list that has Claude Mythos 5.1 gets its name, 1M window,
-// reply limit, thinking and images from the lab file, and Mythos 5's
-// levels, the newest of its family any provider gives (iebb on Discord).
-func TestLabOnlyModelIsKnown(t *testing.T) {
-	useCatalogs(t, claudeAPI10_27, claudeLabs10_27)
-	for _, m := range Provider("anthropic") {
-		if m.ID == "claude-mythos-5-1" {
-			t.Fatal("fixture: models.dev's anthropic list has Mythos 5.1 again")
-		}
-	}
-	const id = "claude-mythos-5-1"
-	if got := NameOf(id); got != "Claude Mythos 5.1" {
-		t.Errorf("NameOf = %q", got)
-	}
-	if got := ContextOf(id); got != 1_000_000 {
-		t.Errorf("ContextOf = %d", got)
-	}
-	if got := OutputOf(id); got != 128_000 {
-		t.Errorf("OutputOf = %d", got)
-	}
-	if !Thinks(id) || !SeesImages(id) {
-		t.Errorf("Thinks %v, SeesImages %v", Thinks(id), SeesImages(id))
-	}
-	want := EffortsOf("claude-mythos-5")
-	if len(want) == 0 {
-		t.Fatal("fixture: Mythos 5 has no levels")
-	}
-	if got := EffortsOf(id); !slices.Equal(got, want) {
-		t.Errorf("EffortsOf = %v, want Mythos 5's %v", got, want)
-	}
-	// a vendor prefix and Claude Code's [1m] reach it as they reach any
-	for _, as := range []string{"anthropic/claude-mythos-5-1", "claude-mythos-5-1[1m]"} {
-		if got := ContextOf(as); got != 1_000_000 {
-			t.Errorf("ContextOf(%q) = %d", as, got)
-		}
-	}
-
-	d := Describe(id, "")
-	if d.Name != "Claude Mythos 5.1" || d.Context != 1_000_000 || d.Output != 128_000 ||
-		!d.Reasoning || !slices.Equal(d.Efforts, want) || !d.Images || d.Released != "2026-09-01" ||
-		d.Temperature == nil || *d.Temperature || d.Price != nil {
-		t.Errorf("Describe = %+v", d)
-	}
-	if d := Describe(id, "Mythos (account)"); d.Name != "Mythos (account)" {
-		t.Errorf("Describe kept no list name: %q", d.Name)
-	}
 }
 
 // A model a provider lists keeps what providers say of it: its lab file

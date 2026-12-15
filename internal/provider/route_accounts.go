@@ -1,10 +1,5 @@
 package provider
 
-import (
-	"slices"
-	"strings"
-)
-
 // Which of a provider's accounts or keys a model goes to. The gateway's
 // routing (gateway/fallback.go, perKeyEvery) and magpie's own test of a
 // model (test.go) both take them from here, so a test asks the account
@@ -12,109 +7,6 @@ import (
 // models tested every one of them with its first account, and a model
 // only another account serves failed a test the gateway answered (#4992,
 // scutken).
-
-// AccountOn is one of a signed-in provider's accounts a request may take:
-// Own is the one the agent is signed in to, Rank its place in the user's
-// order.
-type AccountOn struct {
-	Provider
-	Own  bool
-	Rank int
-}
-
-// AccountsOn are the accounts of p (signed in: p.Account) a request may
-// take, in the user's order: the one signed in to, unless the user paused
-// it for the others on (#263), then the others on; kept signed in to an
-// account of the user's choosing, the one signed in to stands at its own
-// place in the order, not first (#524).
-func (p Provider) AccountsOn() []AccountOn { return p.accountsOrdered(p.AlsoOn()) }
-
-// accountsOrdered is AccountsOn with p's other accounts on, also, read
-// already.
-func (p Provider) accountsOrdered(also []Provider) []AccountOn {
-	var all []AccountOn
-	if len(also) == 0 || !p.OwnPaused() {
-		all = append(all, AccountOn{Provider: p, Own: true})
-	}
-	for i, q := range also {
-		all = append(all, AccountOn{Provider: q, Rank: i + 1})
-	}
-	if ranks := p.LoginRanks(); ranks != nil {
-		at := func(a AccountOn) int {
-			if r, ok := ranks[strings.ToLower(a.Account.User)]; ok {
-				return r
-			}
-			return len(ranks)
-		}
-		slices.SortStableFunc(all, func(a, b AccountOn) int { return at(a) - at(b) })
-		for i := range all {
-			all[i].Rank = i
-		}
-	}
-	return all
-}
-
-// AccountsFor are p's accounts on (AccountsOn) as routing takes them for
-// model: out, those it goes over; left, those whose own list (their plan)
-// leaves the model out, tried only after them; barred, those the user set
-// not to serve it (AccountModels, #474), then those held reports held
-// back (the gateway's usage caps; nil holds none). An account whose list
-// lacks the model would only answer 400, so it is in out only when no
-// account lists it (by the vendor's own id: an account's list names its
-// models by theirs, not by one the user lists one by). A list older than
-// the model, as magpie knows it (Account.listLags), is unknown, not a
-// plan without it: that account is in out.
-func (p Provider) AccountsFor(model string, held func(AccountOn) bool) (out, left, barred []AccountOn) {
-	all := slices.DeleteFunc(p.AccountsOn(), func(a AccountOn) bool {
-		if p.AccountServes(a.Account.User, model) {
-			return false
-		}
-		barred = append(barred, a)
-		return true
-	})
-	if held != nil {
-		all = slices.DeleteFunc(all, func(a AccountOn) bool {
-			if !held(a) {
-				return false
-			}
-			barred = append(barred, a)
-			return true
-		})
-	}
-	own := p.OwnModelID(model)
-	var lacking []AccountOn
-	for _, a := range all {
-		// a model the vendor refused the account lately as one its plan
-		// doesn't serve (Copilot's model_not_supported, copilotRefused)
-		// is not its, whatever its list says: it is asked only after
-		// those that list it, as one whose list lacks it (#9749)
-		if a.Account.Lists(own) && !a.Account.refused(own) {
-			out = append(out, a)
-		} else {
-			lacking = append(lacking, a)
-		}
-	}
-	if len(out) == 0 {
-		return all, nil, barred
-	}
-	// a list older than the model says nothing of it (listLags): such an
-	// account is asked as one that lists it, at its own place in the order
-	listing := slices.Clone(out)
-	lags := map[int]bool{}
-	for _, a := range lacking {
-		if !a.Account.refused(own) && a.Account.listLags(own, listing) {
-			lags[a.Rank] = true
-		} else {
-			left = append(left, a)
-		}
-	}
-	if len(lags) > 0 {
-		out = slices.DeleteFunc(slices.Clone(all), func(a AccountOn) bool {
-			return !lags[a.Rank] && !slices.ContainsFunc(listing, func(o AccountOn) bool { return o.Rank == a.Rank })
-		})
-	}
-	return out, left, barred
-}
 
 // KeyOn is one of a provider's keys on, at its place among them (Rank),
 // of how many it has on (Of).
@@ -174,12 +66,4 @@ func (p Provider) KeysFor(model string, held func(KeyOn) bool) (out, unlisted, b
 		out = planless
 	}
 	return out, unlisted, barred, noURL
-}
-
-// refused says the vendor refused the account model lately as one its
-// plan doesn't serve (Account.unusable: a Copilot account's
-// model_not_supported): neither its list nor a list older than the model
-// makes it the model's then.
-func (a *Account) refused(model string) bool {
-	return a != nil && a.unusable != nil && a.unusable(model)
 }

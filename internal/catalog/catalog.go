@@ -23,7 +23,6 @@ import (
 	"unicode"
 
 	"github.com/yetone/magpie/internal/appdir"
-	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -1025,12 +1024,6 @@ func Sync(ctx context.Context) error {
 	return syncLock(ctx, false)
 }
 
-// SyncIfMissing is Sync, but returns nil if a catalog already exists once the
-// lock is acquired.
-func SyncIfMissing(ctx context.Context) error {
-	return syncLock(ctx, true)
-}
-
 func syncLock(ctx context.Context, onlyIfMissing bool) error {
 	select {
 	case <-ctx.Done():
@@ -1676,20 +1669,6 @@ func Spelling(id string) string {
 	return normal[SameModel(id)]
 }
 
-// Named gives a model the list names by its id alone the name models.dev
-// knows it by (NameOf), so one model reads the same under every provider:
-// a GLM Coding Plan's glm-5-turbo, which Zhipu's catalog doesn't list, is
-// GLM-5-Turbo as ZCode's is; one models.dev doesn't name has the name its
-// maker's way of naming gives it (NameFor). A name the list gives that is
-// the maker's written another way (respelled) is the maker's: Codex's
-// "GPT-6.2-Sol" is GPT-6.2 Sol. Its id, and where requests go, stay as
-// they are. A supplemented name shared by different ids falls back to the
-// list's own, or the id.
-// Already named models in reserved count toward collisions but stay as given.
-func Named(ms []Model, reserved ...Model) []Model {
-	return NamedOwned(slices.Clone(ms), reserved...)
-}
-
 // NamedOwned is Named for a list the caller owns, named where it lies: a
 // provider's list fresh from Decorate was copied again whole for its
 // names, 1.2 GB of what a live magpie allocated in two hours.
@@ -1984,18 +1963,6 @@ func Knows(id string) bool {
 	return ContextOf(id) > 0 || len(EffortsOf(id)) > 0 || Thinks(id)
 }
 
-// IsOneOf reports whether the model of this id is one of ids (bare,
-// lowercase), matched as ContextOf and EffortsOf match it: by the id, a
-// relay's rename (codex-gpt-6.1-sol, a tag in brackets), another spelling,
-// or the model the user said it is the same as (UserSame). It is how a
-// rule kept for some models by name reaches them on a relay that renames
-// them.
-func IsOneOf(id string, ids map[string]bool) bool {
-	load()
-	_, ok := lookup(id, ids)
-	return ok
-}
-
 // IsOneLike is IsOneOf for models a rule names by their id rather than a
 // list: whether like takes the model of this id, by the id or any spelling
 // IsOneOf hears (a relay's rename, a tag in brackets, ":official", the
@@ -2006,22 +1973,6 @@ func IsOneLike(id string, like func(bare string) bool) bool {
 	load()
 	_, ok := lookupBy(bareID(id), func(b string) (bool, bool) { return true, like(b) }, true, true)
 	return ok
-}
-
-// KnowsAsWritten is Knows without another spelling (normalFor): the
-// usage report sends a model's id only when models.dev knows it as
-// written, so an id a user typed that only folds into a known one
-// ("Kimi K3.1 Pro 261024") is not sent.
-func KnowsAsWritten(id string) bool {
-	if contextAs(id, false) > 0 {
-		return true
-	}
-	load()
-	if e, _ := lookupAs(id, efforts, false); len(e) > 0 {
-		return true
-	}
-	v, _ := lookupAs(id, thinks, false)
-	return v
 }
 
 // Lists reports whether models.dev lists a model by this very id (its
@@ -3262,79 +3213,6 @@ func Providers() []string {
 	return ids
 }
 
-// CodexHome is where Codex CLI keeps its state: $CODEX_HOME, else ~/.codex.
-func CodexHome() string { return appdir.CodexHome() }
-
-// CodexModelsCache is the model list Codex CLI keeps, under CodexHome.
-func CodexModelsCache() string { return filepath.Join(CodexHome(), "models_cache.json") }
-
-// Codex returns the models Codex itself lists, straight from the cache the
-// Codex CLI writes; there is no compiled-in list to fall back to.
-func Codex() []Model { return slices.Clone(CodexShared()) }
-
-// CodexShared is Codex's list without a copy, for a caller that only
-// reads it: the effort field asks for it on every poll.
-func CodexShared() []Model {
-	out, _ := filememo.Read("codex models", CodexModelsCache(), parseCodex)
-	return out
-}
-
-func parseCodex(b []byte) ([]Model, error) {
-	var cache struct {
-		ETag   string `json:"etag"`
-		Models []struct {
-			Slug        string   `json:"slug"`
-			DisplayName string   `json:"display_name"`
-			Description string   `json:"description"`
-			Visibility  string   `json:"visibility"`
-			Priority    int      `json:"priority"`
-			Input       []string `json:"input_modalities"`
-			Levels      []struct {
-				Effort string `json:"effort"`
-			} `json:"supported_reasoning_levels"`
-			Context int `json:"context_window"`
-			Max     int `json:"max_context_window"`
-		} `json:"models"`
-	}
-	if err := json.Unmarshal(b, &cache); err != nil || len(cache.Models) == 0 {
-		return nil, err
-	}
-	sort.SliceStable(cache.Models, func(i, j int) bool { return cache.Models[i].Priority < cache.Models[j].Priority })
-	var out []Model
-	for _, m := range cache.Models {
-		if m.Visibility == "hide" || MagpieAdded(cache.ETag, m.Slug, m.Description) {
-			continue
-		}
-		// the window Codex holds a conversation to (272K on a ChatGPT
-		// plan), which models.dev's input limit for the id, OpenAI's
-		// API's (gpt-5.5's 922K), would otherwise stand in for
-		mm := Model{ID: m.Slug, Name: m.DisplayName, Provider: "openai", ImageInput: imageInput(m.Input), Context: Window(m.Context),
-			InputModalities: Kinds(m.Input)}
-		if m.Max > m.Context && m.Context > 0 {
-			mm.MaxContext = m.Max
-		}
-		if mm.ImageInput != nil {
-			mm.Images = *mm.ImageInput
-		}
-		for _, l := range m.Levels {
-			mm.Efforts = append(mm.Efforts, l.Effort)
-		}
-		out = append(out, mm)
-	}
-	return out, nil
-}
-
-// MagpieAdded reports whether an entry of Codex's models_cache.json is one
-// of magpie's, not Codex's own: the list Codex keeps is the one it was last
-// handed, and handed through the gateway it has magpie's models in it too
-// ("group/semantic", "deepseek/deepseek-v4", "codex/gpt-5.5" — magpie's ids,
-// which Codex's slugs never look like). Read back as Codex's own, they were
-// listed under OpenAI, and kept there after Codex was routed elsewhere.
-func MagpieAdded(etag, slug, description string) bool {
-	return strings.HasSuffix(description, " via magpie") ||
-		strings.Contains(etag, "+magpie-") && strings.Contains(slug, "/")
-}
-
 // EffortRank orders the reasoning levels agents and vendors name, weakest
 // first.
 var EffortRank = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
@@ -3382,14 +3260,4 @@ func NearestEffort(want string, levels []string) string {
 		}
 	}
 	return best
-}
-
-// Efforts returns the reasoning levels a model supports, if known.
-func Efforts(models []Model, id string) []string {
-	for _, m := range models {
-		if m.ID == id && len(m.Efforts) > 0 {
-			return m.Efforts
-		}
-	}
-	return nil
 }

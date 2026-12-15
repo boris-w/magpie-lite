@@ -103,21 +103,6 @@ func (p *Provider) azureEndpoints() {
 	}
 }
 
-// asAzure makes a provider brought from another app the Azure preset's,
-// its endpoints on the resource's v1 API.
-func asAzure(p Provider) Provider {
-	pr := Preset(AzurePreset)
-	p.Preset, p.Icon, p.Catalog, p.Website, p.KeysURL = pr.ID, pr.Icon, pr.Catalog, pr.Website, pr.KeysURL
-	if p.ID == "" || p.ID == "default" {
-		p.ID = pr.ID
-	}
-	if n := strings.ToLower(p.Name); n == "" || n == "default" || n == "azure" {
-		p.Name = pr.Name
-	}
-	p.azureEndpoints()
-	return p
-}
-
 // azureDeploymentsVersion is the api-version the data plane's list of
 // deployments is asked with: later versions dropped the list, this one
 // still answers a key.

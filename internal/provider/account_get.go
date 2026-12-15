@@ -38,15 +38,6 @@ import (
 // on a connection dialled for it alone (netproxy.Fresh), never the pool's
 // next one. A read that fails again is told as the second try failed.
 
-// accountTry is how long one try waits for its answer to begin. Two tries
-// and the pause between fit in a read's subscriptionTimeout; the backend
-// answers a usage read in about a second.
-var accountTry = 8 * time.Second
-
-// accountRetryPause is the pause before the second try, up to twice it
-// with jitter, so accounts failed in one burst don't dial again as one.
-var accountRetryPause = 250 * time.Millisecond
-
 // accountGet sends an account's GET to url with token and headers, and
 // gives the answer, whatever its status, or the second try's error.
 func accountGet(ctx context.Context, url, token string, headers map[string]string) (*http.Response, error) {
@@ -62,6 +53,10 @@ func accountGet(ctx context.Context, url, token string, headers map[string]strin
 	}
 	return accountTryGet(netproxy.Fresh(ctx), url, token, headers)
 }
+
+// accountRetryPause is the pause before the second try, up to twice it
+// with jitter, so accounts failed in one burst don't dial again as one.
+var accountRetryPause = 250 * time.Millisecond
 
 // accountTryGet is one try: its answer, read under ctx, or why none came
 // within accountTry.
@@ -105,6 +100,11 @@ func wayFailed(ctx context.Context, err error) bool {
 	var ci x509.CertificateInvalidError
 	return !errors.As(err, &cv) && !errors.As(err, &ua) && !errors.As(err, &hn) && !errors.As(err, &ci)
 }
+
+// accountTry is how long one try waits for its answer to begin. Two tries
+// and the pause between fit in a read's subscriptionTimeout; the backend
+// answers a usage read in about a second.
+var accountTry = 8 * time.Second
 
 // cancelOnClose ends a try's context once its answer's body is closed.
 type cancelOnClose struct {

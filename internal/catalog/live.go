@@ -314,14 +314,6 @@ func LiveServing(provider, serves string) []Model {
 	return out
 }
 
-// LiveKinded is whether the provider's fetched list was saved since lists
-// keep the models made for other APIs (Model.Serves): one saved before
-// left them out, and is fetched again once to have them (#5339).
-func LiveKinded(provider string) bool {
-	f, err := readLive(provider)
-	return err == nil && f.Kinded
-}
-
 // LiveOutdated is whether the provider's fetched list was saved under
 // rules older than the fetch's now, and is fetched again once: a list
 // saved before lists kept the models made for other APIs (LiveKinded),
@@ -479,58 +471,6 @@ func SaveLive(provider, base string, models []Model) error {
 	return saveLive(provider, base, "", models, nil)
 }
 
-// SaveLiveAsked is SaveLive for a list whose answer depends on what it was
-// asked as (liveFile.Asked), kept beside it for LiveAsked.
-func SaveLiveAsked(provider, base, asked string, models []Model) error {
-	return saveLive(provider, base, asked, models, nil)
-}
-
-// LiveAsked is what the provider's fetched list was asked as
-// (SaveLiveAsked): "" when it wasn't said, or there is no list.
-func LiveAsked(provider string) string {
-	f, err := readLive(provider)
-	if err != nil {
-		return ""
-	}
-	return f.Asked
-}
-
-// LiveSince is when the provider's fetched list first had model, as far
-// as magpie kept it: since the first save that listed it, or, for a list
-// saved before that was kept, since that list's own fetch (no earlier
-// one is known). ok is false when the list doesn't have it, or there is
-// none.
-func LiveSince(provider, model string) (since time.Time, ok bool) {
-	f, err := readLive(provider)
-	if err != nil || !slices.ContainsFunc(f.Models, func(m Model) bool { return m.ID == model }) {
-		return time.Time{}, false
-	}
-	if t, ok := f.Since[model]; ok {
-		return t, true
-	}
-	return f.Fetched, true
-}
-
-// LiveNewest is when the newest model in provider's list was first in it
-// (LiveSince); zero when there is no list.
-func LiveNewest(provider string) time.Time {
-	f, err := readLive(provider)
-	if err != nil {
-		return time.Time{}
-	}
-	var newest time.Time
-	for _, m := range f.Models {
-		t, ok := f.Since[m.ID]
-		if !ok {
-			t = f.Fetched
-		}
-		if t.After(newest) {
-			newest = t
-		}
-	}
-	return newest
-}
-
 // LiveRecent is which models of provider's list were first in it within d
 // before now, other than those of its first save: models its vendor
 // listed lately, which the editor marks new where it has no record yet of
@@ -674,29 +614,6 @@ func Touched() {
 	if Changed != nil {
 		Changed()
 	}
-}
-
-// Fetch asks an endpoint for its models. base is an API base URL of any
-// flavour (…/v1, …/anthropic, …/api); the usual list paths are tried
-// around it. The result keeps the server's order. anthropic sends the
-// Anthropic version header, which the official API requires but which a
-// dual-protocol relay like OpenRouter reads as a request for its
-// Anthropic-flavoured catalog — namespaced, differently named ids.
-func Fetch(ctx context.Context, base, key string, anthropic bool, headers map[string]string) ([]Model, error) {
-	ms, _, err := FetchAt(ctx, base, key, anthropic, headers)
-	return ms, err
-}
-
-// FetchAt is Fetch, and says which URL answered. An OpenAI-style base
-// with a version in its path (…/v1, …/api/plan/v3, …/api/paas/v4,
-// …/v1beta/openai) names the vendor's API as it is and is asked only as
-// written, at base/models: a /v1 is looked for only around a base without
-// one (a bare host, a relay's …/api), where it may have been left out. An
-// Anthropic base is the root /v1/messages is asked at, so /v1/models
-// under it is its own list. When no URL answers, the error names each one
-// asked and what it said.
-func FetchAt(ctx context.Context, base, key string, anthropic bool, headers map[string]string) ([]Model, string, error) {
-	return FetchAtListed(ctx, base, key, anthropic, headers, nil)
 }
 
 // ErrAsked is what FetchAtListed says when every list URL of the base was

@@ -87,9 +87,6 @@ func magpiesOwnAsk(r *http.Request) bool {
 	if on, set := ctx.Value(agentTurnKey{}).(bool); set && !on {
 		return true // ownAsk: search and vision stand-ins
 	}
-	if ctx.Value(titleCheckKey{}) != nil {
-		return true // a title, in the shape it is read in
-	}
 	return r.UserAgent() == RouterAgent // the router's classifier
 }
 

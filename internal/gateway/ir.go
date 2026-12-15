@@ -262,14 +262,6 @@ type Request struct {
 	// buildResponses folds it into the instructions, as the Chat and
 	// Anthropic builds do (#4632).
 	instructionsKept bool
-	// branch, for the Claude bridge, is the session of the run whose
-	// reply made the calls this request answers after another request
-	// did: its run branches off it there (subscriptionBridge.branch).
-	branch *savedSession
-	// runTold, for the Claude bridge, sets what a run started for this
-	// request is told (its tools, magpie's search and answer tools)
-	// before its agent starts, so the first call it reads is named by them
-	runTold func(*subscriptionRun)
 	// told, for the Claude bridge's interactive mode, is a run's being
 	// told the conversation whole, not given it as a transcript
 	// (replaySession), as after Claude Code couldn't go on from one
@@ -1419,10 +1411,6 @@ func budgetOf(effort string) int {
 	}
 	return 10000
 }
-
-// ThinkingBudget is the Anthropic thinking budget the gateway reads an
-// effort level as, for an agent's config that has to name one (ZCode's).
-func ThinkingBudget(effort string) int { return budgetOf(effortOf(effort)) }
 
 // effortOfBudget goes the other way, for Anthropic clients asking others.
 func effortOfBudget(n int) string {

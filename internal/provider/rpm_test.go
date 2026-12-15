@@ -6,7 +6,7 @@ import "testing"
 // provider, within 0–MaxRPMLimit, and 0 takes it off; a subscription's is
 // kept with its picks and is every account's of it.
 func TestSetRPM(t *testing.T) {
-	signIn(t)
+	isolatedKeyHome(t)
 	if err := Save(Provider{ID: "or", Name: "OpenRouter", Key: "k", Models: []string{"m"}, Chat: "http://127.0.0.1:9/v1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -37,24 +37,5 @@ func TestSetRPM(t *testing.T) {
 	}
 	if p, _ := Find("or"); p.MaxRPM != 0 || p.RPMLimit() != 0 {
 		t.Fatalf("off: %d", p.MaxRPM)
-	}
-
-	if err := SetRPM("codex", 30); err != nil {
-		t.Fatal(err)
-	}
-	if s, ok := storedPicks("codex"); !ok || s.MaxRPM != 30 {
-		t.Fatalf("codex's picks: %+v", s)
-	}
-	n := 0
-	for _, a := range All() {
-		if a.ID == "codex" && a.Account != nil {
-			n++
-			if a.RPMLimit() != 30 {
-				t.Fatalf("codex account %s: limit %d", a.Account.User, a.RPMLimit())
-			}
-		}
-	}
-	if n == 0 {
-		t.Fatal("no codex account listed")
 	}
 }

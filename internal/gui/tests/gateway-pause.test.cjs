@@ -48,7 +48,6 @@ function serve(lang, world) {
         : { running: true, mine: true, window: true, url: "http://127.0.0.1:3999", calls: [], groups: [], models: 3 },
     });
     if (url.pathname === "/api/groups") return json({ models: [], groups: [], pools: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/gateway/trace") return json({ mine: false, now: new Date().toISOString(), seq: 1, totals: { requests: 0, rerouted: 0, errors: 0 }, routes: [] });
     if (url.pathname.startsWith("/api/")) return json({});

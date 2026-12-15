@@ -2,6 +2,7 @@ package gui
 
 import (
 	"encoding/json"
+	"github.com/yetone/magpie/internal/settings"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,9 @@ import (
 
 func TestRecentCallBodiesOnDemand(t *testing.T) {
 	sandboxHome(t)
+	if err := settings.Save(settings.Settings{ShowRequestText: true}); err != nil {
+		t.Fatal(err)
+	}
 	long := strings.Repeat("body", 70<<10)
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

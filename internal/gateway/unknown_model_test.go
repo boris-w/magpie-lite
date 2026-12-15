@@ -35,17 +35,3 @@ func TestUnknownModelSaysWhatToAsk(t *testing.T) {
 		t.Fatalf("a provider's name alone was a match: %s", body)
 	}
 }
-
-// A model's display name counts before an id that spells the same words.
-func TestClosestByNameFirst(t *testing.T) {
-	fresh(t)
-	serveOn(t, "a", "ka", []string{"m1"}, &keyed{})
-	serveOn(t, "b", "kb", []string{"space-bunny-old"}, &keyed{})
-	if err := provider.SetModelName("a/m1", "Space Bunny"); err != nil {
-		t.Fatal(err)
-	}
-	got := provider.Closest("space bunny", 3)
-	if len(got) != 2 || got[0] != "a/m1" || got[1] != "b/space-bunny-old" {
-		t.Fatalf("Closest = %v", got)
-	}
-}

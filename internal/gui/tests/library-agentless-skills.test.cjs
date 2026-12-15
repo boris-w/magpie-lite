@@ -1,20 +1,4 @@
-// Run with Node's test runner and Playwright on the module path; see README.md.
-// fenglian980510 on X: in magpie's Docker gateway the Library had MCP and
-// no Skills. A magpie on another computer that adds this one as a provider,
-// with Use its skills and prompts on, takes its skills and prompt sets
-// (GET /v1/magpie/library), so with no agent here, or in gateway mode, the
-// Library has Instructions and Skills beside MCP: the sets and the skills,
-// the line saying who takes them, the box to install one, and nothing of
-// agents (no chips, no agents' own skills, no projects, no Agents list).
-// The page still opens on MCP unless the reader picked another tab. In
-// every language, both engines, the app with no agents at 1100px and a
-// browser in gateway mode at 420px: no sideways scroll, no native select.
-// No backend: the API is faked here.
-// new_niu_ma on X: in the Docker instance the Skills tab had no Update by
-// themselves. Under the list, Advanced holds it with no agent here too
-// (what it fetches again is what the other magpies take), and none of the
-// agents' settings: how and where they get skills, an agent's own by the
-// same name. Switched on, it posts at once, with no sheet about agents.
+// With no local clients, the Skills page still supports managing installed skills.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -27,19 +11,10 @@ const HOME = "/srv/mg";
 const fixture = (st) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
   mcpHub: false, hubPath: "/mcp/magpie/hub/",
-  // in gateway mode this computer's agents are there, and not shown
-  agents: st.gateway ? [{ id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude.json`, instructions: `${HOME}/.claude/CLAUDE.md` }] : [],
-  instructions: {
-    agents: st.gateway ? [{ agent: "claude", name: "Claude Code", on: false, file: `${HOME}/.claude/CLAUDE.md` }] : [],
-    sets: [{ id: "default", name: "", on: true, text: "Be brief." }],
-  },
+  agents: [], foundSkills: [], projects: [],
   skills: [{ name: "pdf", description: "PDFs", kind: "github", agents: [], source: "https://github.com/owner/repo/tree/main/pdf" }],
-  foundSkills: st.gateway ? [{ name: "agent-own", description: "Own", agents: ["claude"] }] : [],
-  projects: st.gateway ? [{ path: `${HOME}/code/app`, skills: { pdf: ["claude"] } }] : [],
   problems: [], foundServers: [], servers: [],
   autoUpdateSkills: !!st.on,
-  // left from agents this page doesn't show: not counted, not asked about
-  ...st.gateway ? { copySkills: true, skillOwnWay: "", sameNameSkills: [{ name: "pdf", same: false, given: ["claude"], path: `${HOME}/.claude/skills/pdf`, libPath: `${HOME}/.magpie/library/skills/pdf` }] } : {},
 });
 
 let I18N;
@@ -68,7 +43,6 @@ function server(lang, st) {
       st.on = body.on;
       return json({ ...fixture(st), result: { changed: [], updated: [] } });
     }
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });
@@ -104,7 +78,7 @@ const pick = async (page, name) => {
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
-  test(engine + ": skills and prompts with no agent", async (t) => {
+  test(engine + ": skills with no local client", async (t) => {
     assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
     I18N = strings().I18N;
     const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || "chromium" }));
@@ -129,14 +103,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await tabs(page).first().waitFor();
 
         // the tabs a client takes from, opened on MCP with none picked
-        assert.deepEqual((await v.locator(".lib-tabs .opt").allTextContents()).map((x) => x.trim().replace(/ · \d+$/, "")), [w("Instructions"), w("Memory"), w("MCP servers"), w("Skills")], `${where}: the tabs`);
+        assert.deepEqual((await v.locator(".lib-tabs .opt").allTextContents()).map((x) => x.trim().replace(/ · \d+$/, "")), [w("MCP servers"), w("Skills")], `${where}: the tabs`);
         assert.equal(await tabName(v), w("MCP servers"), `${where}: opened on`);
 
         // Skills: the skill, who takes it, and nothing of agents
         await pick(page, w("Skills"));
         await page.waitForFunction(() => !!document.querySelector("#view-library .lib-row:not(.lib-hub)"));
         assert.equal(await tabName(v), w("Skills"));
-        assert.equal((await v.locator(".lib-intro").first().textContent()).trim(), w("A magpie on another computer that adds this one as a provider, with Use its skills and prompts on, takes these skills and gives them to its agents."), where);
+        assert.equal((await v.locator(".lib-intro").first().textContent()).trim(), w("No local clients were found. You can still install, edit and update skills here."), where);
         assert.ok((await v.textContent()).includes("pdf"), `${where}: the skill isn't listed`);
         assert.equal(await v.locator(".lib-ag").count(), 0, `${where}: agent chips`);
         let text = await v.textContent();
@@ -162,27 +136,19 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await page.locator(".lib-ownwayask").count(), 0, `${where}: asked about agents' own skills`);
         assert.deepEqual(st.posts, [{ on: true }], where);
 
-        // Instructions: the sets, who takes them, and no Agents list
-        await pick(page, w("Instructions"));
-        await v.locator(".lib-sets").waitFor();
-        assert.equal((await v.locator(".lib-intro").first().textContent()).trim(), w("A magpie on another computer that adds this one as a provider, with Use its skills and prompts on, takes these sets, and its agents read them."), where);
-        text = await v.textContent();
-        for (const gone of [w("None of your agents reads a user-wide instructions file magpie knows."), w("Project instructions"), "Claude Code"]) assert.ok(!text.includes(gone), `${where}: ${gone} is shown`);
-        assert.deepEqual(await sideways(page), [], `${where}: sideways scroll, instructions`);
-
         // the pick is kept: the page opens on it again
         await page.reload();
         // the Library may be the view the page comes back on already
         await page.locator('button[data-view="library"]').waitFor();
         if (!(await v.isVisible())) await page.locator('button[data-view="library"]').click();
-        await v.locator(".lib-sets").waitFor();
-        assert.equal(await tabName(v), w("Instructions"), `${where}: the pick wasn't kept`);
-        // the tabs shown, the side nav's at a wide window, are the same four
+        await v.locator(".lib-skillmore").waitFor();
+        assert.equal(await tabName(v), w("Skills"), `${where}: the pick wasn't kept`);
+        // the tabs shown, the side nav's at a wide window, are the same two
         if (!web) {
           await page.waitForFunction(() => !document.querySelector(".nav-sub .nav-s") || window.navSections);
           await tabs(page).first().waitFor();
           const side = (await tabs(page).allTextContents()).map((x) => x.trim().replace(/\s*(· )?\d+$/, ""));
-          for (const n of [w("Instructions"), w("Memory"), w("MCP servers"), w("Skills")]) assert.ok(side.includes(n), `${where}: no ${n} tab: ${side}`);
+          for (const n of [w("MCP servers"), w("Skills")]) assert.ok(side.includes(n), `${where}: no ${n} tab: ${side}`);
         }
 
         assert.deepEqual(errors, []);

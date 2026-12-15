@@ -4,8 +4,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -191,50 +189,6 @@ func TestLoneTextOnlyMemberRefusingAnImageDoesntRest(t *testing.T) {
 	rec = blindAsk(s, "/v1/responses", codexImage("group/g"))
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "does not support image input") || len(tp.sent()) != 1 {
 		t.Fatalf("a second image: %d %s (tp asked %d times)", rec.Code, rec.Body.String(), len(tp.sent()))
-	}
-}
-
-// aaron0x10's case through a plugin, as CatPaw's: its model gives no
-// modalities, so magpie knows nothing of it from the plugin, and
-// models.dev says a model of its id sees. A user's image it turns away is
-// sent to the group's member that sees; a screenshot in a tool's output is
-// then sent to it omitted.
-func TestPluginMemberThatCantSeeImages(t *testing.T) {
-	tp := &blindUp{name: "plugin"}
-	pid := besideFake(t, "catpawish", tp)
-	noVision(t)
-	if err := os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(catalog.CachePath(), []byte(`{"moonshotai":{"models":{"fake-1":{"id":"fake-1","modalities":{"input":["text","image"]}}}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	catalog.Reset()
-	t.Cleanup(catalog.Reset)
-	vp := &blindUp{name: "vp", sees: true}
-	sv := httptest.NewServer(vp)
-	t.Cleanup(sv.Close)
-	if err := provider.Save(provider.Provider{ID: "vp", Name: "VP", Chat: sv.URL + "/v1", Key: "k", Models: []string{"vm"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := catalog.SaveLive("vp", sv.URL+"/v1", []catalog.Model{{ID: "vm", Images: true, ImageInput: imageInputBool(true)}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := provider.SaveGroup(provider.Group{ID: "g", Name: "G", Members: []string{pid + "/fake-1", "vp/vm"}, Routing: provider.Ordered}); err != nil {
-		t.Fatal(err)
-	}
-	s := New()
-	if in := membersImageInput([]provider.Member{{Provider: mustFind(t, pid), Model: "fake-1"}}); in != nil || s.blindTo(pid, "fake-1", in) {
-		t.Fatalf("the plugin's model is not one magpie takes to see: said %v, blind %v", in, s.blindTo(pid, "fake-1", in))
-	}
-	rec := blindAsk(s, "/v1/responses", codexImage("group/g"))
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "from vp") || len(tp.sent()) != 1 {
-		t.Fatalf("the user's image: %d %s (plugin %d, vp %d)", rec.Code, rec.Body.String(), len(tp.sent()), len(vp.sent()))
-	}
-	// the screenshot goes to it omitted, up front, its place kept
-	rec = blindAsk(s, "/v1/responses", codexScreenshot("group/g"))
-	if got := tp.sent(); rec.Code != 200 || !strings.Contains(rec.Body.String(), "from plugin") || len(vp.sent()) != 1 || len(got) != 2 || strings.Contains(got[1], "aGVsbG8=") {
-		t.Fatalf("a screenshot: %d %s (plugin %d, vp %d)", rec.Code, rec.Body.String(), len(got), len(vp.sent()))
 	}
 }
 

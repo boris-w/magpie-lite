@@ -46,12 +46,6 @@ func nameWords(s string) []string {
 // squashed is s lowercase with only its letters and digits.
 func squashed(s string) string { return strings.Join(nameWords(s), "") }
 
-// Closest lists up to n catalog ids nearest to asked, nearest first: a
-// model whose display name holds asked's words before one whose id does,
-// and the provider's id or name counting only alongside. Nothing when no
-// model's name or id shares a word with it.
-func Closest(asked string, n int) []string { return ClosestIn(Catalog(), asked, n) }
-
 // ClosestIn is Closest among es alone: what a caller may be told of, as a
 // gateway key held to some models is told only those (aiandcloud on X).
 func ClosestIn(es []Entry, asked string, n int) []string {

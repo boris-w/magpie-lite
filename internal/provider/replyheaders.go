@@ -134,14 +134,3 @@ func (p Provider) PassedReplyHeaders(h http.Header) http.Header {
 	}
 	return out
 }
-
-// ReplyHeadersNever are the names and prefixes ReplyHeaderPassable
-// refuses, for the GUI's own check of a list typed (its test holds the
-// two the same).
-func ReplyHeadersNever() (names, prefixes []string) {
-	for k := range replyHeadersNever {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	return names, slices.Clone(replyHeadersNeverPrefix)
-}

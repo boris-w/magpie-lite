@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -38,48 +37,6 @@ func read(t *testing.T, p string) string {
 		t.Fatal(err)
 	}
 	return string(b)
-}
-
-// What the app logs goes to app.log in the system's logs folder, as well
-// as to stderr: the app opened from the Finder had no terminal, and a
-// user asked for its log had none (rayem1w on X).
-func TestStartWritesTheLog(t *testing.T) {
-	t.Cleanup(Stop)
-	path, err := Start("0.1.test", "app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := filepath.Join(appdir.Logs(), Name); path != want || Current() != want {
-		t.Fatalf("Start wrote %q (Current %q), want %q", path, Current(), want)
-	}
-	log.Println("gateway: a line the app logged")
-	got := read(t, path)
-	for _, want := range []string{"magpie 0.1.test started (app, pid", "this log: " + path, "gateway: a line the app logged"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the log has no %q:\n%s", want, got)
-		}
-	}
-	if fi, err := os.Stat(path); err != nil {
-		t.Fatal(err)
-	} else if os.PathSeparator == '/' && fi.Mode().Perm() != 0o600 {
-		t.Errorf("the log is %v, want 0600: it is the user's alone", fi.Mode().Perm())
-	}
-
-	// a second Start (the app opened again in this process) goes on in the
-	// same file
-	if _, err := Start("0.1.test", "panel"); err != nil {
-		t.Fatal(err)
-	}
-	log.Println("after the second start")
-	if got := read(t, path); !strings.Contains(got, "gateway: a line the app logged") || !strings.Contains(got, "after the second start") {
-		t.Errorf("the second start lost a line:\n%s", got)
-	}
-
-	Stop()
-	log.Println("after Stop")
-	if Current() != "" || strings.Contains(read(t, path), "after Stop") {
-		t.Errorf("after Stop the log is still written (Current %q)", Current())
-	}
 }
 
 // The log goes to stderr as well, as before; a stderr that fails (the app

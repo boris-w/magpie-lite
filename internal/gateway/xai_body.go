@@ -42,7 +42,7 @@ import (
 
 // xaiBody shapes body as xAI's own API takes it on proto.
 func xaiBody(p provider.Provider, proto provider.Protocol, body []byte) []byte {
-	if p.VendorHost() != "api.x.ai" {
+	if p.Host() != "api.x.ai" {
 		return body
 	}
 	body = toolsRequiredFilled(body)

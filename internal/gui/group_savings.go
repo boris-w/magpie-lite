@@ -137,7 +137,6 @@ func dearMembers(now time.Time) map[string]dear {
 	// the same provider
 	type freeKey struct {
 		id, key string
-		acct    *provider.Account
 	}
 	frees := map[freeKey]func(string) bool{}
 	for _, g := range provider.Groups() {
@@ -153,7 +152,7 @@ func dearMembers(now time.Time) map[string]dear {
 				continue
 			}
 			seen[key] = true
-			fk := freeKey{m.Provider.ID, m.Provider.Key, m.Provider.Account}
+			fk := freeKey{m.Provider.ID, m.Provider.Key}
 			free := frees[fk]
 			if free == nil {
 				free = m.Provider.FreeModels()

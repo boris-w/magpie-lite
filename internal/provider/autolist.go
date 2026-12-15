@@ -138,7 +138,7 @@ func (p Provider) RefreshInterval() time.Duration {
 // ownList reports whether the provider's list is the user's own provider's
 // to keep: not an account's, a plugin's or a decision-only provider's.
 func (p Provider) ownList() bool {
-	return p.Account == nil && !p.IsPlugin() && !p.DecideOnly()
+	return !p.DecideOnly()
 }
 
 // errNotOwnList is why an account's or a plugin's provider takes neither

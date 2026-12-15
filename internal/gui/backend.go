@@ -7,11 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/catalog"
-	"github.com/yetone/magpie/internal/codexrelay"
-	"github.com/yetone/magpie/internal/edition"
-	"github.com/yetone/magpie/internal/egress"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
@@ -54,12 +50,7 @@ func startBackend() (gw *gateway.Server) {
 	gateway.TellOwner()
 	gw = serveGateway()
 	go watchGateway(backendCtx, gatewayWatch)
-	if !edition.GatewayOnly {
-		// Claude's way out looked up in this process, for its editor, the
-		// line over Providers and the tray, when another magpie serves the
-		// gateway too (egress.Keep: one at a time with the gateway's)
-		go egress.Keep(backendCtx, provider.ClaudeProxies)
-	}
+
 	// the allowances read in the background as often as Settings › Usage
 	// › Advanced says, off unless set (Axel Burks on Discord), until a
 	// handover (reaching.go)
@@ -71,21 +62,7 @@ func startBackend() (gw *gateway.Server) {
 		defer filememo.Hold()()
 		usage.ReadAhead()
 	}()
-	if !edition.GatewayOnly {
-		// Codex's background app-server, restarted when it has the list from
-		// before a change and no codex session is on it (luci)
-		go agent.KeepCodexDaemonCurrent(backendCtx)
-		// the compactions magpie made in Codex's threads written as Codex's
-		// own, so a thread goes on when Codex talks to OpenAI itself
-		go agent.KeepCodexRolloutsPortable(backendCtx)
-		// the Antigravity app on Windows, switched into WSL mode, finds the
-		// distro's config.json on magpie as its own row is (Windows only)
-		go agent.KeepAntigravityWSLFollowed(backendCtx)
-		// memory kept here as the app keeps it, magpie web's and magpie serve
-		// --web's backend too (#7399): read from conversations by the one
-		// serving the gateway
-		memoryKept = keepMemory(backendCtx, served.Load)
-	}
+
 	// Model lists are fetched, never compiled in: whatever the agents can see
 	// comes from the models.dev catalog plus each vendor's own /models answer.
 	// Keep both halves warm without making the user click anything.
@@ -111,11 +88,7 @@ func startBackend() (gw *gateway.Server) {
 		// A signed-in agent's list exists only at the vendor; fill it in the
 		// first time so the picker never shows a stale snapshot.
 		provider.FetchNew(20 * time.Second)
-		if !edition.GatewayOnly {
-			// lists an older magpie wrote into agents' files, without what
-			// it has learnt since (context windows, providers added)
-			agent.SyncCatalog()
-		}
+
 	}()
 	return gw
 }
@@ -183,20 +156,16 @@ func serveGatewayLocked() *gateway.Server {
 	if !gateway.Handover && !gateway.Inherited() {
 		// the Codex relay a magpie quitting left at the port (codexrelay)
 		// lets go of it, finishing the turns it streams
-		if !edition.GatewayOnly {
-			codexrelay.Leave()
-		}
+
 		// another magpie serving it: said on the page when its version
 		// isn't this one's, and quit when it is an older copy of the app
 		// with nothing in flight (gateway_older.go)
 		if o := gateway.ServedBy(); o.Running {
 			// A different installation can use the same port and its own config.
 			// Leave it running, even if it reports an older Magpie version.
-			if edition.GatewayOnly || !otherServes(o) {
-				return nil
-			}
-			// the relay the one quit may have left at the port
-			codexrelay.Leave()
+
+			return nil
+
 		}
 		// a magpie too busy to answer the question in time (a small
 		// server, one starting), or another program, has the port: a

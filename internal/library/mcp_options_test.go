@@ -9,8 +9,8 @@ import (
 // were handed to the program as arguments. They are settings now, an
 // unknown setting-looking word is refused, and -- hands words to the program.
 func TestSplitServerWords(t *testing.T) {
-	cmd, o, err := SplitServerWords([]string{"uvx", "foo", "env=A=B=C", "timeout=30", "agents=alma", "--local"})
-	if err != nil || strings.Join(cmd, " ") != "uvx foo" || o.Env["A"] != "B=C" || *o.Timeout != 30 || !o.HasAgent || !*o.Local {
+	cmd, o, err := SplitServerWords([]string{"uvx", "foo", "env=A=B=C", "timeout=30", "agents=alma"})
+	if err != nil || strings.Join(cmd, " ") != "uvx foo" || o.Env["A"] != "B=C" || *o.Timeout != 30 || !o.HasAgent {
 		t.Fatalf("%v %+v %v", cmd, o, err)
 	}
 	_, o, err = SplitServerWords([]string{"https://x/mcp", "header=Authorization=Bearer abc", "header=Accept: application/json, text/event-stream"})

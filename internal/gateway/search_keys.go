@@ -137,12 +137,6 @@ func searchKeyOrder(a provider.SearchAPI, keys []string, now time.Time) []int {
 	return append(order, resting...)
 }
 
-// forgetSearchKeys forgets every rest and turn: a test's fresh start.
-func forgetSearchKeys() {
-	searchRests.Clear()
-	searchTurns.Clear()
-}
-
 // keyLabel is how an error names one of several keys: its place in the
 // list and the key masked.
 func keyLabel(i int, key string) string {

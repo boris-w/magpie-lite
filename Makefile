@@ -20,7 +20,7 @@ TAGS     = production
 # protobuf v1.36.12) the CLI is about 7.7MB smaller; the GUI's Wails
 # bindings still reach such a call. magpie never runs gRPC, and nothing
 # serves the /debug pages the tracing registers (lean_test.go).
-LEAN     = grpcnotrace gatewayonly
+LEAN     = grpcnotrace
 TARGETS  = darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64 android/arm64
 
 # The GUI links the platform webview through cgo, so it is built natively.
@@ -41,20 +41,17 @@ ifeq ($(shell go env GOOS),android)
   TAGS = nogui
 endif
 
-.PHONY: assets-pack build-release build cli install test test-ui app icons release release-cli release-windows release-linux clean dev dev-once
+.PHONY: assets-pack build-release build cli install test test-ui test-lite app icons release release-cli release-windows release-linux clean dev dev-once
 
 # A release build embeds the UI's files as one zip instead of the tree
 # (internal/gui/assets_packed.go): a Windows or Linux download is the raw
 # binary, and the scripts, styles and svgs are a quarter of their size packed.
 # The zip is not kept in git; every release target makes it first. The JSON
 # snapshots a packedassets file embeds as <name>.gz are gzipped beside
-# their tree's copy (build/datapack, ~0.9MB). The chat page's zip goes in
-# with its text as Zstandard and without the fonts no browser loads beside
-# their woff2 (build/chatpack, ~0.6MB).
+# their tree's copy (build/datapack, ~0.9MB).
 assets-pack:
-	@go run -tags gatewayonly ./build/assetpack internal/gui/assets internal/gui/assets.zip
+	@go run ./build/assetpack internal/gui/assets internal/gui/assets.zip
 	@go run ./build/datapack
-	@go run ./build/chatpack internal/gateway/chatpage/chat-demo-v0.1.1.zip internal/gateway/chatpage/chat-demo.packed.zip
 
 # Every build but the test runs takes Go's runtime with the macOS page
 # release of build/darwin/footprint-overlay.sh: with Go's own, heap Go
@@ -97,6 +94,10 @@ UI_TEST_TIMEOUT ?= 1800000
 test-ui:
 	@test -n "$(UI_TESTS)" || { echo "no GUI tests found under internal/gui/tests" >&2; exit 1; }
 	node --test --test-concurrency=$(UI_TEST_CONCURRENCY) --test-timeout=$(UI_TEST_TIMEOUT) --test-force-exit $(UI_TESTS)
+
+# Run the original UI against the compiled gateway with local test services.
+test-lite: cli
+	MAGPIE_LITE_BIN="$(CURDIR)/magpie" node --test internal/gui/tests/lite.test.cjs
 
 # macOS bundle: menu bar app with no Dock icon (LSUIElement).
 app: build-release
@@ -151,13 +152,7 @@ release-cli: assets-pack
 
 # The desktop app for Windows: the system WebView2 needs no cgo, so both
 # arches cross-compile. Linked as a GUI program (no console window), with
-# the icon, version and a DPI-aware manifest from build/windows. It carries
-# magpie.com, the console program a terminal runs for `magpie` and waits
-# for, which it writes beside itself (internal/update/com.go, #3737).
-# The launcher is built without the commit stamped in (-buildvcs=false):
-# magpie.com is written again whenever its bytes differ, and with the
-# commit in them every release wrote a new one though the launcher was the
-# same (TestLauncherSameAtEveryCommit).
+# the icon, version and a DPI-aware manifest from build/windows.
 WINVER = $(shell echo $(VERSION) | sed -E 's/^v//; s/[^0-9.].*//')
 release-windows: assets-pack
 	@mkdir -p dist
@@ -165,9 +160,8 @@ release-windows: assets-pack
 		--file-version "$(or $(WINVER),0.0.0)" --product-version "$(or $(WINVER),0.0.0)"
 	@$(LEANDEPS) for arch in amd64 arm64; do \
 		echo "  windows/$$arch (app)"; \
-		CGO_ENABLED=0 GOOS=windows GOARCH=$$arch go build -trimpath -buildvcs=false -ldflags="-s -w" -o internal/update/launcher-$$arch.com ./internal/update/launcher || exit 1; \
-		CGO_ENABLED=0 GOOS=windows GOARCH=$$arch go build $$M -tags "production comlauncher packedassets $(LEAN)" -trimpath -ldflags="$(LDFLAGS) -H windowsgui" -o dist/magpie-windows-$$arch.exe . || exit 1; \
-	done; rm -f rsrc_windows_*.syso internal/update/launcher-*.com
+		CGO_ENABLED=0 GOOS=windows GOARCH=$$arch go build $$M -tags "production packedassets $(LEAN)" -trimpath -ldflags="$(LDFLAGS) -H windowsgui" -o dist/magpie-windows-$$arch.exe . || exit 1; \
+	done; rm -f rsrc_windows_*.syso
 
 # The desktop app for Linux links GTK 3 and WebKitGTK 4.1 through cgo, so it
 # is built natively, one arch per machine.
@@ -177,7 +171,7 @@ release-linux: assets-pack
 	@$(LEANDEPS) go build $$M -tags "$(TAGS) packedassets $(LEAN)" -trimpath -ldflags="$(LDFLAGS)" -o dist/magpie-linux-$(shell go env GOARCH) .
 
 clean:
-	rm -rf magpie magpie.exe magpie.app dist .overlay .leandeps internal/gui/assets.zip internal/*/*.json.gz internal/gateway/chatpage/chat-demo.packed.zip rsrc_windows_*.syso internal/update/launcher-*.com internal/conptypair/amd64 internal/conptypair/arm64
+	rm -rf magpie magpie.exe magpie.app dist .overlay .leandeps internal/gui/assets.zip internal/*/*.json.gz rsrc_windows_*.syso
 
 # Development: the UI is served from internal/gui/assets and the window
 # reloads itself when a file there is saved. With fswatch installed, the

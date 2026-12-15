@@ -311,11 +311,6 @@
 .rt-stats > span { display: flex; flex-direction: column; }
 .rt-stats b { font-size: 19px; line-height: 1.2; font-weight: calc(650 + var(--ui-shift, 0)); letter-spacing: -.02em; color: var(--fg); font-variant-numeric: tabular-nums; }
 .rt-log { padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--line); }
-/* each session's context window, over the card, while several send at
-   once (tjhhhh on Discord): a quiet block each, the one the card tells of
-   lit as a picked request is */
-.rt-ctx-sess { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 8px; margin-top: 12px; }
-.rt-ctx-sess[hidden] { display: none; }
 /* a block is a grid, not a flex column: WebKit up to Safari 17 (macOS 14)
    puts a flex <button>'s children in a box of its own as wide as the
    longest line, so a long name ran past its block over the next ones
@@ -806,7 +801,7 @@ button.rt-session { cursor: pointer; }
 .rt-act .fix button.link { color: var(--muted); }
 .rt-act .fix button.link:hover { color: var(--fg); }
 .rt-act .fix button.link:focus-visible { color: var(--fg); }
-.rt-act .fix button.rt-signin, .rt-act.act .fix button.link { color: var(--red); }
+.rt-act.act .fix button.link { color: var(--red); }
 /* under the cell, in its bottom padding: every cell keeps its height. In
    the flow, not absolute: Chromium put an absolute bar of a row in a
    column's unbroken block (.rt-lead) over the row above it */
@@ -964,9 +959,6 @@ button.rt-session { cursor: pointer; }
 /* the routing groups switched off: where they were, a line of why and the
    way back on */
 .rt-goff { display: grid; gap: 6px; }
-.rt-goffbox { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; }
-.rt-goffwhy { flex: 1 1 260px; min-width: 0; font-size: 12px; line-height: 1.5; color: var(--fg-2); }
-.rt-goffon { flex: none; }
 .rt-gfound, .rt-gnames, .rt-gdef, .rt-gone { display: flex; align-items: center; gap: 12px; padding: 2px 4px 4px; }
 .rt-gfound .txt, .rt-gnames .txt, .rt-gdef .txt, .rt-gone .txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .rt-gfound b, .rt-gnames b, .rt-gdef b, .rt-gone b { font-size: 12.5px; font-weight: calc(600 + var(--ui-shift, 0)); }

@@ -150,13 +150,6 @@ func TestCreditLadderIsKeysOnly(t *testing.T) {
 	near := func(d, want time.Duration) bool { return restNear(d, want, time.Minute) }
 	fresh(t)
 	s := New()
-	other := candidate{p: provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "me@example.com"}}, model: "claude-x", rest: "claude@me@example.com"}
-	for range 3 {
-		if r := s.restAfter(other, http.StatusPaymentRequired, http.Header{}, nil); r.Failures != 0 || !near(time.Until(r.Until), creditRest) {
-			t.Fatalf("account: %v failures %d", time.Until(r.Until).Round(time.Second), r.Failures)
-		}
-		expire(other.restKey())
-	}
 	h := http.Header{answeredThereHeader: {"openai"}}
 	remote := candidate{p: provider.Provider{ID: "lan", Key: "k"}, model: "m", rest: "lan#k"}
 	for range 3 {

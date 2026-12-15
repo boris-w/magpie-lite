@@ -86,7 +86,7 @@ func TestProviderSaveSink(t *testing.T) {
 		if p.Sink != want {
 			t.Fatalf("sink %v, want %v", p.Sink, want)
 		}
-		if got := providerInfo(*p, nil).Sink; got != want {
+		if got := providerInfo(*p).Sink; got != want {
 			t.Fatalf("listed sink %v, want %v", got, want)
 		}
 	}
@@ -147,7 +147,7 @@ func TestDecidePresetSaveKeepsRouting(t *testing.T) {
 	if p.Routing != provider.Ordered || p.Affinity != provider.AffinitySession || !p.Sink || !p.Unlisted || p.AccountProxies[second] != "http://127.0.0.1:7890" {
 		t.Fatalf("after Save: routing %q, affinity %q, sink %v, unlisted %v, proxies %v", p.Routing, p.Affinity, p.Sink, p.Unlisted, p.AccountProxies)
 	}
-	if got := providerInfo(*p, nil).Routing; got != provider.Ordered {
+	if got := providerInfo(*p).Routing; got != provider.Ordered {
 		t.Fatalf("the editor reopens on %q, want order", got)
 	}
 	if p.Key != "jev-key-1" || len(p.KeysOn()) != 2 {

@@ -7,70 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/yetone/magpie/internal/provider"
 )
-
-// Kiro CLI reads global skills from ~/.kiro/skills, its user-wide MCP
-// servers from ~/.kiro/settings/mcp.json and ~/.kiro/steering/AGENTS.md of
-// its global steering (kiro.dev/docs/skills, /docs/mcp/configuration,
-// /docs/steering), but the library gave it none of the three: its targets
-// are agent.All and apps, which held Claude Desktop alone, and Kiro CLI is
-// no agent magpie wires a model into (#4769, ump45nose).
-func TestKiroCLITarget(t *testing.T) {
-	h := sandbox(t)
-	holdCLI(t, h, "kiro-cli") // found by the kiro-cli program alone
-	tg := targetByID("kiro-cli")
-	if tg == nil {
-		t.Fatalf("kiro-cli is not a target: %v", ids(Targets()))
-	}
-	if tg.Instructions != filepath.Join(h, ".kiro", "steering", "AGENTS.md") {
-		t.Errorf("instructions: %q", tg.Instructions)
-	}
-	if tg.Skills != filepath.Join(h, ".kiro", "skills") {
-		t.Errorf("skills: %q", tg.Skills)
-	}
-	if tg.MCP == nil || tg.MCP.Path != filepath.Join(h, ".kiro", "settings", "mcp.json") {
-		t.Errorf("mcp: %+v", tg.MCP)
-	}
-	for _, kind := range []string{"instructions", "mcp", "skills"} {
-		if id, err := Takes("kiro-cli", kind); id != "kiro-cli" || err != nil {
-			t.Errorf("Takes(kiro-cli, %s): %q %v", kind, id, err)
-		}
-	}
-
-	// the three are given as the page ticks them
-	shared := "Be brief."
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{"kiro-cli"}}))
-	if got := read(t, filepath.Join(h, ".kiro", "steering", "AGENTS.md")); !strings.Contains(got, "Be brief.") {
-		t.Errorf("kiro's steering has no instructions:\n%s", got)
-	}
-	src := filepath.Join(h, "src/skills")
-	skill(t, filepath.Join(src, "pdf"), "pdf", "Read PDFs")
-	if _, err := ProbeSkills(src); err != nil {
-		t.Fatal(err)
-	}
-	ok(t)(InstallSkills(src, []string{"pdf"}, []string{"kiro-cli"}))
-	if _, err := os.Stat(filepath.Join(h, ".kiro", "skills", "pdf", "SKILL.md")); err != nil {
-		t.Error("kiro has no pdf skill")
-	}
-}
-
-// ~/.kiro alone is no sign of it: Kiro Crew keeps ~/.kiro/crew and the
-// Kiro IDE keeps ~/.kiro too, with no kiro-cli installed (#4769). Found
-// by the program alone, where provider.KiroExecutable looks.
-func TestKiroCLINotByItsFolder(t *testing.T) {
-	sandbox(t)
-	old := provider.KiroExecutable
-	provider.KiroExecutable = func() string { return "" }
-	t.Cleanup(func() { provider.KiroExecutable = old })
-	write(t, filepath.Join(home(), ".kiro", "crew", "config.json"), "{}")
-	write(t, filepath.Join(home(), ".kiro", "settings", "mcp.json"), "{}")
-	write(t, filepath.Join(home(), ".kiro", "steering", "AGENTS.md"), "mine\n")
-	if tg := targetByID("kiro-cli"); tg != nil {
-		t.Errorf("~/.kiro alone made kiro-cli a target: %+v", tg)
-	}
-}
 
 // The mcp.json magpie writes is Kiro's own shape: mcpServers of
 // command/args/env, or url/headers — no type on an entry, the user's
@@ -197,7 +134,7 @@ func TestKiroCLIUninstalledHeld(t *testing.T) {
 	if tg := targetByID("kiro-cli"); tg != nil {
 		t.Fatalf("kiro-cli is still a target uninstalled: %+v", tg)
 	}
-	for _, kind := range []string{"instructions", "mcp", "skills"} {
+	for _, kind := range []string{"mcp", "skills"} {
 		if id, err := Takes("kiro-cli", kind); err == nil || !strings.Contains(err.Error(), "isn't installed") {
 			t.Errorf("Takes(kiro-cli, %s) uninstalled: %q %v", kind, id, err)
 		}

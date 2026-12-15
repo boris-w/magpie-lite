@@ -61,9 +61,7 @@ static int direntStart(char **paths, int n) {
 import "C"
 
 import (
-	"os"
 	"strings"
-	"syscall"
 	"unsafe"
 )
 
@@ -75,31 +73,6 @@ const heardAll = C.kFSEventStreamEventFlagMustScanSubDirs |
 	C.kFSEventStreamEventFlagEventIdsWrapped |
 	C.kFSEventStreamEventFlagMount |
 	C.kFSEventStreamEventFlagUnmount
-
-// startWatch has FSEvents tell heard of every folder under paths in which
-// something changed: an entry made, renamed or removed, or a file written.
-// It replaces the watch before it. watched is not held: stopping a
-// stream waits for its callback, which takes it.
-func startWatch(paths []string) bool {
-	cs := make([]*C.char, len(paths))
-	for i, p := range paths {
-		cs[i] = C.CString(p)
-	}
-	defer func() {
-		for _, c := range cs {
-			C.free(unsafe.Pointer(c))
-		}
-	}()
-	return C.direntStart((**C.char)(unsafe.Pointer(&cs[0])), C.int(len(cs))) == 1
-}
-
-// devOf is the volume fi is on.
-func devOf(fi os.FileInfo) uint64 {
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		return uint64(st.Dev)
-	}
-	return 0
-}
 
 //export direntHeard
 func direntHeard(n C.size_t, paths **C.char, flags *C.FSEventStreamEventFlags) {

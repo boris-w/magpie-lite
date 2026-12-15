@@ -278,7 +278,7 @@ func (s *quotaScope) cards(cs []provider.SubscriptionQuota) []provider.Subscript
 func writeCards(w http.ResponseWriter, r *http.Request, s *quotaScope) {
 	// without the accounts left off here, which routing here never picks
 	// (#8353)
-	all := provider.PeerCards(time.Now())
+	all := provider.CachedCards(time.Now())
 	cs := s.cards(all)
 	if len(cs) == 0 && len(all) > 0 {
 		refuseHeld(w, r, heldRefused)

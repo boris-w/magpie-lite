@@ -42,20 +42,20 @@ func TestUltraOnModelsThatOfferIt(t *testing.T) {
 
 	upToMax := []string{"none", "low", "medium", "high", "xhigh", "max"}
 	s := settings.Load()
-	copilot := Provider{ID: "copilot", Account: &Account{Agent: "copilot"}}
-	sol := entryFor(copilot, catalog.Model{ID: "gpt-6.1-sol", Efforts: upToMax}, s)
+	vendor := Provider{ID: "vendor", Key: "test"}
+	sol := entryFor(vendor, catalog.Model{ID: "gpt-6.1-sol", Efforts: upToMax}, s)
 	if !slices.Equal(sol.Efforts, append(slices.Clone(upToMax), "ultra")) || !sol.AgentsV2 {
-		t.Fatalf("copilot/gpt-6.1-sol: %v v2=%v", sol.Efforts, sol.AgentsV2)
+		t.Fatalf("vendor/gpt-6.1-sol: %v v2=%v", sol.Efforts, sol.AgentsV2)
 	}
 	// gpt-6.1-terra carries Ultra in Codex's catalog now (#4909), like the
 	// Sols and Astra: another vendor's entry up to max lists it too
-	terra := entryFor(copilot, catalog.Model{ID: "gpt-6.1-terra", Efforts: upToMax}, s)
+	terra := entryFor(vendor, catalog.Model{ID: "gpt-6.1-terra", Efforts: upToMax}, s)
 	if !slices.Equal(terra.Efforts, append(slices.Clone(upToMax), "ultra")) || !terra.AgentsV2 {
-		t.Fatalf("copilot/gpt-6.1-terra: %v v2=%v", terra.Efforts, terra.AgentsV2)
+		t.Fatalf("vendor/gpt-6.1-terra: %v v2=%v", terra.Efforts, terra.AgentsV2)
 	}
 	// GPT-6.2 Astra and Sol, which the catalog knows no levels of yet, up
 	// to max on a relay or a key: Ultra after max, as on their siblings
-	for _, p := range []Provider{copilot, {ID: "relay"}} {
+	for _, p := range []Provider{vendor, {ID: "relay"}} {
 		for _, id := range []string{"gpt-6.2-astra", "gpt-6.2-sol"} {
 			e := entryFor(p, catalog.Model{ID: id, Efforts: upToMax}, s)
 			if !slices.Equal(e.Efforts, append(slices.Clone(upToMax), "ultra")) || !e.AgentsV2 {
@@ -63,21 +63,15 @@ func TestUltraOnModelsThatOfferIt(t *testing.T) {
 			}
 		}
 	}
-	luna := entryFor(copilot, catalog.Model{ID: "gpt-6-luna", Efforts: upToMax}, s)
+	luna := entryFor(vendor, catalog.Model{ID: "gpt-6-luna", Efforts: upToMax}, s)
 	if !slices.Equal(luna.Efforts, upToMax) || luna.AgentsV2 {
-		t.Fatalf("copilot/gpt-6-luna: %v v2=%v", luna.Efforts, luna.AgentsV2)
+		t.Fatalf("vendor/gpt-6-luna: %v v2=%v", luna.Efforts, luna.AgentsV2)
 	}
 	// short of max: no Ultra
-	if e := entryFor(copilot, catalog.Model{ID: "gpt-6.1-sol", Efforts: []string{"low", "medium", "high"}}, s); slices.Contains(e.Efforts, "ultra") || e.AgentsV2 {
+	if e := entryFor(vendor, catalog.Model{ID: "gpt-6.1-sol", Efforts: []string{"low", "medium", "high"}}, s); slices.Contains(e.Efforts, "ultra") || e.AgentsV2 {
 		t.Fatalf("gpt-6.1-sol up to high: %v v2=%v", e.Efforts, e.AgentsV2)
 	}
 	// a ChatGPT account's: as the backend lists it
-	codex := Provider{ID: "codex", Account: &Account{Agent: "codex"}}
-	own := entryFor(codex, catalog.Model{ID: "gpt-6.1-sol", Efforts: append(slices.Clone(upToMax[1:]), "ultra")}, s)
-	if own.AgentsV2 || slices.Index(own.Efforts, "ultra") != len(own.Efforts)-1 || len(own.Efforts) != 6 {
-		t.Fatalf("codex/gpt-6.1-sol: %v v2=%v", own.Efforts, own.AgentsV2)
-	}
-
 	relay := entryFor(Provider{ID: "relay"}, catalog.Model{ID: "gpt-6.1-sol", Efforts: upToMax}, s)
 	group := func(entries ...Entry) Entry {
 		t.Helper()
@@ -88,9 +82,6 @@ func TestUltraOnModelsThatOfferIt(t *testing.T) {
 		return gs[0]
 	}
 	if g := group(sol, relay); !slices.Contains(g.Efforts, "ultra") || !g.AgentsV2 {
-		t.Fatalf("group of copilot and a relay: %v v2=%v", g.Efforts, g.AgentsV2)
-	}
-	if g := group(sol, own); !slices.Contains(g.Efforts, "ultra") || g.AgentsV2 {
-		t.Fatalf("group with a ChatGPT account's: %v v2=%v", g.Efforts, g.AgentsV2)
+		t.Fatalf("group of vendor and a relay: %v v2=%v", g.Efforts, g.AgentsV2)
 	}
 }

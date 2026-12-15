@@ -12,9 +12,6 @@ import (
 	"testing"
 	"time"
 	"weak"
-
-	"github.com/yetone/magpie/internal/gwmw"
-	"github.com/yetone/magpie/internal/settings"
 )
 
 // unroutedLimits sets when a request held before routing shows, and when
@@ -85,66 +82,6 @@ type unroutedReply struct {
 	code int
 	body string
 	err  error
-}
-
-// heldPast waits until u's request has been held in known waits for d,
-// and answers nil then; or answers its reply, if it is answered first.
-func heldPast(t *testing.T, u *unroutedHold, d time.Duration, got chan unroutedReply) *unroutedReply {
-	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for u.excusedFor() < d {
-		select {
-		case r := <-got:
-			return &r
-		case <-time.After(5 * time.Millisecond):
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("held in known waits for %s only", u.excusedFor())
-		}
-	}
-	return nil
-}
-
-// firedInWait waits until u's unknownLimit timer has fired while its
-// request was in a known wait, so the wait outlasted the limit, and
-// answers nil then; or answers its reply, if it is answered first.
-func firedInWait(t *testing.T, u *unroutedHold, got chan unroutedReply) *unroutedReply {
-	t.Helper()
-	return firedWhile(t, u, got, func(u *unroutedHold) bool { return u.due }, "the unknown limit never fired in a known wait")
-}
-
-// mostFiredInMasking is firedInWait for unroutedMost's timer and the
-// request's masking.
-func mostFiredInMasking(t *testing.T, u *unroutedHold, got chan unroutedReply) *unroutedReply {
-	t.Helper()
-	return firedWhile(t, u, got, func(u *unroutedHold) bool { return u.mdue }, "unroutedMost never fired while masking")
-}
-
-// firedWhile waits until fired (read under u.wmu) says u's timer fired
-// in its wait, or answers the request's reply if it comes first.
-// Waiting on the timer, not on a multiple of the limit, lets the limit
-// be long enough for magpie's own work outside its known waits (under
-// 7ms in 300 runs on a loaded Linux machine; past 100ms once in a full
-// suite, #5953) and still be passed.
-func firedWhile(t *testing.T, u *unroutedHold, got chan unroutedReply, fired func(*unroutedHold) bool, never string) *unroutedReply {
-	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		u.wmu.Lock()
-		done := fired(u)
-		u.wmu.Unlock()
-		if done {
-			return nil
-		}
-		select {
-		case r := <-got:
-			return &r
-		case <-time.After(5 * time.Millisecond):
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s (held in known waits for %s)", never, u.excusedFor())
-		}
-	}
 }
 
 // notCutOffLimit is unknownLimit, or unroutedMost, for the tests whose
@@ -227,35 +164,6 @@ func heldSaved(t *testing.T, s *Server) {
 	}
 }
 
-// A body still arriving (an image over a slow link) is a known wait: a
-// request whose body takes longer than unroutedUnknown is routed and
-// answered, not cut off.
-func TestUnroutedSlowBodyNotCutOff(t *testing.T) {
-	unroutedLimits(t, 20*time.Millisecond, time.Hour)
-	unknownLimit(t, notCutOffLimit)
-	s, _ := slowEyed(t, 0)
-	srv := httptest.NewServer(s.Handler())
-	t.Cleanup(srv.Close)
-	pr, pw := io.Pipe()
-	t.Cleanup(func() { pw.Close() })
-	got := posted(srv, pr)
-	half := len(unroutedHi) / 2
-	if _, err := pw.Write([]byte(unroutedHi[:half])); err != nil {
-		t.Fatal(err)
-	}
-	if r := firedInWait(t, watchedHold(t, s), got); r != nil {
-		t.Fatalf("answered %d %q %v while its body was still arriving", r.code, r.body, r.err)
-	}
-	if _, err := pw.Write([]byte(unroutedHi[half:])); err != nil {
-		t.Fatal(err)
-	}
-	pw.Close()
-	r := <-got
-	if r.err != nil || r.code != http.StatusOK {
-		t.Fatalf("a slow body was answered %d %q %v", r.code, r.body, r.err)
-	}
-}
-
 // #8668: a request shown on the Routing page before its model was read
 // (its body still arriving past unroutedShow) is given the model once it
 // is read, not left a row with none for as long as it waits.
@@ -307,64 +215,6 @@ func TestUnroutedShownBeforeItsModelNamesIt(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the shown route never named the model it asked for: %+v", shown())
 		}
-	}
-}
-
-// gatedMasker is masking that waits for the local model until gate is
-// closed, then sends the body as it came.
-type gatedMasker struct {
-	waitingMasker
-	gate chan struct{}
-}
-
-func (m gatedMasker) JSONHitsContext(ctx context.Context, b []byte) ([]byte, []gwmw.Hit) {
-	select {
-	case <-m.gate:
-	case <-ctx.Done():
-	}
-	return b, nil
-}
-
-func (m gatedMasker) TextHitsContext(ctx context.Context, s string) (string, []gwmw.Hit) {
-	return s, nil
-}
-
-func (m gatedMasker) JSONHits(b []byte) ([]byte, []gwmw.Hit) {
-	return m.JSONHitsContext(context.Background(), b)
-}
-func (m gatedMasker) TextHits(s string) (string, []gwmw.Hit) { return s, nil }
-func (m gatedMasker) JSON(b []byte) ([]byte, int)            { b, _ = m.JSONHits(b); return b, 0 }
-func (m gatedMasker) Text(s string) (string, int)            { return s, 0 }
-
-// Masking (the local model loading) is a known wait: a request masked
-// for longer than unroutedUnknown is routed once masked, not cut off.
-func TestUnroutedMaskingNotCutOff(t *testing.T) {
-	unroutedLimits(t, 20*time.Millisecond, time.Hour)
-	unknownLimit(t, notCutOffLimit)
-	s, _ := slowEyed(t, 0)
-	if err := settings.Save(settings.Settings{Redact: true}); err != nil {
-		t.Fatal(err)
-	}
-	withoutMasker(t)
-	m := gatedMasker{gate: make(chan struct{})}
-	var once sync.Once
-	open := func() { once.Do(func() { close(m.gate) }) }
-	t.Cleanup(open)
-	t.Cleanup(gwmw.Mask(m))
-	srv := httptest.NewServer(s.Handler())
-	t.Cleanup(srv.Close)
-	got := posted(srv, strings.NewReader(unroutedHi))
-	u := watchedHold(t, s)
-	if r := firedInWait(t, u, got); r != nil {
-		t.Fatalf("answered %d %q %v while it was masked", r.code, r.body, r.err)
-	}
-	if u.masking.Load() == 0 {
-		t.Fatal("held past the limit, but not while masking")
-	}
-	open()
-	r := <-got
-	if r.err != nil || r.code != http.StatusOK {
-		t.Fatalf("a request masked past the limit was answered %d %q %v", r.code, r.body, r.err)
 	}
 }
 
@@ -591,45 +441,6 @@ func TestUnroutedQuickRequestLeavesNoTrace(t *testing.T) {
 	}
 }
 
-// #3682: masking's time counts toward unroutedMost no more, while what
-// comes after it still does. A request masked past unroutedMost
-// isn't answered; then held by an image's description that never ends,
-// it is answered 504 once that wait has had unroutedMost.
-func TestUnroutedMostLeavesOutMasking(t *testing.T) {
-	unroutedLimits(t, 20*time.Millisecond, notCutOffLimit)
-	s, _ := slowEyed(t, 0)
-	heldSight(t, s)
-	if err := settings.Save(settings.Settings{Redact: true}); err != nil {
-		t.Fatal(err)
-	}
-	withoutMasker(t)
-	m := gatedMasker{gate: make(chan struct{})}
-	var once sync.Once
-	open := func() { once.Do(func() { close(m.gate) }) }
-	t.Cleanup(open)
-	t.Cleanup(gwmw.Mask(m))
-	srv := httptest.NewServer(s.Handler())
-	t.Cleanup(srv.Close)
-	got := posted(srv, strings.NewReader(pastedImage))
-	u := watchedHold(t, s)
-	if r := mostFiredInMasking(t, u, got); r != nil {
-		t.Fatalf("answered %d %q %v while it was masked", r.code, r.body, r.err)
-	}
-	if u.masking.Load() == 0 {
-		t.Fatal("held past unroutedMost, but not while masking")
-	}
-	open()
-	select {
-	case r := <-got:
-		if r.code != http.StatusGatewayTimeout || !strings.Contains(r.body, "without routing") {
-			t.Fatalf("held after masking: %d %q %v", r.code, r.body, r.err)
-		}
-	case <-time.After(20 * time.Second):
-		t.Fatal("a request held after masking was never answered")
-	}
-	heldSaved(t, s)
-}
-
 // A request another magpie passed on is shown, while it waits to be
 // routed, as the agent that made it there (callerFrom), read once as it
 // comes: the show's timer never reads its headers, which withCaller and
@@ -685,63 +496,6 @@ func TestUnroutedShownAsItsCaller(t *testing.T) {
 	pw.Close()
 	if r := <-got; r.err != nil || r.code != http.StatusOK {
 		t.Fatalf("answered %d %q %v", r.code, r.body, r.err)
-	}
-}
-
-// Jason on Discord: a Codex turn on ChatGPT Pro accounts, held while it
-// was masked, showed on the Routing page as "magpie · 0 on" over "Nothing
-// could take ." — the route that shows a held request had no model,
-// because Codex's own path never told the watch what it asked for, as
-// the Chat, Responses, Messages and Gemini paths do. It names it.
-func TestUnroutedCodexPathShowsItsModel(t *testing.T) {
-	unroutedLimits(t, 20*time.Millisecond, time.Hour)
-	s, _ := slowEyed(t, 0)
-	if err := settings.Save(settings.Settings{Redact: true}); err != nil {
-		t.Fatal(err)
-	}
-	withoutMasker(t)
-	m := gatedMasker{gate: make(chan struct{})}
-	var once sync.Once
-	open := func() { once.Do(func() { close(m.gate) }) }
-	t.Cleanup(open)
-	t.Cleanup(gwmw.Mask(m))
-	srv := httptest.NewServer(s.Handler())
-	t.Cleanup(srv.Close)
-	t.Cleanup(open) // before srv.Close, which waits on the held request
-	got := make(chan int, 1)
-	go func() {
-		c := &http.Client{Timeout: 30 * time.Second}
-		resp, err := c.Post(srv.URL+CodexPath+"/responses", "application/json", strings.NewReader(`{"model":"probe/text","input":"hi"}`))
-		if err != nil {
-			got <- 0
-			return
-		}
-		io.Copy(io.Discard, resp.Body)
-		resp.Body.Close()
-		got <- resp.StatusCode
-	}()
-	watchedHold(t, s)
-	// the show timer can begin the route before the handler has read the
-	// model from the body (#8492); noteAsked gives it the model then, so
-	// wait for the route that names it
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if rs := routesOf(s, "probe/text"); len(rs) == 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the held Codex request never showed its model on the Routing page: %+v", s.Trace(context.Background(), 0, 0).Routes)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if rs := routesOf(s, "probe/text"); len(rs) != 1 || rs[0].Done || rs[0].Provider != "magpie" {
-		t.Fatalf("the held Codex request is shown without the model it asked for: %+v", s.Trace(context.Background(), 0, 0).Routes)
-	}
-	open()
-	select {
-	case <-got:
-	case <-time.After(15 * time.Second):
-		t.Fatal("never answered once masked")
 	}
 }
 

@@ -1,7 +1,6 @@
 package gui
 
 import (
-	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -44,26 +43,6 @@ var quietFor = 10 * time.Minute
 // quietMinimisedWord follows the mark's seconds when the window was
 // minimised.
 const quietMinimisedWord = "minimised"
-
-// markQuietRestart notes that the restart under way is one by itself, and
-// whether the window it asks for goes back minimised.
-func markQuietRestart(minimised bool) {
-	dir := settings.Dir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
-	}
-	stamp := strconv.FormatInt(time.Now().Unix(), 10)
-	if minimised {
-		stamp += " " + quietMinimisedWord
-	}
-	stamp += "\n"
-	if err := os.WriteFile(filepath.Join(dir, quietRestartFile), []byte(stamp), 0o644); err != nil {
-		log.Println("quiet restart:", err)
-	}
-}
-
-// unmarkQuietRestart takes the mark back: the restart didn't happen.
-func unmarkQuietRestart() { os.Remove(filepath.Join(settings.Dir(), quietRestartFile)) }
 
 // takeQuietRestart is whether this start is a restart by itself, the mark
 // read once and removed. One unreadable or stale reads as not: the start

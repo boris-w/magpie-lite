@@ -3,15 +3,10 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/usage"
 )
 
 // bigCompleted is a Responses stream's last event carrying n tool
@@ -89,30 +84,5 @@ func TestSniffEventPastTheCapIsLetGo(t *testing.T) {
 	}
 	if u := s.usage(); u.Input != 9 || u.Output != 2 || u.ResponseID != "r2" {
 		t.Fatalf("usage after the dropped event %+v", u)
-	}
-}
-
-// The whole path: a Codex turn relayed to the ChatGPT backend is in the
-// ledger with its tokens when its last event is long, not as a 200 of none.
-func TestCodexTurnWithALongLastEventCountsItsTokens(t *testing.T) {
-	setup(t, provider.Chat, &fake{t: t})
-	stream := bigCompleted(t, 1102)
-	chatgpt(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, stream)
-	})
-	codexChatGPTAuth(t, "me@example.com")
-	s := New()
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":"hi"}`))
-	req.Header.Set("Authorization", "Bearer chatgpt-token")
-	req.Header.Set("session_id", "long-last-event")
-	s.Handler().ServeHTTP(rec, req)
-	if rec.Code != 200 || rec.Body.Len() != len(stream) {
-		t.Fatalf("%d, %d of %d bytes", rec.Code, rec.Body.Len(), len(stream))
-	}
-	u := usage.Load(time.Time{})
-	if len(u) != 1 || u[0].Input != 313185-7936 || u[0].CacheRead != 7936 || u[0].Output != 107 {
-		t.Fatalf("usage %+v", u)
 	}
 }

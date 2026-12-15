@@ -639,15 +639,6 @@ const (
 // span is a piece of a text: t[at:end].
 type span struct{ at, end int }
 
-// pieces cuts t into pieces of at most pieceSize, each after the first
-// beginning pieceOverlap before the one before ends. A piece ends after a
-// line's end in its second half, else after a space there (which one is
-// the text's own choice: landmark), else at a rune's start; the next
-// begins after a line's end in the first half of the overlap, else after
-// a space there, else at a rune's start. A text of pieceSize or less is
-// one piece; an empty one none.
-func pieces(t string) []span { return cut(t, pieceSize) }
-
 // cut is pieces, of at most size each.
 func cut(t string, size int) []span {
 	if t == "" {
@@ -855,9 +846,6 @@ type part struct {
 	s  string
 	at int
 }
-
-// join puts texts into chunks, and says where in which each is.
-func join(texts []string) (chunks []string, parts [][]part) { return joinAt(texts, chunkSize) }
 
 // joinAt is join, its chunks up to size.
 func joinAt(texts []string, size int) (chunks []string, parts [][]part) {

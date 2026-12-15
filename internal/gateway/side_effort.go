@@ -2,10 +2,9 @@ package gateway
 
 import (
 	"context"
-	"time"
-
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
+	"time"
 )
 
 // The reasoning level picked in Settings for a model magpie asks on its
@@ -58,7 +57,7 @@ func VisionEfforts() []string {
 // asked to search at: the one picked in Settings fitted to its levels,
 // or "" to send none.
 func searchEffort(p provider.Provider, model string) string {
-	if model == "" || model == codexSearchModel {
+	if model == "" {
 		return ""
 	}
 	return sideEffort(p.ID+"/"+model, settings.Shared().SearcherEffort)
@@ -76,7 +75,7 @@ func SearchEffortNow() string {
 // SearchEfforts are the levels of the model that searches now: none for
 // a Kimi Code plan's search service, which has no model.
 func SearchEfforts() []string {
-	if p, m, ok := searcher(); ok && m != "" && m != codexSearchModel {
+	if p, m, ok := searcher(); ok && m != "" {
 		return ModelEfforts(p.ID + "/" + m)
 	}
 	return nil
@@ -94,42 +93,6 @@ func replyRoom(usual int, effort string) int {
 		return usual + 1024
 	}
 	return usual + budgetOf(effortOf(effort))
-}
-
-// SideEffort is the level a call magpie makes on its own with model is
-// asked at when want is picked for it: want fitted to the model's own
-// levels, "" when none is picked or its levels aren't known.
-func SideEffort(model, want string) string { return sideEffort(model, want) }
-
-// WithSideEffort is an Anthropic Messages request magpie makes on its own
-// with model (an artifact page's sample) asked to reason at want, fitted
-// to the model's levels, with room above the reply's usual limit to think
-// in whatever API the model is reached on: the page's call has no second
-// try behind it, so the room stays where it was.
-func WithSideEffort(body []byte, model, want string) []byte {
-	return withSideEffort(provider.Anthropic, body, model, sideEffort(model, want), true)
-}
-
-// WithSideEffortIn is a request magpie makes on its own with model, in
-// proto's API (Chat, Responses or Anthropic: AskProtocol), asked to reason
-// at want, fitted to the model's levels as SideEffort fits it, as a
-// group's member fixed at a level is asked (withFixedEffort): none turns
-// thinking off, any other level asks for it. Room above the reply's usual
-// limit to think in (replyRoom) is added only where the thinking budget
-// reaches the model (budgetKept): on Chat and Responses only the level
-// does, and a model that doesn't bound its thinking by it spent the room
-// thinking and still left no answer (glm-5.4, #8874). Nothing picked, or a
-// model whose levels aren't known: the body as it was.
-func WithSideEffortIn(proto provider.Protocol, body []byte, model, want string) []byte {
-	return withSideEffort(proto, body, model, sideEffort(model, want), budgetKept(proto))
-}
-
-// budgetKept is whether a thinking budget asked in proto's API reaches the
-// model: Anthropic's budget_tokens, which AskProtocol asks in only where
-// the provider takes Messages itself or is Gemini's (thinkingConfig), and
-// Gemini's own. Chat and Responses carry a level alone.
-func budgetKept(proto provider.Protocol) bool {
-	return proto == provider.Anthropic || proto == provider.Gemini
 }
 
 // WithSideOff is a request magpie makes on its own with model, in proto's
@@ -171,19 +134,6 @@ func WithSideLeast(proto provider.Protocol, body []byte, model string) []byte {
 	}
 	body = withReplyRoom(proto, body, level)
 	return withFixedEffort(proto, body, send)
-}
-
-// withSideEffort is body asked to reason at e, a level of the model's own
-// ("" sends nothing), with room for the thinking above its reply limit
-// when room.
-func withSideEffort(proto provider.Protocol, body []byte, model, e string, room bool) []byte {
-	if e == "" {
-		return body
-	}
-	if room {
-		body = withReplyRoom(proto, body, e)
-	}
-	return withFixedEffort(proto, body, e)
 }
 
 // withReplyRoom is body with its reply limit (max_tokens, Responses'
@@ -250,6 +200,41 @@ func SideOffRefused(status int, body []byte) bool {
 		}
 	}
 	return false
+}
+
+// WithSideEffortIn is a request magpie makes on its own with model, in
+// proto's API (Chat, Responses or Anthropic: AskProtocol), asked to reason
+// at want, fitted to the model's levels as SideEffort fits it, as a
+// group's member fixed at a level is asked (withFixedEffort): none turns
+// thinking off, any other level asks for it. Room above the reply's usual
+// limit to think in (replyRoom) is added only where the thinking budget
+// reaches the model (budgetKept): on Chat and Responses only the level
+// does, and a model that doesn't bound its thinking by it spent the room
+// thinking and still left no answer (glm-5.4, #8874). Nothing picked, or a
+// model whose levels aren't known: the body as it was.
+func WithSideEffortIn(proto provider.Protocol, body []byte, model, want string) []byte {
+	return withSideEffort(proto, body, model, sideEffort(model, want), budgetKept(proto))
+}
+
+// budgetKept is whether a thinking budget asked in proto's API reaches the
+// model: Anthropic's budget_tokens, which AskProtocol asks in only where
+// the provider takes Messages itself or is Gemini's (thinkingConfig), and
+// Gemini's own. Chat and Responses carry a level alone.
+func budgetKept(proto provider.Protocol) bool {
+	return proto == provider.Anthropic || proto == provider.Gemini
+}
+
+// withSideEffort is body asked to reason at e, a level of the model's own
+// ("" sends nothing), with room for the thinking above its reply limit
+// when room.
+func withSideEffort(proto provider.Protocol, body []byte, model, e string, room bool) []byte {
+	if e == "" {
+		return body
+	}
+	if room {
+		body = withReplyRoom(proto, body, e)
+	}
+	return withFixedEffort(proto, body, e)
 }
 
 // SideDeadline bounds a call magpie makes on its own through the gateway:

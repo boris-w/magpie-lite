@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/access"
-	"github.com/yetone/magpie/internal/memdistill"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -83,9 +82,6 @@ const (
 // holdAgent is the agent whose accounts hold a request of agent: magpie's
 // own requests are held as OwnAgent, whichever name they are counted by.
 func holdAgent(agent string) string {
-	if agent == memdistill.Agent {
-		return OwnAgent
-	}
 	return agent
 }
 
@@ -215,11 +211,6 @@ func agentAccountOn(agent string, p provider.Provider) (provider.Provider, bool)
 	for _, k := range p.KeysOn() {
 		if strings.EqualFold(provider.KeyID(k.Key), ref) {
 			return p.WithKey(k), true
-		}
-	}
-	for _, a := range p.AccountsOn() {
-		if strings.EqualFold(a.Provider.AccountID(), ref) {
-			return a.Provider, true
 		}
 	}
 	return p, false

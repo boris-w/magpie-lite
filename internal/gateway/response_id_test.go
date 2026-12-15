@@ -172,30 +172,6 @@ func TestGatewayPersistsTranslatedMessageID(t *testing.T) {
 	}
 }
 
-// The same through a plugin's fetch on chat completions, as Qoder's is.
-func TestPluginPersistsTranslatedMessageID(t *testing.T) {
-	t.Setenv("FAKE_ALSO", "1")
-	up := &alsoUp{}
-	pid := besideFake(t, "alsoco", up)
-	for _, stream := range []bool{false, true} {
-		body := `{"model":"` + pid + `/fake-1","max_tokens":64,"messages":[{"role":"user","content":"hi"}],"stream":` + map[bool]string{true: "true", false: "false"}[stream] + `}`
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body))
-		req.Header.Set("anthropic-version", "2023-06-01")
-		New().Handler().ServeHTTP(rec, req)
-		if rec.Code != 200 {
-			t.Fatalf("%d %s", rec.Code, rec.Body)
-		}
-		if got := up.last(t); !strings.HasSuffix(got, "/chat/completions") {
-			t.Fatalf("the plugin was asked at %s, want chat completions", got)
-		}
-		id := clientResponseID(t, provider.Anthropic, rec.Body.String(), stream)
-		if got := lastRecord(t); got.ResponseID != id || !strings.HasPrefix(id, "msg_") {
-			t.Errorf("stream %v: record's ResponseID %q, the client was given %q", stream, got.ResponseID, id)
-		}
-	}
-}
-
 // A done route keeps the id of the reply the client was given: the agent
 // stores that id with the reply it keeps (dsh's replay state), so the
 // session that made the request can be found again after the fact even

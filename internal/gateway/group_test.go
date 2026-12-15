@@ -49,6 +49,13 @@ func fresh(t *testing.T) {
 			t.Errorf("%d allowance or usage reads this test began still ran a minute after it ended", n)
 		}
 	})
+	resetAuthThrottle()
+	provider.ForgetRemoteCardsForTest()
+	provider.ForgetKeptCardsForTest()
+	provider.ForgetBalances()
+	provider.ForgetPlanQuotas()
+	t.Cleanup(provider.ForgetBalances)
+	t.Cleanup(provider.ForgetPlanQuotas)
 	// an image description an earlier test began, its request canceled,
 	// records its call when it stops, under whatever HOME is set then: a
 	// call to "eye" in this test's usage.jsonl (#6487)
@@ -73,16 +80,9 @@ func fresh(t *testing.T) {
 	// in the process may not come through fresh (#6717)
 	noRests()
 	t.Cleanup(noRests)
-	// the accounts and their cards read under another test's home (a
-	// Claude card a bridge test read) are not this one's: kept, a held
-	// key told none of this home's cards is answered as held (#8130)
-	provider.ForgetAccounts()
-	t.Cleanup(provider.ForgetAccounts)
 	sticks.Lock()
 	sticks.m = map[string]stick{}
 	sticks.Unlock()
-	provider.ForgetReorders()
-	t.Cleanup(provider.ForgetReorders)
 	refusedSeals.Lock()
 	refusedSeals.m = map[string]sealsRefused{}
 	refusedSeals.Unlock()
@@ -101,20 +101,9 @@ func fresh(t *testing.T) {
 	levelled.Lock()
 	levelled.m = map[string]levelling{}
 	levelled.Unlock()
-	// a turn's state another test's account was told: its fake upstream
-	// numbers states by request, so -count=2 sent the first count's state
-	// on the second count's first request
-	codexTurnStates.Lock()
-	codexTurnStates.byTurn, codexTurnStates.byState = map[string]codexTurnState{}, map[string]codexTurnState{}
-	codexTurnStates.Unlock()
-	provider.ForgetCopilotForTest()
-	provider.ForgetRemoteCardsForTest()
-	provider.ForgetKeptCardsForTest()
-	provider.ForgetCodexClientsForTest()
 	remoteRefreshes.Lock()
 	remoteRefreshes.at = map[string]time.Time{}
 	remoteRefreshes.Unlock()
-	resetAuthThrottle()
 	forgetRouting()
 }
 
@@ -307,9 +296,7 @@ func TestRoutingGroups(t *testing.T) {
 
 	var ids []string
 	for _, e := range provider.Catalog() {
-		if e.Provider.Account == nil { // signed-in agents the machine may have aside
-			ids = append(ids, e.ID)
-		}
+		ids = append(ids, e.ID)
 	}
 	if got := strings.Join(ids, " "); got != "auto/m a/m a/only-a b/vendor/m" {
 		t.Fatalf("catalog: %s", got)

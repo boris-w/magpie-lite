@@ -52,26 +52,18 @@ func hasCode(dir string) bool {
 func (l *Library) hubSkills(agentID string) []gateway.HubSkill {
 	id, key, scoped := strings.Cut(agentID, gateway.HubProjectSep)
 	var p *Project
-	var given map[string][]string
 	if scoped {
 		p = l.projectByKey(key)
 	}
-	if p != nil {
-		given, _, _ = l.withPlugins(p)
-	}
-	natives := l.claudeHubNatives(id, p)
 	var out []gateway.HubSkill
 	for _, s := range l.Skills {
 		on := id == "" && !s.OffHere && !s.Dangling || s.gives(id)
 		if p != nil {
 			if slices.Contains(p.SkillsOff[s.Name], id) {
 				on = false
-			} else if !s.OffHere && !s.Dangling && slices.Contains(given[s.Name], id) {
+			} else if !s.OffHere && !s.Dangling && slices.Contains(p.Skills[s.Name], id) {
 				on = true
 			}
-		}
-		if _, ok := natives[s.Bundle]; ok && s.Bundle != "" {
-			on = false // Claude Code has the plugin's own
 		}
 		if !on {
 			continue

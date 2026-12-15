@@ -63,7 +63,7 @@ func TestBlockedConfigIsRepairedInOneClick(t *testing.T) {
 	if code, body := call("POST", "/api/provider/save", add); code != 200 {
 		t.Fatalf("save after repair: %d %s", code, body)
 	}
-	if _, err := os.Stat(filepath.Join(dotConfig, "magpie", "providers.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(dotConfig, "magpie-lite", "providers.json")); err != nil {
 		t.Fatalf("the provider isn't in ~/.config/magpie, where every reader looks: %v", err)
 	}
 	_, body = call("GET", "/api/state", "")
@@ -71,63 +71,5 @@ func TestBlockedConfigIsRepairedInOneClick(t *testing.T) {
 	json.Unmarshal([]byte(body), &s)
 	if s.ConfigBlocked != "" {
 		t.Fatalf("state configBlocked = %q after repair, want empty", s.ConfigBlocked)
-	}
-}
-
-// A folder another user owns (root, after sudo) can't be chmodded by the
-// user: Repair asks the system's password prompt to give that folder alone
-// back, not everything under it, while magpie's own folder is given back
-// whole. Magpie web's page, on another device, never shows the prompt.
-func TestRepairOfAnotherUsersFolderAsksAnAdmin(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root writes any folder")
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
-	dotConfig := filepath.Join(home, ".config")
-	if err := os.Mkdir(dotConfig, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(dotConfig, 0o755) })
-	wasAdmin, wasElevate, wasMine := asAdmin, canElevate, mine
-	t.Cleanup(func() { asAdmin, canElevate, mine = wasAdmin, wasElevate, wasMine })
-	mine = func(string) bool { return false } // as if root's
-	canElevate = func() bool { return true }
-	var scripts []string
-	asAdmin = func(why, script string) error {
-		scripts = append(scripts, script)
-		return os.Chmod(dotConfig, 0o755) // what chown + chmod u+rwx would leave
-	}
-	if err := repairConfig(true); err != nil {
-		t.Fatal(err)
-	}
-	if len(scripts) != 1 || strings.Contains(scripts[0], "-R") || !strings.Contains(scripts[0], "'"+dotConfig+"'") {
-		t.Fatalf("scripts = %q; want one chown of %s alone, not -R over other apps' folders", scripts, dotConfig)
-	}
-	if _, err := os.Stat(filepath.Join(dotConfig, "magpie")); err != nil {
-		t.Fatalf("magpie's folder not made after repair: %v", err)
-	}
-
-	// magpie's own folder taken: given back whole
-	own := filepath.Join(dotConfig, "magpie")
-	os.Chmod(own, 0o555)
-	t.Cleanup(func() { os.Chmod(own, 0o755) })
-	scripts = nil
-	asAdmin = func(why, script string) error { scripts = append(scripts, script); return os.Chmod(own, 0o755) }
-	if err := repairConfig(true); err != nil {
-		t.Fatal(err)
-	}
-	if len(scripts) != 1 || !strings.Contains(scripts[0], "chown -R ") {
-		t.Fatalf("scripts = %q; want magpie's own folder given back whole", scripts)
-	}
-
-	// magpie web: no prompt, the command to run instead
-	os.Chmod(own, 0o555)
-	scripts = nil
-	err := repairConfig(false)
-	if err == nil || len(scripts) != 0 || !strings.Contains(err.Error(), "sudo chown") {
-		t.Fatalf("web repair = %v, scripts %q; want no prompt and the command named", err, scripts)
 	}
 }

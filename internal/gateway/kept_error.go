@@ -45,7 +45,7 @@ func writeVendorErrorFrom(w http.ResponseWriter, proto, upstream provider.Protoc
 	// reading, which what follows the try reads, and is told so only on
 	// its way to the agent (retell)
 	msg = cmp.Or(msg, providerError(p, res.Status, body))
-	told := upstreamTold(p.Name, res.StatusCode, res.Header, body, msg, p.IsPlugin())
+	told := upstreamTold(p.Name, res.StatusCode, res.Header, body, msg, false)
 	if h := holdOf(w); h != nil {
 		h.retellAs(msg, told)
 		if bodyArrivalTimeout(res.StatusCode, body) {

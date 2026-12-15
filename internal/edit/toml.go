@@ -2,129 +2,20 @@ package edit
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
-	"io/fs"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf8"
-	"unique"
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
-
-	"github.com/yetone/magpie/internal/filememo"
 )
 
 // Whole TOML tables are treated as units: magpie owns the tables it writes
 // (for example a model provider) and replaces them verbatim, while every
 // other line of the file stays untouched.
-
-// TOMLTables lists explicit ordinary table headers in file order, excluding
-// array-table headers. A name is the header's key path: a quoted part keeps its
-// quotes, and whitespace around the dots is not part of it, so `[ a . b ]` is
-// the name `a.b`. Missing files return (nil, nil); errors include the path.
-// The list is made once each time the file is read and shared by every
-// caller, so read only (an append makes a copy): a Codex config.toml with a
-// table for each of 11,000 projects had it made again for each look, 46 MB
-// of what twenty window polls allocated.
-//
-// The list is kept beside the file's other answers, so a poll that only
-// lists tables doesn't hold the whole parse: the Codex agent's drift
-// listed its config's tables on every look, and over a Codex config.toml
-// of ~11k projects that kept its 3 to 5 MB parse for as long as a page
-// was open.
-func TOMLTables(path string) ([]string, error) {
-	a := tomlAnswersOf(path)
-	if a != nil {
-		if names, ok := a.getNames(); ok {
-			return names, nil
-		}
-	}
-	doc, err := tomlFileOf(path)
-	if err != nil {
-		return nil, err
-	}
-	if a != nil {
-		a.setNames(doc.names)
-	}
-	return doc.names, nil
-}
-
-// TOMLTable is one ordinary table of a file EachTOMLTable read, shared
-// with the file's kept parse, so read only.
-type TOMLTable struct{ span *tomlTableSpan }
-
-// Name is the table's name as TOMLTables lists it.
-func (t TOMLTable) Name() string { return t.span.name }
-
-// Scalar is the value of one scalar key as GetTOMLTable has it, "" when
-// the table has none: the last of a key written twice, as the map holds.
-func (t TOMLTable) Scalar(key string) string {
-	for i := len(t.span.keys) - 1; i >= 0; i-- {
-		if kv := &t.span.keys[i]; kv.scalar && kv.name == key {
-			return kv.value
-		}
-	}
-	return ""
-}
-
-// EachTOMLTable calls fn with each ordinary table, in the order
-// TOMLTables lists them, from one look at the file and nothing built: an
-// agent listing its config's tables asked GetTOMLTable for each, a stat
-// and a map a table on every look.
-func EachTOMLTable(path string, fn func(TOMLTable)) error {
-	tables, err := tomlTablesOf(path)
-	if err != nil {
-		return err
-	}
-	for i := range tables {
-		if !tables[i].array {
-			fn(TOMLTable{&tables[i]})
-		}
-	}
-	return nil
-}
-
-// GetTOMLTable returns the scalar keys of one table, or (nil, nil) when
-// the file or table is absent. Read and parse errors are returned with the path.
-// Strings are decoded; other scalars (booleans, numbers, dates, and times)
-// retain their literal text. Arrays and inline tables are omitted.
-// An array table with the requested name is a type error, not an absent table.
-func GetTOMLTable(path, name string) (map[string]string, error) {
-	a := tomlAnswersOf(path)
-	if a != nil {
-		if t, ok := a.getTable(name); ok {
-			return t, nil
-		}
-	}
-	tables, err := tomlTablesOf(path)
-	if err != nil {
-		return nil, err
-	}
-	table, ok := tomlTableNamed(tables, name)
-	if !ok {
-		if a != nil {
-			a.setTable(name, nil)
-		}
-		return nil, nil
-	}
-	if table.array {
-		return nil, fmt.Errorf("%s: line %d, column %d: %q is an array table, expected an ordinary table", path, table.from+1, table.column, name)
-	}
-	out := map[string]string{}
-	for _, kv := range table.keys {
-		if kv.scalar {
-			out[kv.name] = kv.value
-		}
-	}
-	if a != nil {
-		a.setTable(name, out)
-	}
-	return out, nil
-}
 
 // SetTOMLTable replaces table `name` with the given keys where it is, the
 // comments after its last key kept, or adds it at the end of the file, but
@@ -355,159 +246,6 @@ func DelTOMLTable(path, name string) error {
 	return writeTOML(path, out)
 }
 
-// GetTOMLTop reads a top-level (pre-table) key from a TOML file. A string is
-// decoded; any other value is its text as written, without a trailing
-// comment, an array or inline table over several lines included. A file
-// TOML's parser refuses is read line by line, as well as that goes.
-func GetTOMLTop(path, key string) (string, bool) {
-	a := tomlAnswersOf(path)
-	if a != nil {
-		if v, ok := a.getTop(key); ok {
-			return v.v, v.ok
-		}
-	}
-	doc, err := tomlFileOf(path)
-	if err != nil {
-		return getTOMLTopLines(path, key)
-	}
-	v := tomlTop{}
-	for _, kv := range doc.root.keys {
-		if kv.name == key {
-			v = tomlTop{kv.text, true}
-			if kv.scalar {
-				v.v = kv.value
-			}
-			break
-		}
-	}
-	if a != nil {
-		a.setTop(key, v)
-	}
-	return v.v, v.ok
-}
-
-// getTOMLTopLines is GetTOMLTop for a file that isn't valid TOML: the first
-// line that looks like `key = value` before one that looks like a header.
-func getTOMLTopLines(path, key string) (string, bool) {
-	raw, err := readHeld(path)
-	if err != nil || raw == nil {
-		return "", false
-	}
-	for _, line := range splitLines(string(raw)) {
-		if tomlTable.MatchString(line) {
-			break
-		}
-		if m := tomlKV.FindStringSubmatch(line); m != nil && strings.Trim(m[1], `"`) == key {
-			return tomlValue(m[2]), true
-		}
-	}
-	return "", false
-}
-
-// SetTOMLTop sets top-level keys in a TOML file, as strings. An existing key
-// is replaced as a whole, its value's every line with it; new keys go right
-// after the last existing top-level key's value, or first in the file when
-// there is none. Every key is located in the file as it was read, so the
-// edit is one write that either happens entirely or not at all.
-func SetTOMLTop(path string, kvs ...KV) error {
-	return setTOMLTop(path, false, kvs...)
-}
-
-// SetTOMLTopPreserving is SetTOMLTop with an existing key's spacing and trailing
-// comment kept. New keys use the same spelling as SetTOMLTop.
-func SetTOMLTopPreserving(path string, kvs ...KV) error {
-	return setTOMLTop(path, true, kvs...)
-}
-
-func setTOMLTop(path string, preserve bool, kvs ...KV) error {
-	raw, err := Read(path)
-	if err != nil {
-		return err
-	}
-	lines := splitLines(string(raw))
-	doc, err := parseTOMLFile(lines)
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	type span struct {
-		to   int
-		line string
-	}
-	replace := map[int]span{}
-	var added []string
-	addedAt := map[string]int{}
-	at := 0
-	if n := len(doc.root.keys); n > 0 {
-		at = doc.root.keys[n-1].to
-	}
-	for _, kv := range kvs {
-		line := kv.Path + " = " + tomlLiteral(kv.Value)
-		found := false
-		for _, k := range doc.root.keys {
-			if k.name == kv.Path {
-				if preserve {
-					line = k.prefix + tomlLiteral(kv.Value) + k.suffix
-				}
-				replace[k.from] = span{k.to, line}
-				found = true
-				break
-			}
-		}
-		switch i, ok := addedAt[kv.Path]; {
-		case found:
-		case ok:
-			added[i] = line
-		default:
-			addedAt[kv.Path] = len(added)
-			added = append(added, line)
-		}
-	}
-	out := make([]string, 0, len(lines)+len(added))
-	for i := 0; i < len(lines); {
-		if i == at {
-			out = append(out, added...)
-			added = nil
-		}
-		if r, ok := replace[i]; ok {
-			out = append(out, r.line)
-			i = r.to
-			continue
-		}
-		out = append(out, lines[i])
-		i++
-	}
-	out = append(out, added...)
-	return writeTOML(path, out)
-}
-
-// DelTOMLTop removes top-level (pre-table) keys, each with every line of its
-// value.
-func DelTOMLTop(path string, keys ...string) error {
-	raw, err := Read(path)
-	if err != nil || raw == nil {
-		return err
-	}
-	lines := splitLines(string(raw))
-	doc, err := parseTOMLFile(lines)
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	drop := map[string]bool{}
-	for _, k := range keys {
-		drop[k] = true
-	}
-	var out []string
-	at := 0
-	for _, kv := range doc.root.keys {
-		if drop[kv.name] {
-			out = append(out, lines[at:kv.from]...)
-			at = kv.to
-		}
-	}
-	out = append(out, lines[at:]...)
-	return writeTOML(path, out)
-}
-
 type tomlTableSpan struct {
 	from, to int
 	column   int // 1-based start of the table name.
@@ -556,79 +294,6 @@ func tomlTableNamed(tables []tomlTableSpan, name string) (tomlTableSpan, bool) {
 		}
 	}
 	return tomlTableSpan{}, false
-}
-
-// tomlTablesOf is parseTOMLTables of a file, parsed again only once it
-// changes: an agent's config can be large (Codex's lists every project it
-// was trusted in) and is read field by field. Missing files are (nil, nil).
-func tomlTablesOf(path string) ([]tomlTableSpan, error) {
-	doc, err := tomlFileOf(path)
-	return doc.tables, err
-}
-
-// tomlFileOf is parseTOMLFile of a file, kept as tomlTablesOf says. A missing
-// file is an empty document and no error.
-func tomlFileOf(path string) (tomlFile, error) {
-	doc, err := filememo.Read("toml file", path, func(b []byte) (tomlFile, error) {
-		tomlParses.Add(1)
-		// the parser reads the file's own bytes: joining the lines back
-		// together and converting that to bytes copied the whole file
-		// twice more on every parse
-		src := TrimBOM(b)
-		doc, err := parseTOMLSource(src, splitLines(string(src)))
-		if err != nil {
-			return tomlFile{}, fmt.Errorf("%s: %w", path, err)
-		}
-		// what is kept holds no slack and no piece of the file's text: a
-		// key's prefix, suffix and text were slices of it, which kept the
-		// whole file (1.5 MB of Codex's config, with its ~11k projects)
-		// alive beside them, and the tables and names grew by append (#2278)
-		doc.root.keys = keptKeys(doc.root.keys)
-		tables := make([]tomlTableSpan, len(doc.tables))
-		copy(tables, doc.tables)
-		doc.tables = tables
-		n := 0
-		for i := range doc.tables {
-			doc.tables[i].keys = keptKeys(doc.tables[i].keys)
-			if !doc.tables[i].array {
-				n++
-			}
-		}
-		if n > 0 {
-			doc.names = make([]string, 0, n)
-		}
-		for _, table := range doc.tables {
-			if !table.array {
-				doc.names = append(doc.names, table.name)
-			}
-		}
-		return doc, nil
-	})
-	if errors.Is(err, fs.ErrNotExist) {
-		return tomlFile{}, nil
-	}
-	tomlUsed()
-	return doc, err
-}
-
-// keptKeys is keys to keep: each one's text, prefix and suffix copied out
-// of the file's text, and no room past the last.
-func keptKeys(keys []tomlKeySpan) []tomlKeySpan {
-	keys = slices.Clip(keys)
-	for i := range keys {
-		k := &keys[i]
-		k.text, k.prefix, k.suffix = strings.Clone(k.text), keptPiece(k.prefix), keptPiece(k.suffix)
-	}
-	return keys
-}
-
-// keptPiece is s copied, but the same few prefixes and suffixes (`key = `,
-// "") a config repeats on every line are one string each.
-func keptPiece(s string) string {
-	if s == "" {
-		return ""
-	}
-	return unique.Make(s).Value()
 }
 
 // parseTOMLTables finds both ordinary and array-table blocks in one parser pass.
@@ -826,17 +491,6 @@ func writeTOMLFrom(path string, lines []string, orig string, base []string) erro
 	}
 	return WriteAtomic(path, data)
 }
-
-// WriteTOMLFile writes lines back as a TOML file, validating the result first
-// so an edit that would leave the document invalid is refused rather than
-// saved. Line endings follow the file's existing ones (joinLinesLike).
-func WriteTOMLFile(path string, lines []string) error {
-	return writeTOML(path, lines)
-}
-
-// SplitLines splits file text into lines the way the TOML editors here do,
-// keeping a trailing newline as an empty final element.
-func SplitLines(s string) []string { return splitLines(s) }
 
 func validateTOML(data []byte) error {
 	// Check syntax first so EOF errors use the same nil-highlight-safe
@@ -1178,31 +832,6 @@ func tomlTailRun(lines []string, doc tomlFile, skip func(string) bool) (int, []i
 		return at, run
 	}
 	return len(lines), nil
-}
-
-// LiftTOMLTables moves the tables whose names are exact matches or begin
-// with one of prefixes, each as it is, user's keys and all, from after the
-// block at the file's end (tomlTail) to right before it. A magpie before
-// 0.1.5239 appended its tables at the end, after such a block, and
-// 0.1.5239 left them there (Kimi Code's [providers.magpie] and
-// [secondary_model]) or put them inside it; moshi-hook then kept saying
-// "hooks out of date" (@CNSA0422 on X). Nothing is written when none is
-// there.
-func LiftTOMLTables(path string, names, prefixes []string) error {
-	raw, err := Read(path)
-	if err != nil || raw == nil {
-		return err
-	}
-	lines := splitLines(string(raw))
-	doc, err := parseTOMLFile(lines)
-	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	out, moved := tomlLift(lines, doc, tomlOwned(names, prefixes))
-	if !moved {
-		return nil
-	}
-	return writeTOMLFrom(path, out, string(raw), out)
 }
 
 // tomlOwned says whether a table's name is one of names or begins with one

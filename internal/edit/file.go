@@ -39,14 +39,6 @@ func Read(path string) ([]byte, error) {
 	return readThrough(path, filememo.ReadNow[[]byte])
 }
 
-// readHeld is Read for a look that writes nothing (GetJSON, GetTOMLTop):
-// while a request holds what was read, a file found unchanged within the
-// second is not looked at again (#1665: one catalog sync looked at an
-// agent's settings.json hundreds of times).
-func readHeld(path string) ([]byte, error) {
-	return readThrough(path, filememo.Read[[]byte])
-}
-
 func readThrough(path string, through func(string, string, func([]byte) ([]byte, error)) ([]byte, error)) ([]byte, error) {
 	b, err := through("bytes", path, func(b []byte) ([]byte, error) { return b, nil })
 	if errors.Is(err, fs.ErrNotExist) {
@@ -107,39 +99,6 @@ var (
 	filtering sync.Mutex // held only to change filters
 )
 
-// Filtered runs fn with every file written through this package passed
-// through f first: f gets the path (a link's target) and the bytes about to
-// be written, and returns the bytes to write. Writes from elsewhere while
-// fn runs pass through f too, so f changes only what it is sure of, and
-// waits on nothing: it runs under whatever lock the writer holds
-// (settings.Save's, which settings.Load waits on). Several may run at
-// once, and a write passes through each that is on: one whose fn never
-// returns (an agent's sync stuck on a file another program holds) holds
-// up no other.
-func Filtered(f func(path string, data []byte) []byte, fn func() error) error {
-	p := &f
-	filtering.Lock()
-	var on []*func(path string, data []byte) []byte
-	if cur := filters.Load(); cur != nil {
-		on = append(on, *cur...)
-	}
-	on = append(on, p)
-	filters.Store(&on)
-	filtering.Unlock()
-	defer func() {
-		filtering.Lock()
-		var left []*func(path string, data []byte) []byte
-		for _, q := range *filters.Load() {
-			if q != p {
-				left = append(left, q)
-			}
-		}
-		filters.Store(&left)
-		filtering.Unlock()
-	}()
-	return fn()
-}
-
 // WriteAtomic writes data to path via a temp file + rename so a crash can
 // never leave a half-written config behind. File mode and group are
 // preserved. When path is a symlink (a config kept in a dotfiles repo) the
@@ -153,29 +112,6 @@ func WriteAtomic(path string, data []byte) error {
 		steady.RemoveStaleTemps(path)
 	}
 	return err
-}
-
-// Batch writes many files as WriteAtomic does and reaps the temp files
-// earlier writes left beside them once, in Reap, rather than after each
-// file: reaping lists the file's folder, so files written one by one into
-// a folder of thousands read it thousands of times (an import of 18,000
-// memories spent three quarters of its minutes listing their folder).
-type Batch struct{ written []string }
-
-// WriteAtomic writes path as WriteAtomic does, leaving the reaping to Reap.
-func (b *Batch) WriteAtomic(path string, data []byte) error {
-	path, wrote, err := writeAtomic(path, data)
-	if wrote {
-		b.written = append(b.written, path)
-	}
-	return err
-}
-
-// Reap removes the stale temp files beside every file b wrote, listing
-// each folder once.
-func (b *Batch) Reap() {
-	steady.RemoveStaleTemps(b.written...)
-	b.written = nil
 }
 
 // writeAtomic is WriteAtomic but the reaping: it returns the path it wrote
@@ -370,33 +306,6 @@ func Target(path string) (string, error) {
 	return "", fmt.Errorf("%s: too many links", path)
 }
 
-// IsLink reports whether path is a symlink.
-func IsLink(path string) bool {
-	fi, err := os.Lstat(path)
-	return err == nil && fi.Mode()&fs.ModeSymlink != 0
-}
-
-// IsHardLink reports whether path shares its file with another name.
-// A caller updating only one owner's files can leave such files alone.
-func IsHardLink(path string) bool { return hardLinked(path) }
-
-// Remove takes away a file magpie has emptied. A symlink stays and the
-// file it points at is emptied instead, when there is one: deleting the
-// link would leave the old text in its target. A file with other hard
-// links is emptied and kept for the same reason, so every name comes out
-// empty: with AGENTS.md and CLAUDE.md one file under two names, clearing
-// AGENTS.md empties CLAUDE.md too, where deleting the one name would leave
-// the text magpie is taking back under the other.
-func Remove(path string) error {
-	if !IsLink(path) && !hardLinked(path) {
-		return os.Remove(path)
-	}
-	if _, err := os.Stat(path); err != nil {
-		return nil // points at nothing: nothing to empty
-	}
-	return WriteAtomic(path, nil)
-}
-
 // Atomically runs fn, which may write the files at paths in several steps,
 // and puts each of them back as it was — its bytes and mode, or its absence
 // — when fn fails, so an edit that fails part way leaves no file half made.
@@ -449,4 +358,10 @@ func Atomically(fn func() error, paths ...string) error {
 		}
 	}
 	return err
+}
+
+// IsLink reports whether path is a symlink.
+func IsLink(path string) bool {
+	fi, err := os.Lstat(path)
+	return err == nil && fi.Mode()&fs.ModeSymlink != 0
 }

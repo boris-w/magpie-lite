@@ -3,7 +3,6 @@ package gui
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -216,79 +215,6 @@ func TestPrivacyModelPick(t *testing.T) {
 	}
 }
 
-// Where Privacy Filter runs (gunmu0721 on X: on his display's small
-// card): the state has the GPUs to pick and the pick, only for Privacy
-// Filter on disk, and device hands the pick to pii.
-func TestPrivacyModelDevice(t *testing.T) {
-	h := t.TempDir()
-	t.Setenv("HOME", h)
-	t.Setenv("USERPROFILE", h)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
-	var did []string
-	fakes := map[string]*fakeModel{
-		pii.PrivacyFilter: {id: pii.PrivacyFilter, installed: true, did: &did},
-		pii.AstrLinkGuard: {id: pii.AstrLinkGuard, installed: true, did: &did},
-	}
-	gpus := []pii.Device{{ID: "Vulkan0", Description: "GT 1030", Type: "gpu", Memory: 2 << 30}, {ID: "Vulkan1", Description: "RTX 4090", Type: "gpu", Memory: 24 << 30}}
-	known := false
-	wasOf, wasModels, wasDevices, wasSet := modelOf, models, devicesOf, setDevice
-	t.Cleanup(func() { modelOf, models, devicesOf, setDevice = wasOf, wasModels, wasDevices, wasSet })
-	modelOf = func(id string) pii.Model { return fakes[id] }
-	models = func() []pii.Model { return []pii.Model{fakes[pii.PrivacyFilter], fakes[pii.AstrLinkGuard]} }
-	devicesOf = func() ([]pii.Device, bool) {
-		if !known {
-			return nil, false
-		}
-		return gpus, true
-	}
-	setDevice = func(d string) error {
-		did = append(did, "device "+d)
-		if d == "bad" {
-			return fmt.Errorf("bad device")
-		}
-		return settings.SetRedactModelDevice(d)
-	}
-	srv := webPageHandler(t, webHost{func() {}}, nil)
-	do := func(body string, code int) privacyModelJSON {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		method := "POST"
-		if body == "" {
-			method = "GET"
-		}
-		srv.ServeHTTP(rec, httptest.NewRequest(method, "/api/privacy-model", strings.NewReader(body)))
-		var st privacyModelJSON
-		if rec.Code != code || code == http.StatusOK && json.Unmarshal(rec.Body.Bytes(), &st) != nil {
-			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body)
-		}
-		return st
-	}
-	// AstrLink Guard, a new user's model, has no GPU to pick
-	if st := do("", http.StatusOK); st.Model != pii.AstrLinkGuard || st.Devices != nil || st.Listing || st.RunOn != "" {
-		t.Fatalf("AstrLink Guard's state: %+v", st)
-	}
-	do(`{"do":"pick","model":"privacy-filter"}`, http.StatusOK)
-	did = nil
-	if st := do("", http.StatusOK); st.Model != pii.PrivacyFilter || !st.Listing || st.Devices != nil {
-		t.Fatalf("while listed: %+v", st)
-	}
-	known = true
-	if st := do("", http.StatusOK); st.Listing || len(st.Devices) != 2 || st.RunOn != "" {
-		t.Fatalf("listed: %+v", st)
-	}
-	if st := do(`{"do":"device","device":"Vulkan1"}`, http.StatusOK); st.RunOn != "Vulkan1" || settings.Load().RedactModelDevice != "Vulkan1" {
-		t.Fatalf("picked Vulkan1: %+v", st)
-	}
-	do(`{"do":"device","device":"bad"}`, http.StatusBadRequest)
-	if st := do(`{"do":"device","device":""}`, http.StatusOK); st.RunOn != "" {
-		t.Fatalf("back to automatic: %+v", st)
-	}
-	if strings.Join(did, ", ") != "device Vulkan1, device bad, device " {
-		t.Fatalf("did %v", did)
-	}
-}
-
 // Models folder (MetalHqa on X: both went onto the C: drive): Move… takes
 // the picker's folder and moves what is downloaded there, the state says
 // where the models are and that the user picked it, Move back returns them
@@ -443,68 +369,3 @@ type folderPick struct {
 }
 
 func (f folderPick) ChooseFolder(s string) (string, error) { return f.p.ChooseFolder(s) }
-
-// pluginFakeModel is a plugin's model (pii/external.go): nothing to
-// download, and unavailable while its plugin is off.
-type pluginFakeModel struct{ *fakeModel }
-
-func (pluginFakeModel) ManagesWeights() bool { return false }
-func (p pluginFakeModel) Now() pii.Status {
-	s := p.fakeModel.Now()
-	s.ManagedWeights, s.Name = false, "My detector"
-	if !p.installed {
-		s.Failed = "the local masking model My detector is unavailable"
-	}
-	return s
-}
-
-// A plugin's model is picked by its id (#6959). One whose plugin is off is
-// refused with why, nothing downloaded and the pick before kept; one whose
-// files are there masks at once, the one before let go. An id no model
-// has is refused.
-func TestPrivacyModelPickPluginModel(t *testing.T) {
-	h := t.TempDir()
-	t.Setenv("HOME", h)
-	t.Setenv("USERPROFILE", h)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
-	const id = "external/plugin/0123456789abcdef/v1"
-	var did []string
-	guard := &fakeModel{id: pii.AstrLinkGuard, installed: true, did: &did}
-	mine := pluginFakeModel{&fakeModel{id: id, did: &did}}
-	wasOf, wasModels := modelOf, models
-	t.Cleanup(func() { modelOf, models = wasOf, wasModels })
-	modelOf = func(m string) pii.Model {
-		if m == id {
-			return mine
-		}
-		return guard
-	}
-	models = func() []pii.Model { return []pii.Model{guard, mine} }
-	srv := webPageHandler(t, webHost{func() {}}, nil)
-	post := func(body string) *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		srv.ServeHTTP(rec, httptest.NewRequest("POST", "/api/privacy-model", strings.NewReader(body)))
-		return rec
-	}
-	if rec := post(`{"do":"on","model":"astrlink-guard"}`); rec.Code != http.StatusOK {
-		t.Fatalf("on: %d %s", rec.Code, rec.Body)
-	}
-	did = nil
-	if rec := post(`{"do":"pick","model":"` + id + `"}`); rec.Code == http.StatusOK || !strings.Contains(rec.Body.String(), "My detector is unavailable") {
-		t.Fatalf("picked while its plugin is off: %d %s", rec.Code, rec.Body)
-	}
-	if len(did) != 0 || settings.Load().RedactModelName != pii.AstrLinkGuard {
-		t.Fatalf("refused, yet did %v, name %q", did, settings.Load().RedactModelName)
-	}
-	mine.installed = true
-	if rec := post(`{"do":"pick","model":"` + id + `"}`); rec.Code != http.StatusOK || settings.Load().RedactModelName != id {
-		t.Fatalf("picked: %d %s", rec.Code, rec.Body)
-	}
-	if strings.Join(did, ", ") != "stop astrlink-guard, warm "+id {
-		t.Fatalf("did %v", did)
-	}
-	if rec := post(`{"do":"pick","model":"external/plugin/0123456789abcdef/nope"}`); rec.Code == http.StatusOK {
-		t.Fatalf("an unknown id picked: %d", rec.Code)
-	}
-}

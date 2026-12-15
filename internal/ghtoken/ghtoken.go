@@ -147,17 +147,6 @@ func Do(req *http.Request, api string, send func(*http.Request) (*http.Response,
 	return resp, false, err
 }
 
-// Authorize has req carry the token, if there is one and req goes to the
-// host of api (GitHub's API's base URL, which tests move); it says whether
-// it did.
-//
-// Do is Authorize with an environment token GitHub refuses dropped for an
-// anonymous request; a caller sends through it rather than this.
-func Authorize(req *http.Request, api string) bool {
-	t, _ := authorize(req, api)
-	return t != ""
-}
-
 // authorize is Authorize, saying which token req carries and where it came
 // from, or "" for none.
 func authorize(req *http.Request, api string) (token, from string) {

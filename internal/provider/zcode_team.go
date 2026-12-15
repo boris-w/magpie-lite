@@ -43,17 +43,10 @@ package provider
 import (
 	"context"
 	"net/http"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/yetone/magpie/internal/appdir"
 )
-
-func (k zcodeKey) team() bool { return k.Org != "" && k.Project != "" }
 
 // zcodeBizRoot is the business API of the site a plan is served from.
 func zcodeBizRoot(base string) string {
@@ -97,63 +90,6 @@ func zcodeWhen(v any) *time.Time {
 }
 
 // ---- ZCode's own account on a team's plan -------------------------------------
-
-// zcodeOwnTeam is ZCode's own account when ZCode is switched to a team's
-// plan: the project it picked and the sign-in its key is found with.
-func zcodeOwnTeam(store map[string]string, secret []byte) (zcodeKey, bool) {
-	home, _ := os.UserHomeDir()
-	var set struct {
-		Domain string `json:"providerFamilyDomain"`
-		Sel    map[string]struct {
-			Kind    string `json:"kind"`
-			Org     string `json:"organizationId"`
-			Project string `json:"projectId"`
-		} `json:"providerFamilyConnectionSelections"`
-		Legacy map[string]string `json:"modelProviderFamilySelectedKeys"` // before providerFamilyConnectionSelections (migrateLegacyAccountConnectionSettings)
-	}
-	if !readJSON(filepath.Join(appdir.ZCodeHome(home), ".zcode", "v2", "setting.json"), &set) {
-		return zcodeKey{}, false
-	}
-	families := []string{"zai", "bigmodel"}
-	if set.Domain == "zai" || set.Domain == "bigmodel" {
-		families = []string{set.Domain}
-	}
-	for _, fam := range families {
-		org, project := "", ""
-		if s, ok := set.Sel[fam]; ok {
-			if s.Kind == "team-coding-plan" {
-				org, project = strings.TrimSpace(s.Org), strings.TrimSpace(s.Project)
-			}
-		} else if rest, ok := strings.CutPrefix(strings.TrimSpace(set.Legacy[fam]), "team-plan:builtin:"+fam+"-coding-plan:"); ok {
-			if parts := strings.Split(rest, ":"); len(parts) == 3 {
-				org, _ = url.PathUnescape(parts[1])
-				project, _ = url.PathUnescape(parts[2])
-			}
-		}
-		if org == "" || project == "" {
-			continue
-		}
-		v, ok := store["oauth:"+fam+":access_token"]
-		if !ok {
-			continue
-		}
-		tok, ok := zcodeDecrypt(secret, v)
-		if tok = strings.TrimSpace(tok); !ok || tok == "" {
-			continue
-		}
-		if jv, ok := store["zcodejwttoken"]; ok && fam == "bigmodel" {
-			if jwt, ok := zcodeDecrypt(secret, jv); ok && strings.TrimSpace(jwt) == tok {
-				continue // a stale token ZCode won't use either
-			}
-		}
-		base := ZCodeZaiBase
-		if fam == "bigmodel" {
-			base = ZCodeBigModelBase
-		}
-		return zcodeKey{Base: base, Token: tok, Org: org, Project: project}, true
-	}
-	return zcodeKey{}, false
-}
 
 // ---- allowance ------------------------------------------------------------------
 
@@ -204,17 +140,6 @@ func zhipuResets(ctx context.Context, u, auth string, hdr map[string]string) *Re
 		return nil
 	}
 	return r
-}
-
-// zhipuTeamOf is the team project a GLM key belongs to, when that key is a
-// ZCode account's team key magpie holds.
-func zhipuTeamOf(key string) (org, project string) {
-	for _, l := range zcodeLogins() {
-		if l.key.team() && l.key.Key == key {
-			return l.key.Org, l.key.Project
-		}
-	}
-	return "", ""
 }
 
 // zcodeNum reads a number the API gives as a number or a string.

@@ -1,9 +1,7 @@
 package gateway
 
 import (
-	"net/http"
 	"testing"
-	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -44,28 +42,6 @@ func TestMinuteLimitIsNotQuota(t *testing.T) {
 	for body, want := range minuteLimitBodies {
 		if got := failure(429, []byte(body)); got != want {
 			t.Errorf("%s: %s, want %s", body, got, want)
-		}
-	}
-}
-
-// A key refused for a limit per minute rests as a rate limit: a minute,
-// or as long as the vendor's Retry-After or x-ratelimit-reset asks —
-// never the quarter of an hour of a quota.
-func TestMinuteLimitRestsAMinute(t *testing.T) {
-	old := allowances
-	defer func() { allowances = old }()
-	allowances = func(string) map[string]provider.Allowance { return nil }
-	clineRestsCleared(t)
-	s := &Server{}
-	body := []byte(`{"error":{"code":429,"message":"Quota exceeded for aiplatform.googleapis.com/generate_content_requests_per_minute_per_project_per_base_model with base model: gemini-2.5-pro. Please submit a quota increase request.","status":"RESOURCE_EXHAUSTED"}}`)
-	for i, h := range []http.Header{{}, {"Retry-After": {"20"}}, {"X-Ratelimit-Reset-Tokens": {"45s"}}} {
-		clineRestsCleared(t)
-		p := provider.Provider{ID: "vertex", Chat: "https://aiplatform.example/v1", Key: "k"}
-		c := candidate{p: p, model: "gemini-2.5-pro", rest: p.ID}
-		r := s.restAfter(c, 429, h, body)
-		left := time.Until(r.Until)
-		if r.Why != failRate || left > 2*time.Minute || left <= 0 {
-			t.Errorf("header %d: rests %v as %s by %s, want a rate limit's minute or its header's wait", i, left, r.Why, r.By)
 		}
 	}
 }

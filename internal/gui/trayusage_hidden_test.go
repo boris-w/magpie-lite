@@ -4,57 +4,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 )
-
-// onkashiko on X: a card hidden from the Usage page's Overview showed on in
-// the menu bar. Its cell, the tooltip and Windows' tray figure leave it out
-// as the Overview and the tray panel do, and the rows hidden there too;
-// the cells ticked are kept for when it is shown again.
-func TestTrayLeavesOutWhatTheOverviewHides(t *testing.T) {
-	was := trayInUseAccount
-	trayInUseAccount = func(string) string { return "b@x.y" }
-	t.Cleanup(func() { trayInUseAccount = was })
-	cards := []provider.SubscriptionQuota{
-		{Provider: "claude", Name: "Claude Code", User: "a@x.y", Windows: []provider.QuotaWindow{{Name: "5-hour", Used: 10}, {Name: "Weekly", Used: 20}}},
-		{Provider: "claude", Name: "Claude Code", User: "b@x.y", Windows: []provider.QuotaWindow{{Name: "5-hour", Used: 70}, {Name: "Weekly", Used: 30}}},
-		{Provider: "stepfun", Name: "StepFun", User: "s", Plan: "Plus", Windows: []provider.QuotaWindow{{Name: "5-hour", Used: 5}}},
-		{Provider: "stepfun", Name: "StepFun", User: "s", Balance: "¥9.00"},
-		{Provider: "deepseek", Name: "DeepSeek", Balance: "¥1.00"},
-		{Provider: "kimi", Name: "Kimi", Windows: []provider.QuotaWindow{{Name: "Weekly", Used: 1}}},
-	}
-	ids := []string{"claude|*", "claude|a@x.y", "stepfun|s", "deepseek", "kimi"}
-	now := time.Now()
-	if got := trayShown(cards, ids, now, settings.Settings{}); len(got) != 5 {
-		t.Fatalf("nothing hidden: %d cards, want 5", len(got))
-	}
-	s := settings.Settings{
-		UsageCardsHidden:   []string{"claude|b@x.y|plan", "deepseek|balance", "stepfun|s|plan"},
-		UsageWindowsHidden: []string{"claude|Weekly"},
-	}
-	got := trayShown(cards, ids, now, s)
-	var names []string
-	for _, q := range got {
-		names = append(names, trayCardID(q)+":"+q.Balance+":"+strconv.Itoa(len(q.Windows)))
-	}
-	// the account in use (b) is hidden: its cell is empty, not moved to a;
-	// a's card loses its weekly row; StepFun's plan hidden, its balance
-	// shows; DeepSeek's balance hidden; Kimi's one row stays, a card never
-	// left with none
-	want := "claude|a@x.y::1 stepfun|s:¥9.00:0 kimi::1"
-	if strings.Join(names, " ") != want {
-		t.Fatalf("got %q, want %q", strings.Join(names, " "), want)
-	}
-	if cards[0].Windows[1].Name != "Weekly" || len(cards[0].Windows) != 2 {
-		t.Fatal("the cached cards were changed")
-	}
-}
 
 // ManTouMT (#9103): a menu bar cell of one of a provider's keys is kept by
 // the key's fingerprint, so a rename keeps it and two keys named alike are

@@ -24,15 +24,6 @@ import (
 //   - One account's copies are one card, the newest complete reading
 //     (oneCardPerAccount), whatever the way each came by.
 
-// remoteCardWanted says whether a card of provider id (as the remote p
-// tells it: "kiro", "remote-C/kiro") is of a provider p is enabled for.
-// It is unknown, and so wanted, while p's list isn't read, or a model of
-// it is listed with no provider before its name; and all are wanted when p
-// is set to serve no model (Select none), which still reads usage.
-func remoteCardWanted(p Provider) func(id string) bool {
-	return remoteCardScope(p).wanted
-}
-
 // cardScope is which of a Remote magpie's cards are shown here (wanted),
 // and the ids there of the routing groups it is enabled for whose
 // members' providers it didn't tell (untold).

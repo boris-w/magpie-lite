@@ -93,10 +93,8 @@ const (
 // read: cacheCold, chatGPTCold for a ChatGPT account, or deepseekCold on
 // DeepSeek's own API.
 func coldAfter(p provider.Provider) time.Duration {
-	if p.Account != nil && p.Account.Agent == "codex" {
-		return chatGPTCold
-	}
-	if p.VendorHost() == deepseekHost {
+
+	if p.Host() == deepseekHost {
 		return deepseekCold
 	}
 	return cacheCold
@@ -860,18 +858,6 @@ func stickKeyOf(scope string, in http.Header, id string) string {
 	return key
 }
 
-// affine puts first whoever answered the conversation last, while its
-// affinity says to keep it there. Its turn is counted in written, the body
-// as the agent wrote it, which the turn's folder is read from too
-// (dirOf): one parse of a held body serves both (factsOf), where counting
-// it in the masked body parsed the conversation a second time, ~27 MB
-// more for each 4 MB Codex request in flight. inOrder: the request is to
-// a routing group, or a provider's keys or accounts, set to In order,
-// whose order the user chose (backToFirst).
-func affine(scope, mode string, rotate, spread, inOrder, hoursOver bool, in http.Header, from provider.Protocol, body, written []byte, cs []candidate, pl planned) ([]candidate, planned, *Affinity, string) {
-	return affineAt(stickKey(scope, in, body), scope, mode, rotate, spread, inOrder, hoursOver, in, from, written, cs, pl)
-}
-
 // affineAt is affine of the conversation stickKey names key.
 func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, in http.Header, from provider.Protocol, written []byte, cs []candidate, pl planned) ([]candidate, planned, *Affinity, string) {
 	a := &Affinity{Mode: mode}
@@ -888,7 +874,7 @@ func affineAt(key, scope, mode string, rotate, spread, inOrder, hoursOver bool, 
 	if had && time.Since(st.at) > stickKeep {
 		had = false
 	}
-	if had && mode == "" && !a.Within && (reorderedSince(st, cs) || reroutedSince(scope, st)) {
+	if had && mode == "" && !a.Within && reroutedSince(scope, st) {
 		// the user put the accounts in another order after this
 		// conversation was last answered: the order they chose counts at
 		// its next turn, whatever the old answerer cached (Richyisaflower
@@ -1292,10 +1278,9 @@ func spendsOn(c candidate) string {
 	if c.isOpenRouterFree() {
 		return c.model
 	}
-	if c.p.Account == nil {
-		return ""
-	}
-	return allowances(c.p.Account.UsageAgent())[c.p.Account.User].PoolOf(c.windowsModel())
+
+	return ""
+
 }
 
 // readyForNew says whether order[i], behind order[0], is one routing would
@@ -2155,13 +2140,4 @@ func cacheHolds(st stick, p provider.Provider) bool {
 func reroutedSince(scope string, st stick) bool {
 	gid, ok := strings.CutPrefix(scope, provider.GroupPrefix)
 	return ok && st.at.Before(provider.GroupRoutedAt(gid))
-}
-
-func reorderedSince(st stick, cs []candidate) bool {
-	for _, c := range cs {
-		if c.who() == st.who {
-			return st.at.Before(provider.ReorderedAt(c.p.ID))
-		}
-	}
-	return false
 }

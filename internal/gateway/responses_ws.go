@@ -222,9 +222,6 @@ func (s *Server) serveResponsesSocket(w http.ResponseWriter, r *http.Request) bo
 	}
 	// a turn on a new socket is the conversation whole (codexBodyLimit)
 	most := int64(defaultBodyLimit)
-	if strings.HasPrefix(r.URL.Path, CodexPath+"/") {
-		most = s.codexLimitOf()
-	}
 	c.SetReadLimit(most)
 	sock := &responsesSocket{s: s, o: o, path: r.URL.Path, c: c, ctx: o.ctx, reasoned: reasonedSaid}
 	if !s.sockets.add(sock) {
@@ -565,7 +562,7 @@ func (rs *responsesSocket) turn(ctx context.Context, t *socketTurnRun, frame []b
 		req.Header.Set("X-Codex-Turn-State", rs.turnState)
 	}
 	out := &socketTurnWriter{rs: rs, ctx: ctx, run: t, h: http.Header{},
-		codex: fromCodex(req.Header) || agentOf(req) == "codex", modelMetadata: req.URL.Path == CodexPath+"/responses"}
+		codex: fromCodex(req.Header) || agentOf(req) == "codex"}
 	rs.o.via.ServeHTTP(out, req)
 	out.finish()
 	if ctx.Err() != nil {
@@ -738,9 +735,6 @@ type socketTurnWriter struct {
 	run   *socketTurnRun
 	h     http.Header
 	codex bool // the client is Codex's own: the backend's events are for it
-	// modelMetadata says the turn is on the Codex backend's path, where a
-	// client embedding Codex is given the model list's tag too (#7129).
-	modelMetadata bool
 
 	status int
 	stream bool
@@ -817,7 +811,7 @@ func (w *socketTurnWriter) headerFrames() [][]byte {
 	// Codex's own events, which a typed client on the socket reads as
 	// unknown variants and gives up on (as on the HTTP route, the same
 	// guard in passthrough)
-	if !w.codex && !w.modelMetadata {
+	if !w.codex {
 		return nil
 	}
 	var out [][]byte
@@ -1029,4 +1023,26 @@ func withModelsEtag(data []byte, v string) ([]byte, bool) {
 	top["headers"], _ = json.Marshal(h)
 	b, err := json.Marshal(top)
 	return b, err == nil
+}
+
+// withoutClientMetadata is body with key gone from its client_metadata,
+// every other byte as it was, and body itself when it has no such key.
+func withoutClientMetadata(body []byte, key string) []byte {
+	cm := topGet(body, "client_metadata")
+	if !cm.IsObject() || cm.Index <= 0 || !cm.Get(gjson.Escape(key)).Exists() {
+		return body
+	}
+	have := map[string]any{}
+	if json.Unmarshal([]byte(cm.Raw), &have) != nil {
+		return body
+	}
+	delete(have, key)
+	raw, err := json.Marshal(have)
+	if err != nil {
+		return body
+	}
+	out := make([]byte, 0, len(body))
+	out = append(out, body[:cm.Index]...)
+	out = append(out, raw...)
+	return append(out, body[cm.Index+len(cm.Raw):]...)
 }

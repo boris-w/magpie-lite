@@ -47,22 +47,6 @@ func TestCarriedErrorFailsAsItsStatus(t *testing.T) {
 	}
 }
 
-// The rest a 200-carried minute limit leaves is a rate limit's, shown
-// with the 429 it stands for, not "200 quota used up".
-func TestCarriedMinuteLimitRestsAMinute(t *testing.T) {
-	old := allowances
-	defer func() { allowances = old }()
-	allowances = func(string) map[string]provider.Allowance { return nil }
-	clineRestsCleared(t)
-	s := &Server{}
-	p := provider.Provider{ID: "custom", Chat: "https://relay.example/v1", Key: "k"}
-	c := candidate{p: p, model: "gpt-6.1-sol", rest: p.ID}
-	r := s.restAfter(c, 200, nil, []byte(carriedTPM))
-	if left := time.Until(r.Until); r.Why != failRate || r.Status != 429 || left > 2*time.Minute || left <= 0 {
-		t.Errorf("rests %v as %s (%d, by %s), want a rate limit's minute at 429", left, r.Why, r.Status, r.By)
-	}
-}
-
 // errorReply knows a whole 200 that is only an error from a reply.
 func TestErrorReply(t *testing.T) {
 	for body, want := range map[string]int{

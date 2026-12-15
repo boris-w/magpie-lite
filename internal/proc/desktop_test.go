@@ -4,8 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
-	"strings"
 	"testing"
 )
 
@@ -43,52 +41,6 @@ func claudeDesktopAt(t *testing.T, root string) (app, stub string) {
 	writeProgram(t, filepath.Join(stub, claudeName()))
 	writeProgram(t, filepath.Join(stub, "Update.exe"))
 	return app, stub
-}
-
-// Claude Desktop's claude.exe, a folder of its first on PATH, is never
-// what claude is looked up as: every lookup passes over it, to Claude
-// Code's in a folder after it. Before, LookPath gave the app's, and Send
-// to Claude Code started a second Claude Desktop, which quit on the
-// first one's lock in three seconds and left Chromium's log as the
-// reason on the card (czr on Discord).
-func TestClaudeDesktopPassedOver(t *testing.T) {
-	root := t.TempDir()
-	app, stub := claudeDesktopAt(t, root)
-	code := filepath.Join(root, "Users", "u", ".local", "bin")
-	writeProgram(t, filepath.Join(code, claudeName()))
-	want := filepath.Join(code, claudeName())
-	t.Setenv("PATH", strings.Join([]string{app, stub, code}, string(os.PathListSeparator)))
-	Forget()
-	t.Cleanup(Forget)
-	if got, err := LookPath("claude"); err != nil || got != want {
-		t.Errorf("LookPath(claude) = %q, %v, want Claude Code's %q", got, err, want)
-	}
-	if got := FindTool("claude"); got != want {
-		t.Errorf("FindTool(claude) = %q, want %q", got, want)
-	}
-	if got := FindTools("claude"); !slices.Equal(got, []string{want}) {
-		t.Errorf("FindTools(claude) = %q, want only %q", got, want)
-	}
-	if got := ToolIn("claude", []string{app, stub, code}); got != want {
-		t.Errorf("ToolIn(claude) = %q, want %q", got, want)
-	}
-	// a PATH folder that doesn't answer: the others are looked in one by one
-	if got, err := lookIn("claude", []string{app, stub, code}); err != nil || got != want {
-		t.Errorf("lookIn(claude) = %q, %v, want %q", got, err, want)
-	}
-
-	// with no Claude Code, claude isn't found at all
-	t.Setenv("PATH", strings.Join([]string{app, stub}, string(os.PathListSeparator)))
-	Forget()
-	if got, err := LookPath("claude"); err == nil {
-		t.Errorf("LookPath(claude) with Claude Desktop alone = %q", got)
-	}
-	// another command in the app's folder is found as it was
-	writeProgram(t, filepath.Join(app, filepath.Base(strings.Replace(claudeName(), "claude", "squirrel2", 1))))
-	Forget()
-	if got, err := LookPath("squirrel2"); err != nil || filepath.Dir(got) != app {
-		t.Errorf("LookPath(squirrel2) = %q, %v", got, err)
-	}
 }
 
 // Claude Desktop is told by where its claude.exe is, not by its name:

@@ -80,16 +80,6 @@ func cleanRequestHeaders(names []string) []string {
 	return out
 }
 
-// RequestHeadersNever are the names and prefixes RequestHeaderPassable
-// refuses, for the GUI's own check of a list typed.
-func RequestHeadersNever() (names, prefixes []string) {
-	for k := range requestHeadersNever {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	return names, slices.Clone(requestHeadersNeverPrefix)
-}
-
 type agentHeadersKey struct{}
 
 type agentHeaders struct {

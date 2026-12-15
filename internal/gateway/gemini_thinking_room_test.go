@@ -97,8 +97,6 @@ func TestGeminiCapGetsThinkingRoom(t *testing.T) {
 		{ID: "gnative", Name: "Gemini API", Key: "k", Models: models, Gemini: "http://generativelanguage.googleapis.com/v1beta"},
 		{ID: "or", Name: "OpenRouter", Preset: "openrouter", Key: "k", Models: []string{"google/gemini-4-hydrogen"}, Chat: "http://openrouter.ai/api/v1"},
 		{ID: "relay", Name: "Relay", Key: "k", Models: []string{"gemini-4-hydrogen"}, Chat: "http://relay.example.com/v1"},
-		{ID: "cp", Name: "Copilot", Key: "k", Models: []string{"gemini-4-hydrogen"}, Chat: "http://api.githubcopilot.com/v1", Account: &provider.Account{Agent: "copilot"}},
-		{ID: "cpe", Name: "Copilot Enterprise", Key: "k", Models: []string{"gemini-4-hydrogen"}, Chat: "http://api.business.githubcopilot.com/v1", Account: &provider.Account{Agent: "copilot"}},
 		{ID: "tencent", Name: "Tencent", Key: "k", Models: []string{"deepseek/deepseek-flash"}, Chat: "http://tokenhub.tencentmaas.com/plan/v3"},
 	} {
 		if err := provider.Save(p); err != nil {
@@ -142,8 +140,6 @@ func TestGeminiCapGetsThinkingRoom(t *testing.T) {
 		{"gemini client's own", [2]string{"/v1beta/models/gnative/gemini-4-hydrogen:generateContent", `{"contents":[{"role":"user","parts":[{"text":"hi"}]}],"generationConfig":{"maxOutputTokens":8192}}`}, 8192},
 		{"openrouter's gemini", chat("or/google/gemini-4-hydrogen", `"max_tokens":8192,`), 8192},
 		{"a relay's gemini", chat("relay/gemini-4-hydrogen", `"max_tokens":8192,`), 8192},
-		{"Copilot's gemini", chat("cp/gemini-4-hydrogen", `"max_tokens":4096,`), 4096 + room},
-		{"Copilot Enterprise's gemini", chat("cpe/gemini-4-hydrogen", `"max_tokens":4096,`), 4096 + room},
 		// an Anthropic client is read the same way for Tencent's DeepSeek
 		{"messages to tencent's deepseek", [2]string{"/v1/messages", `{"model":"tencent/deepseek/deepseek-flash","max_tokens":4096,` + msgs + `}`}, 4096 + room},
 	} {
@@ -156,27 +152,6 @@ func TestGeminiCapGetsThinkingRoom(t *testing.T) {
 		}
 		if n := replyLimitOf(got[0]); n != c.want {
 			t.Errorf("%s: reply limit %d at %s, want %d", c.name, n, path[0], c.want)
-		}
-	}
-}
-
-// The same on Vertex AI, where a Chat client's request goes to Gemini's
-// generateContent at the user's project.
-func TestVertexGeminiCapGetsThinkingRoom(t *testing.T) {
-	v := &vertexUp{}
-	s := vertexServe(t, v, vertexLevels)
-	for _, c := range []struct {
-		name, body string
-		want       float64
-	}{
-		{"no reasoning", `{"model":"google-vertex/gemini-3.1-pro-preview","max_tokens":8192,"messages":[{"role":"user","content":"hi"}]}`, 8192 + 24000},
-		{"effort asked", `{"model":"google-vertex/gemini-3.1-pro-preview","max_tokens":8192,"reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}`, 8192},
-		{"flash-lite", `{"model":"google-vertex/gemini-2.5-flash-lite","max_tokens":8192,"messages":[{"role":"user","content":"hi"}]}`, 8192},
-	} {
-		vertexAsk(t, s, "/v1/chat/completions", c.body)
-		gen, _ := v.last(t).body["generationConfig"].(map[string]any)
-		if n, _ := gen["maxOutputTokens"].(float64); n != c.want {
-			t.Errorf("%s: maxOutputTokens %v, want %v", c.name, n, c.want)
 		}
 	}
 }

@@ -26,10 +26,6 @@ func TestOpenAIBaseResponsesOnlyFallback(t *testing.T) {
 	if got := restricted.OpenAIBase(); got != "" {
 		t.Fatalf("responses-restricted key OpenAIBase = %q, want empty", got)
 	}
-	acct := Provider{ID: "codex", Responses: "https://chatgpt.com/backend-api/codex", Account: &Account{Agent: "codex"}}
-	if got := acct.OpenAIBase(); got != "" {
-		t.Fatalf("account-backed OpenAIBase = %q, want empty", got)
-	}
 
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())

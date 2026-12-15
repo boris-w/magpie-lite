@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 )
 
@@ -91,11 +90,7 @@ func catchUpReported(path string) error {
 // Another computer's copy of a call written here is held back from then on
 // (SettleShared, plugins#1835): this computer's row counts it.
 func IngestReported(recs []Record) ([]bool, error) {
-	took, err := ingestReported(recs)
-	if err == nil && slices.Contains(took, true) {
-		SettleShared()
-	}
-	return took, err
+	return ingestReported(recs)
 }
 
 func ingestReported(recs []Record) ([]bool, error) {

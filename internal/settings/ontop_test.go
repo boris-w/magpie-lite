@@ -49,18 +49,3 @@ func TestSetOnTopLeavesAnUnreadFile(t *testing.T) {
 		t.Fatalf("the unread file was written: %q", b)
 	}
 }
-
-// The pin is this computer's own, as the window's size and place are: a
-// synced or restored bundle neither brings another's nor drops this one's.
-func TestOnTopOwn(t *testing.T) {
-	from := Settings{Theme: "dark"}
-	from.KeepOwn(Settings{OnTop: true})
-	if !from.OnTop || from.Theme != "dark" {
-		t.Fatalf("KeepOwn dropped it: %+v", from.OnTop)
-	}
-	from = Settings{OnTop: true}
-	from.KeepOwn(Settings{})
-	if from.OnTop {
-		t.Fatal("another computer's pin here")
-	}
-}

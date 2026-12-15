@@ -36,11 +36,6 @@ func Executable(pid int) (string, error) {
 	return strings.TrimSuffix(p, " (deleted)"), nil
 }
 
-// Terminate asks process pid to end: SIGTERM on Unix, which a magpie quits
-// on; on Windows it is ended at once (nothing else reaches a tray app).
-// ErrDenied when this user may not.
-func Terminate(pid int) error { return terminate(pid) }
-
 // Kill ends process pid at once. ErrDenied when this user may not.
 func Kill(pid int) error { return kill(pid) }
 

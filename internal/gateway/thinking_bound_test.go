@@ -226,19 +226,3 @@ func TestWithoutThinkingBlocks(t *testing.T) {
 		t.Errorf("changed with nothing to leave out: %s", got)
 	}
 }
-
-// The same through a plugin's fetch, as Command Code's plugin serves
-// Claude: the refusal it passes on is read, and the plugin is asked again
-// without the block.
-func TestPluginBoundThinkingLeftOut(t *testing.T) {
-	up := &boundClaude{foreign: []string{"other-20"}, stream: true, said: "messages.%d.content.%d: Invalid signature in thinking block. The block is bound to a different conversation."}
-	pid := besideFake(t, "commandcode", up)
-	postProto(t, New(), "/v1/messages", boundConversation(pid+"/fake-claude"))
-	sent := up.sent()
-	if len(sent) != 2 {
-		t.Fatalf("plugin asked %d times, want once more after the refusal", len(sent))
-	}
-	if got := signatures(sent[1]); len(got) != 11 || slices.Contains(got, "other-20") || slices.Contains(got, "later-5") {
-		t.Errorf("asked again with %v, want the 11 blocks before the refused one", got)
-	}
-}

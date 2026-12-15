@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"mime/multipart"
-	"net/http/httptest"
 	"net/textproto"
 	"strings"
 	"testing"
@@ -24,56 +22,6 @@ func markupURL() string {
 
 func sourceURL() string {
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)
-}
-
-// #5364 (kongjianguan): /v1/images/edits takes OpenAI's markup layer, a
-// transparent PNG laid over the first image to steer the edit. magpie
-// read only the mask: a JSON markup stopped in drawing.Extra, a
-// multipart one was dropped, and neither the ChatGPT backend's JSON edit
-// nor the plain multipart edit carried it.
-func TestCodexEditSendsTheMarkup(t *testing.T) {
-	fresh(t)
-	e := &easel{}
-	up := httptest.NewServer(e)
-	t.Cleanup(up.Close)
-	p := provider.Provider{ID: "art", Name: "Art", Responses: up.URL + "/v1", Key: "key",
-		Account: &provider.Account{Agent: "codex", User: "u@example.com"}}
-	if !drawsCodex(p) {
-		t.Fatal("the provider is not a ChatGPT account")
-	}
-	s := New()
-	r := httptest.NewRequest("POST", "/v1/images/edits", strings.NewReader(
-		`{"model":"art/gpt-image-1","prompt":"apply the annotation","images":[{"image_url":"`+sourceURL()+`"}],"markup":{"image_url":"`+markupURL()+`"}}`))
-	r.Header.Set("Content-Type", "application/json")
-	d, err := readDrawing(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := d.Extra["markup"]; ok {
-		t.Error("the markup read as a layer is kept as an extra field too")
-	}
-	if _, code, err := s.drawImages(context.Background(), p, "gpt-image-1", d); code != 200 || err != nil {
-		t.Fatalf("%d %v", code, err)
-	}
-	sent := e.got("/v1/images/edits")
-	if len(sent) != 1 {
-		t.Fatalf("vendor was sent %v", sent)
-	}
-	var req struct {
-		Markup struct {
-			ImageURL string `json:"image_url"`
-		} `json:"markup"`
-		Mask json.RawMessage `json:"mask"`
-	}
-	if err := json.Unmarshal([]byte(sent[0]), &req); err != nil {
-		t.Fatalf("vendor got non-JSON: %v (%s)", err, sent[0])
-	}
-	if req.Markup.ImageURL != markupURL() {
-		t.Errorf("the ChatGPT edit's markup is %q, want the layer as it came: %s", req.Markup.ImageURL, sent[0])
-	}
-	if req.Mask != nil {
-		t.Errorf("a markup went out as a mask: %s", sent[0])
-	}
 }
 
 func (e *easel) ctOf(path string) string {

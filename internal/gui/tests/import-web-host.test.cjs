@@ -27,7 +27,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
       if (url.pathname === "/api/state") return json({ agents: [cindy], profiles: [], settings: { lang: "en", theme: "light", textSize: 100 } });
       if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true, window: true } });
-      if (url.pathname === "/api/plugins") return json({ plugins: [] });
       if (url.pathname === "/api/open") { opened.push(route.request().postDataJSON().url); return route.fulfill({ status: 204 }); }
       if (url.pathname.startsWith("/api/")) return json({});
       const rel = url.pathname === "/" ? "index.html" : url.pathname.slice(1);

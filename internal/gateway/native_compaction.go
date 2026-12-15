@@ -105,59 +105,6 @@ func (s *Server) compactsNatively(p provider.Provider, model string) bool {
 	return p.CompactsOn(model) && s.carriesCompaction(p, model)
 }
 
-// nativeCompactionFor is whether Codex's compaction_trigger for the model
-// it asked (a provider's model, or a routing group) goes on as Codex sent
-// it: every member of a group compacting natively, as any of them may
-// answer it, and a key or account the request would go over able to be
-// asked it (plannedCarrier, #2725). A group with one that doesn't keeps
-// magpie's summary, which any member can read; so does a provider whose
-// vendor lists the model only to keys that speak no Responses there, as
-// with native compaction off, where the trigger was refused before.
-func (s *Server) nativeCompactionFor(asked string) bool {
-	if _, ms, ok := provider.FindGroup(asked); ok {
-		if len(ms) == 0 {
-			return false
-		}
-		for _, m := range ms {
-			if !s.compactsNatively(m.Provider, m.Model) {
-				return false
-			}
-		}
-		return slices.ContainsFunc(ms, func(m provider.Member) bool { return s.plannedCarrier(m.Provider, m.Model) })
-	}
-	p, model, ok := provider.Resolve(asked)
-	if !ok || !s.compactsNatively(p, model) {
-		return false
-	}
-	// the request goes over the provider's keys, then its fallbacks' (plan)
-	if s.plannedCarrier(p, model) {
-		return true
-	}
-	for _, m := range provider.FallbackModels(p) {
-		if (m.Provider.ID != p.ID || m.Model != model) && s.plannedCarrier(m.Provider, m.Model) {
-			return true
-		}
-	}
-	return false
-}
-
-// plannedCarrier is whether one of the keys or accounts plan would put in
-// a Responses request's candidates for model at p — those it goes over,
-// those made for another protocol, and the held and capped ones, not those
-// whose own list lacks the model — can be asked Codex's compaction, as
-// compactionCarriers keeps them. It reads perKeyBarred alone, not plan:
-// a plan weighs the keys, and a provider routed in turn would move its
-// turn along for a request that never went (every Codex turn is decided).
-func (s *Server) plannedCarrier(p provider.Provider, model string) bool {
-	cs, aside, _, barred := perKeyBarred(p, model, provider.Responses)
-	for _, l := range [][]candidate{cs, aside, creditsHeld(barred), capHeldOnly(barred)} {
-		if slices.ContainsFunc(l, func(c candidate) bool { return s.carriesCompaction(c.p, c.model) }) {
-			return true
-		}
-	}
-	return false
-}
-
 // keepsCompaction is whether body goes to p as it is for its compaction:
 // Codex's trigger, to one that carries it, or a sealed compaction, to one
 // set to compact natively or recorded as its writer — a fallback that
@@ -201,32 +148,7 @@ func compactionAside(kind, model string) bool {
 		"kind:thread_title", "kind:thread_description", "kind:composer_predictions", "kind:ambient_suggestions":
 		return true
 	}
-	if isSummaryKind(kind) {
-		return true
-	}
-	_, bare, _ := strings.Cut(model, "/")
-	if bare == "" {
-		bare = model
-	}
-	return bare == provider.CodexAutoReview
-}
-
-// foreignToSignin is the writer of a compaction body carries that
-// Codex's own ChatGPT sign-in can't read: one magpie recorded as sealed
-// by a provider in magpie other than the Codex subscription (Copilot, an
-// API key's). A seal of the Codex subscription's, one magpie has no
-// record of (OpenAI's own, compacted on the sign-in), and one whose
-// provider can't be read now are the sign-in's to judge, as before.
-func foreignToSignin(body []byte) (checkpointWriter, bool) {
-	cp, ok := checkpointOf(body)
-	if !ok || cp.Provider == "codex" {
-		return checkpointWriter{}, false
-	}
-	p, err := provider.Find(cp.Provider)
-	if err != nil || p.Account != nil && p.Account.Agent == "codex" {
-		return checkpointWriter{}, false
-	}
-	return cp, true
+	return isSummaryKind(kind)
 }
 
 // checkpointWriter is who sealed a compaction: the key or account
@@ -530,30 +452,7 @@ func checkpointGone(model, what string, cp checkpointWriter) (why, fix string) {
 		}
 		return fmt.Sprintf("that key is no longer one of %s's", p.ID), fmt.Sprintf("add the same key to %s again", p.ID)
 	}
-	user := strings.TrimPrefix(cp.Who, cp.Provider+"@")
-	agent := cp.Provider
-	if p.Account != nil && p.Account.Agent != "" {
-		agent = p.Account.Agent
-	}
-	for _, l := range provider.Logins(agent) {
-		if !strings.EqualFold(l.User, user) {
-			continue
-		}
-		shown := p.AccountShown(l.User) // as the user named it
-		switch {
-		case l.Lapsed != "":
-			return "its sign-in has lapsed", fmt.Sprintf("sign in to %s again in magpie", shown)
-		case l.Paused:
-			return "it is paused, passed over while magpie's other accounts are on", fmt.Sprintf("turn %s on again: the others can stay on beside it, and only this conversation is held to it", shown)
-		case !l.On:
-			return "it is switched off in magpie", fmt.Sprintf("switch %s on again: the others can stay on beside it, and only this conversation is held to it", shown)
-		case !p.AccountServes(l.User, served):
-			return fmt.Sprintf("it is set not to serve %s: its own list of models leaves it out", served), fmt.Sprintf("in Providers, click the model count on %s's row, tick %s and Save, or choose All models", shown, served)
-		}
-		return checkpointNotRouted(model, served)
-	}
-	shown := p.AccountShown(user)
-	return fmt.Sprintf("%s is no longer signed in to magpie", shown), fmt.Sprintf("sign in to %s again in magpie", shown)
+	return checkpointNotRouted(model, served)
 }
 
 // checkpointNotRouted is checkpointGone for a writer that is on and may
@@ -635,4 +534,57 @@ func (c *compactionWatch) sealed() string {
 		fromItems(ev.Get("response.output").Array())
 	}
 	return found
+}
+
+// nativeCompactionFor is whether Codex's compaction_trigger for the model
+// it asked (a provider's model, or a routing group) goes on as Codex sent
+// it: every member of a group compacting natively, as any of them may
+// answer it, and a key or account the request would go over able to be
+// asked it (plannedCarrier, #2725). A group with one that doesn't keeps
+// magpie's summary, which any member can read; so does a provider whose
+// vendor lists the model only to keys that speak no Responses there, as
+// with native compaction off, where the trigger was refused before.
+func (s *Server) nativeCompactionFor(asked string) bool {
+	if _, ms, ok := provider.FindGroup(asked); ok {
+		if len(ms) == 0 {
+			return false
+		}
+		for _, m := range ms {
+			if !s.compactsNatively(m.Provider, m.Model) {
+				return false
+			}
+		}
+		return slices.ContainsFunc(ms, func(m provider.Member) bool { return s.plannedCarrier(m.Provider, m.Model) })
+	}
+	p, model, ok := provider.Resolve(asked)
+	if !ok || !s.compactsNatively(p, model) {
+		return false
+	}
+	// the request goes over the provider's keys, then its fallbacks' (plan)
+	if s.plannedCarrier(p, model) {
+		return true
+	}
+	for _, m := range provider.FallbackModels(p) {
+		if (m.Provider.ID != p.ID || m.Model != model) && s.plannedCarrier(m.Provider, m.Model) {
+			return true
+		}
+	}
+	return false
+}
+
+// plannedCarrier is whether one of the keys or accounts plan would put in
+// a Responses request's candidates for model at p — those it goes over,
+// those made for another protocol, and the held and capped ones, not those
+// whose own list lacks the model — can be asked Codex's compaction, as
+// compactionCarriers keeps them. It reads perKeyBarred alone, not plan:
+// a plan weighs the keys, and a provider routed in turn would move its
+// turn along for a request that never went (every Codex turn is decided).
+func (s *Server) plannedCarrier(p provider.Provider, model string) bool {
+	cs, aside, _, barred := perKeyBarred(p, model, provider.Responses)
+	for _, l := range [][]candidate{cs, aside, creditsHeld(barred), capHeldOnly(barred)} {
+		if slices.ContainsFunc(l, func(c candidate) bool { return s.carriesCompaction(c.p, c.model) }) {
+			return true
+		}
+	}
+	return false
 }

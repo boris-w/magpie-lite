@@ -27,7 +27,7 @@ func TestProviderSaveRemoteHTTP1(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := provider.Find("remote")
-	b, _ := json.Marshal(providerInfo(*p, nil))
+	b, _ := json.Marshal(providerInfo(*p))
 	var info map[string]any
 	json.Unmarshal(b, &info)
 	if info["takesHTTP1"] != true || info["takesInsecureTLS"] != false {
@@ -81,7 +81,7 @@ func TestProviderSaveHTTP1(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info := providerInfo(*p, nil); info.HTTP1 != p.HTTP1 {
+		if info := providerInfo(*p); info.HTTP1 != p.HTTP1 {
 			t.Fatalf("the editor is shown %v, saved %v", info.HTTP1, p.HTTP1)
 		}
 		return p.HTTP1

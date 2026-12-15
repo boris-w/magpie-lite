@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/groupshare"
-	"github.com/yetone/magpie/internal/libshare"
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -34,16 +32,8 @@ var imports = struct {
 
 func stashImport(link string) string {
 	var in importJSON
-	if plugin.IsLink(link) {
-		// one that names no package (pluginView opens the rest): the
-		// dialog says why
-		if _, err := plugin.ParseLink(link); err != nil {
-			in.Error = err.Error()
-		}
-	} else if _, ok := groupView(link, time.Time{}); !ok && isGroupLink(link) {
+	if _, ok := groupView(link, time.Time{}); !ok && isGroupLink(link) {
 		in.Error = "this link names no routing group shared on usemagpie.ai: copy it again from the group's page"
-	} else if _, id := libshare.LinkID(link); id == "" && isLibLink(link) {
-		in.Error = "this link names nothing shared on usemagpie.ai: copy it again from its page"
 	} else if p, err := provider.ParseImport(link); err != nil {
 		in.Error = err.Error()
 	} else {
@@ -58,39 +48,18 @@ func stashImport(link string) string {
 	return id
 }
 
-// pluginLinks is when the last plugin link opened the window: a page that
-// hands the system link after link has the first one, then one each
-// pluginLinkGap at most, never a window that keeps jumping to a sheet.
-var pluginLinks = struct {
+var groupLinks = struct {
 	sync.Mutex
 	at time.Time
 }{}
 
-const pluginLinkGap = 2 * time.Second
-
-// pluginView is the window's address for a magpie://plugin link: Plugins,
-// with the package's sheet open over it (plugins.js). ok is false for a
-// link that names no package (stashImport says why) or one that came too
-// soon after the last.
-func pluginView(link string, now time.Time) (view string, ok bool) {
-	name, err := plugin.ParseLink(link)
-	if err != nil {
-		return "", false
-	}
-	pluginLinks.Lock()
-	defer pluginLinks.Unlock()
-	if d := now.Sub(pluginLinks.at); !pluginLinks.at.IsZero() && d >= 0 && d < pluginLinkGap {
-		return "", true
-	}
-	pluginLinks.at = now
-	return "plugins&plugin=" + url.QueryEscape(name), true
-}
+const groupLinkGap = 2 * time.Second
 
 // groupView is the window's address for a link to a routing group shared
 // on usemagpie.ai (magpie://group?id=…, the Open in magpie of its page):
 // Routing, with its import preview over it (routing's client.js). ok is
 // false for any other link, and, opening nothing, for one that came too
-// soon after the last, as pluginView.
+// soon after the last.
 func groupView(link string, now time.Time) (view string, ok bool) {
 	if !isGroupLink(link) {
 		return "", false
@@ -99,47 +68,13 @@ func groupView(link string, now time.Time) (view string, ok bool) {
 	if id == "" {
 		return "", false // stashImport says it can't be read
 	}
-	pluginLinks.Lock()
-	defer pluginLinks.Unlock()
-	if d := now.Sub(pluginLinks.at); !pluginLinks.at.IsZero() && d >= 0 && d < pluginLinkGap {
+	groupLinks.Lock()
+	defer groupLinks.Unlock()
+	if d := now.Sub(groupLinks.at); !groupLinks.at.IsZero() && d >= 0 && d < groupLinkGap {
 		return "", true
 	}
-	pluginLinks.at = now
+	groupLinks.at = now
 	return "groups&shared=" + id, true
-}
-
-// libView is the window's address for a link to a rule or a set of
-// instructions shared on usemagpie.ai (magpie://rule?id=…,
-// magpie://instructions?id=…, the Open in magpie of its page): the
-// Library's tab of that kind with its market open on the item (the
-// library's client.js). ok is false for any other link, and, opening
-// nothing, for one that came too soon after the last, as pluginView.
-func libView(link string, now time.Time) (view string, ok bool) {
-	if !isLibLink(link) {
-		return "", false
-	}
-	kind, id := libshare.LinkID(link)
-	if id == "" {
-		return "", false // stashImport says it can't be read
-	}
-	pluginLinks.Lock()
-	defer pluginLinks.Unlock()
-	if d := now.Sub(pluginLinks.at); !pluginLinks.at.IsZero() && d >= 0 && d < pluginLinkGap {
-		return "", true
-	}
-	pluginLinks.at = now
-	return "library&libshared=" + kind + ":" + id, true
-}
-
-// isLibLink reports whether link is a magpie://rule or
-// magpie://instructions link, one that names an item or not.
-func isLibLink(link string) bool {
-	u, err := url.Parse(strings.TrimSpace(link))
-	if err != nil || !strings.EqualFold(u.Scheme, provider.Scheme) {
-		return false
-	}
-	host := strings.ToLower(u.Host + strings.Trim(u.Opaque+u.Path, "/"))
-	return host == "rule" || host == "instructions"
 }
 
 // isGroupLink reports whether link is a magpie://group link, one that

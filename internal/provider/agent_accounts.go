@@ -1,8 +1,6 @@
 package provider
 
 import (
-	"fmt"
-	"maps"
 	"strings"
 )
 
@@ -13,42 +11,6 @@ import (
 // (AccountIDs); the gateway holds the agent's requests to it
 // (access.Identity.HeldToAgent). An agent not in it uses the provider as
 // every caller does.
-
-// SetAgentAccount sets the account or key of provider id that agent
-// uses, ref an account's or key's id or the name it is shown by; "" to
-// let the agent use every one again.
-func SetAgentAccount(id, agent, ref string) error {
-	agent = strings.ToLower(strings.TrimSpace(agent))
-	if agent == "" {
-		return fmt.Errorf("which agent?")
-	}
-	p, err := Find(id)
-	if err != nil {
-		return err
-	}
-	ref = strings.TrimSpace(ref)
-	if ref != "" {
-		a, ok := p.agentAccountRef(ref)
-		if !ok {
-			return fmt.Errorf("%s has no account or key %q", p.Name, ref)
-		}
-		ref = a
-	}
-	if p.AgentAccounts[agent] == ref {
-		return nil
-	}
-	m := maps.Clone(p.AgentAccounts)
-	if ref == "" {
-		delete(m, agent)
-	} else {
-		if m == nil {
-			m = map[string]string{}
-		}
-		m[agent] = ref
-	}
-	p.AgentAccounts = m
-	return Save(*p)
-}
 
 // agentAccountRef is ref, an account's or key's id or name, as p's
 // AccountIDs give its id.

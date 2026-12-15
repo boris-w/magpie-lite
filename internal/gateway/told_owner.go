@@ -108,7 +108,6 @@ func relaying() bool {
 func init() {
 	provider.OnRenewed(func(agent, user string) { relayTold("renewed", agent, user) })
 	provider.OnStarted(func(agent, user string) { relayTold("started", agent, user) })
-	provider.OnCredits(func(agent, user string) { relayTold("credits", agent, user) })
 	provider.OnEased(relayEased)
 }
 
@@ -270,8 +269,6 @@ func (s *Server) toldAsked(w http.ResponseWriter, r *http.Request) {
 		renewed(in.Agent, in.User)
 	case "started":
 		restarted(in.Agent, in.User)
-	case "credits":
-		creditsKnown(in.Agent, in.User)
 	default:
 		writeError(w, provider.Chat, http.StatusBadRequest, "told: eased, renewed, started or credits, not "+in.Told)
 		return

@@ -231,7 +231,6 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 	}
 	tries = probeOne(tries) // of those resting, only the one back soonest (#1799)
 	var skipped []string
-	went := asked // the model the last try asked for
 	// the Routing page lists it as it does a chat, each account, key or
 	// member asked a try of its one route (sideRoute)
 	var grp *GroupRef
@@ -245,8 +244,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		var done func()
 		var err error
 		var hits maskHits
-		var sent string
-		w, done, hits, sent, err = req.mask(r.Context(), w)
+		w, done, hits, _, err = req.mask(r.Context(), w)
 		defer done()
 		if err != nil { // fails closed
 			call.Status, call.Error = maskStatus(err), err.Error()
@@ -255,23 +253,11 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 			s.record(call)
 			return
 		}
-		what := "embeddings"
-		switch req.(type) {
-		case *audioForm, *speechRequest:
-			what = "audio"
-		case *decisionRequest:
-			what = "decisions"
-		}
-		// the record names the try that had it last, not the first
-		// planned (noteMaskedUntil)
-		masked, noted := noteMaskedUntil(r, what, hits, sent, side.id(), tries[0].p.ID, asked)
-		noteRulesAlone(r, hits)
-		side.masked(masked)
-		defer func() { noted(call.Provider, went) }()
+		side.masked(hits.summary())
 	}
 	for i, c := range tries {
 		last := i == len(tries)-1
-		call.Provider, went = c.p.ID, c.model
+		call.Provider = c.p.ID
 		base := strings.TrimRight(c.p.OpenAIBase(), "/")
 		tried := side.try(c)
 		msg := ""
@@ -391,7 +377,7 @@ func (s *Server) serveRetrieval(w http.ResponseWriter, r *http.Request, path, op
 		call.Usage.CacheRead, call.Usage.CacheWrite = cached.CacheRead, cached.CacheWrite
 		call.Fallback = strings.Join(skipped, "; ")
 		providerKeyID, providerKeyName := "", ""
-		if c.p.Account == nil && c.p.Key != "" {
+		if c.p.Key != "" {
 			providerKeyID, providerKeyName = provider.KeyID(c.p.Key), c.p.KeyName
 		}
 		side.end(c.p, c.model, code, err, Usage{Input: in, Output: outTokens, CacheRead: cached.CacheRead, CacheWrite: cached.CacheWrite})
@@ -473,7 +459,7 @@ func EmbeddingListed(p provider.Provider) func(string) bool {
 // the endpoint serveRetrieval needs (#9957). Use the per-model keys the
 // request can try, as onKeys does.
 func embeddingKeyAllows(p provider.Provider, who access.Identity) func(string) bool {
-	if p.Key == "" || p.Account != nil || p.IsVertex() {
+	if p.Key == "" || p.IsVertex() {
 		return nil // Vertex embeddings can use their own API
 	}
 	if !embeddingProtocolRestricted(p.KeyProtocol) && !slices.ContainsFunc(p.Keys, func(k provider.KeyAccount) bool {
@@ -499,13 +485,6 @@ func embeddingProtocolRestricted(proto provider.Protocol) bool {
 // named.
 func listsRetrieval(p provider.Provider, kind, model string) bool {
 	return slices.ContainsFunc(servedModels(p, kind), func(m catalog.Model) bool { return m.ID == model })
-}
-
-// retrieveFrom posts body to url as the provider signs its requests, and
-// reads the answer; a failure's code is the vendor's, with its message.
-func (s *Server) retrieveFrom(ctx context.Context, p provider.Provider, url string, body []byte) ([]byte, int, error) {
-	b, _, code, err := s.retrieveAs(ctx, p, provider.Chat, url, "application/json", body)
-	return b, code, err
 }
 
 // retrieveAs is retrieveFrom with a body of its own Content-Type, a

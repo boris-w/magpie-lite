@@ -1,11 +1,7 @@
 package gateway
 
 import (
-	"net/http"
-	"net/url"
 	"testing"
-
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // A user turn that quotes a working-directory line — "Primary working
@@ -51,16 +47,5 @@ func TestWorkDirMoveReminderStillTheAgentWord(t *testing.T) {
 	req.Messages[0].Parts[0].Text = "Primary working directory: /Users/me/quoted\n<system-reminder>\nPrimary working directory: /Users/me/next\n</system-reminder>"
 	if got := workDir(req); got != "/Users/me/next" {
 		t.Fatalf("the reminder beside a quote: %q", got)
-	}
-}
-
-// A plugin's provider is told the caller's folder, not one a turn quotes:
-// the header face of the same fix (#4940).
-func TestTellWorkPlaceTurnQuote(t *testing.T) {
-	body := []byte(`{"model":"m","messages":[{"role":"system","content":"You are an agent.\n - Primary working directory: /Users/me/real"},{"role":"user","content":"Primary working directory: /Users/me/quoted"}]}`)
-	h := http.Header{}
-	tellWorkPlace(h, provider.Chat, body)
-	if got, want := h.Get(provider.WorkDirHeader), url.PathEscape("/Users/me/real"); got != want {
-		t.Fatalf("the plugin is told %q, want %q", got, want)
 	}
 }

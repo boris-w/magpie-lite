@@ -43,9 +43,6 @@ func (l *Library) takeOverDefaults() (agents []string, direct bool) {
 	n, nd := 0, 0
 	count := map[string]int{}
 	for _, s := range l.Skills {
-		if s.Bundle != "" {
-			continue
-		}
 		n++
 		if s.Router == SkillDirect {
 			nd++

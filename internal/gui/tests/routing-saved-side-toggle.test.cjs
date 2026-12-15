@@ -38,7 +38,6 @@ function serve(lang, log) {
       return json({ lang, theme: "light", noSavingsCard: true });
     }
     if (url.pathname === "/api/settings") return json({ lang, theme: "light" });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/gateway/trace") {
       if (url.searchParams.get("wait")) return new Promise(() => {}); // nothing more comes
       return json({ mine: true, now: new Date().toISOString(), seq: 0, totals: { requests: 0, rerouted: 0, errors: 0 }, routes: [] });

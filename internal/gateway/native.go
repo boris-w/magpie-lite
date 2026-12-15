@@ -157,12 +157,7 @@ func (s *Server) nativeArk(w http.ResponseWriter, r *http.Request, p provider.Pr
 				refuse(maskStatus(err), err.Error())
 				return
 			}
-			if hits.n > 0 {
-				b, _ := json.Marshal(obj)
-				noteMasked(r, "native", hits, string(b), 0, p.ID, model)
-			}
 		}
-		noteChecked(r, p.SkipsRedaction(), hits)
 		body, _ = json.Marshal(obj)
 	}
 	w, done := restoring(w)
@@ -231,7 +226,7 @@ func (s *Server) nativeArk(w http.ResponseWriter, r *http.Request, p provider.Pr
 // (Account), no Vertex AI (a Google token, not a key) and no remote
 // magpie (its key is a gateway key, and its own routes are magpie's).
 func nativeKeyed(p provider.Provider) bool {
-	return p.Account == nil && p.Key != "" && !p.IsRemoteMagpie() && !p.IsVertex()
+	return p.Key != "" && !p.IsRemoteMagpie() && !p.IsVertex()
 }
 
 // nativeProto is the protocol whose base names p's host and whose
@@ -430,10 +425,8 @@ func (s *Server) nativeAny(w http.ResponseWriter, r *http.Request, p provider.Pr
 					return
 				}
 				body, masked = bytes.TrimSuffix(b.Bytes(), []byte("\n")), true
-				noteMasked(r, "native", hits, string(body), 0, p.ID, call.Model)
 			}
 		}
-		noteChecked(r, p.SkipsRedaction(), hits)
 	}
 	if masked {
 		var done func()

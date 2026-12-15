@@ -320,21 +320,3 @@ func nodeBins(root string) []string {
 	}
 	return bins
 }
-
-// UnixNodeBins are the bin folders of the Node versions the managers in a
-// Linux or macOS home keep, read from any system (a WSL distro's home from
-// Windows): nvm's (~/.nvm), fnm's (~/.local/share/fnm, macOS's
-// ~/Library/Application Support/fnm, the legacy ~/.fnm), mise's and
-// asdf's. Each manager's default comes first where it names one, then the
-// highest version.
-func UnixNodeBins(home string) []string {
-	if home == "" {
-		return nil
-	}
-	bins, _, _ := nvmBins(filepath.Join(home, ".nvm"))
-	for _, d := range []string{".local/share/fnm", "Library/Application Support/fnm", ".fnm"} {
-		bins = append(bins, fnmBins(filepath.Join(home, filepath.FromSlash(d)))...)
-	}
-	bins = append(bins, nodeBins(filepath.Join(home, ".local", "share", "mise", "installs", "node"))...)
-	return append(bins, nodeBins(filepath.Join(home, ".asdf", "installs", "nodejs"))...)
-}

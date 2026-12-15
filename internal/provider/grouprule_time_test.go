@@ -139,38 +139,3 @@ func TestRuleTimeJSON(t *testing.T) {
 		t.Errorf("%v %+v", err, r)
 	}
 }
-
-// Typed: time=… days=… — read back the same.
-func TestParseRuleTime(t *testing.T) {
-	g := Group{ID: "g", Members: []string{"a/x", "b/y"}}
-	for _, c := range []struct{ line, want, cond string }{
-		{"use=b/y time=09:00-18:00 days=mon-fri", "use=b/y time=09:00-18:00 days=mon-fri", "time 09:00–18:00 Mon–Fri"},
-		{"use=b/y days=sat,sun", "use=b/y days=sat,sun", "time all day Sat,Sun"},
-		{"use=b/y days=fri-mon time=22:00–08:00", "use=b/y time=22:00-08:00 days=mon,fri-sun", "time 22:00–08:00 Mon,Fri–Sun"},
-		{"use=b/y time=22:00-08:00", "use=b/y time=22:00-08:00", "time 22:00–08:00"},
-	} {
-		r, _, _, err := ParseRule(g, RuleWords(c.line))
-		if err != nil {
-			t.Fatalf("%s: %v", c.line, err)
-		}
-		rs, err := cleanRules([]Rule{r}, g.Members)
-		if err != nil {
-			t.Fatalf("%s: %v", c.line, err)
-		}
-		if got := rs[0].Line(); got != c.want {
-			t.Errorf("%s: line %q, want %q", c.line, got, c.want)
-		}
-		if got := strings.Join(rs[0].Conditions(), " · "); got != c.cond {
-			t.Errorf("%s: %q, want %q", c.line, got, c.cond)
-		}
-		again, _, _, err := ParseRule(g, RuleWords(rs[0].Line()))
-		if err != nil || again.Time == nil || again.Time.From != rs[0].Time.From || again.Time.To != rs[0].Time.To {
-			t.Errorf("%s: read back %v %+v", c.line, err, again.Time)
-		}
-	}
-	for _, bad := range []string{"use=b/y time=9:5-18", "use=b/y time=09:00", "use=b/y days=someday", "use=b/y days="} {
-		if _, _, _, err := ParseRule(g, RuleWords(bad)); err == nil {
-			t.Errorf("%s: no error", bad)
-		}
-	}
-}

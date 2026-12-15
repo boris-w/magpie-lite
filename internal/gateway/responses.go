@@ -224,62 +224,6 @@ func unsealed(schema json.RawMessage) json.RawMessage {
 	return out
 }
 
-// asksSealing is a Responses request whose tools mark a parameter
-// "encrypted" (MultiAgentV2's spawn_agent message): an upstream that
-// honours the mark answers the call with that argument sealed.
-func asksSealing(body []byte) bool {
-	if !bodyHas(body, `"encrypted"`) {
-		return false
-	}
-	var q struct {
-		Tools []struct {
-			Parameters json.RawMessage `json:"parameters"`
-			Tools      []struct {
-				Parameters json.RawMessage `json:"parameters"`
-			} `json:"tools"`
-		} `json:"tools"`
-	}
-	if decodeJSON(body, &q) != nil {
-		return false
-	}
-	var mark func(any) bool
-	mark = func(v any) bool {
-		switch x := v.(type) {
-		case map[string]any:
-			if b, ok := x["encrypted"].(bool); ok && b {
-				return true
-			}
-			for _, c := range x {
-				if mark(c) {
-					return true
-				}
-			}
-		case []any:
-			for _, c := range x {
-				if mark(c) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	marked := func(schema json.RawMessage) bool {
-		var v any
-		return bodyHas(schema, `"encrypted"`) && decodeJSON(schema, &v) == nil && mark(v)
-	}
-	for _, t := range q.Tools {
-		if marked(t.Parameters) {
-			return true
-		}
-		for _, nt := range t.Tools {
-			if marked(nt.Parameters) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func flatName(namespace, name string) string {
 	return provider.FlatName(namespace, name)
 }
@@ -336,17 +280,6 @@ func sentRaw(v json.RawMessage) json.RawMessage {
 		return nil
 	}
 	return v
-}
-
-func parseResponses(body []byte) (*Request, error) { return readResponses(body, false) }
-
-// readResponses is parseResponses; for facts (readFacts) it leaves out what
-// they never read: the assistant's words, its calls' arguments and the
-// tools' outputs, each decoded into strings of their own, and the copies
-// of raw values a parse kept would need. Run on every request, a long
-// Codex conversation's tool outputs were most of the parse (#3394).
-func readResponses(body []byte, facts bool) (*Request, error) {
-	return readResponsesFor(body, facts, false)
 }
 
 // readResponsesFor keeps instruction roles and positions on Responses-to-

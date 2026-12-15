@@ -20,7 +20,7 @@ func TestProviderInfoSaysTestPicks(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 	row := func(p provider.Provider) map[string]any {
 		t.Helper()
-		b, err := json.Marshal(providerInfo(p, nil))
+		b, err := json.Marshal(providerInfo(p))
 		if err != nil {
 			t.Fatal(err)
 		}

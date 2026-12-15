@@ -27,7 +27,7 @@ func grokToolPatterns(p provider.Provider, to provider.Protocol, body []byte) []
 	if !bodyHas(body, `"pattern"`) {
 		return body
 	}
-	if p.VendorHost() != "api.x.ai" && !grokModel(topGet(body, "model").String()) {
+	if p.Host() != "api.x.ai" && !grokModel(topGet(body, "model").String()) {
 		return body
 	}
 	return toolPatterns(body, ecmaClassForRust)

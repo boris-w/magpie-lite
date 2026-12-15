@@ -2,8 +2,6 @@ package gateway
 
 import (
 	"encoding/json"
-	"io"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -128,42 +126,4 @@ func dsmlResponsesSSE(text string) string {
 		ev("response.completed", n(map[string]any{"response": map[string]any{"id": "r1", "model": "deepseek-flash", "status": "completed",
 			"output": []any{reasoning, msg}, "usage": map[string]any{"input_tokens": 900, "output_tokens": 120, "total_tokens": 1020}}})))
 	return sse(lines...)
-}
-
-// The same from Alma to a plugin's DeepSeek (Trae CN, WorkBuddy), alone or
-// as a group's member: the plugin's reply, Responses or Chat, whichever the
-// plugin was asked, is read the same way.
-func TestDSMLAlmaResponsesPlugin(t *testing.T) {
-	text := "我先搜一下。\n\n" + observedPipes
-	var paths []string
-	pid := besideFake(t, "trae-cn", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.URL.Path)
-		w.Header().Set("Content-Type", "text/event-stream")
-		if strings.HasSuffix(r.URL.Path, "/responses") {
-			io.WriteString(w, dsmlResponsesSSE(text))
-			return
-		}
-		for _, r := range text {
-			b, _ := json.Marshal(map[string]any{"id": "c1", "object": "chat.completion.chunk", "choices": []any{map[string]any{"index": 0, "delta": map[string]any{"content": string(r)}, "finish_reason": nil}}})
-			io.WriteString(w, "data: "+string(b)+"\n\n")
-		}
-		io.WriteString(w, `data: {"id":"c1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
-	}))
-	if err := provider.SaveGroup(provider.Group{ID: "ds", Name: "DeepSeek", Members: []string{pid + "/fake-1"}, Routing: provider.Ordered}); err != nil {
-		t.Fatal(err)
-	}
-	h := New().Handler()
-	for _, model := range []string{pid + "/fake-1", "group/ds"} {
-		req := httptest.NewRequest("POST", "/v1/responses", strings.NewReader(`{"model":"`+model+`","stream":true,"input":[{"role":"user","content":[{"type":"input_text","text":"What is the latest Python?"}]}],`+
-			`"tools":[{"type":"function","name":"web_search","parameters":{"type":"object","properties":{"query":{"type":"string"}}},"strict":false}],"tool_choice":"auto"}`))
-		req.Header.Set("Authorization", "Bearer magpie")
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		raw := rec.Body.String()
-		got, names, args, _, _ := responsesStreamRead(t, raw)
-		if rec.Code != 200 || strings.Contains(raw, "DSML") || got != "我先搜一下。\n\n" || len(names) != 1 || names[0] != "web_search" ||
-			args[0] != `{"query":"current Python version latest stable release"}` {
-			t.Fatalf("%s (upstream asked at %v): %d text %q calls %v %v\n%s", model, paths, rec.Code, got, names, args, raw)
-		}
-	}
 }

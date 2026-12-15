@@ -74,7 +74,6 @@ function serve(lang) {
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json({ groups: [], models: [], pools: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/library") return json({ dir: "/h/.magpie/library", home: "/h", agents: [], instructions: { agents: [], sets: [{ id: "default", name: "", on: true, text: "" }] }, skills: [], foundSkills: [], projects: [], problems: [], foundServers: [], servers: [] });
     if (url.pathname.startsWith("/api/library/market/")) return json({ items: [] });

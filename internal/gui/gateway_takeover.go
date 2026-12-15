@@ -2,14 +2,11 @@ package gui
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"os"
-	"slices"
 	"strconv"
 	"time"
 
-	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -52,11 +49,7 @@ type gatewayFixJSON struct {
 }
 
 func gatewayFixRoutes(mux *http.ServeMux) {
-	if !edition.GatewayOnly {
-		mux.HandleFunc("POST /api/gateway/take-over", func(rw http.ResponseWriter, r *http.Request) {
-			writeJSON(rw, orResume(takeOverGateway))
-		})
-	}
+
 	mux.HandleFunc("POST /api/gateway/restart", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, orResume(restartGateway))
 	})
@@ -81,22 +74,6 @@ var (
 	killWait  = 3 * time.Second
 	startWait = 5 * time.Second
 )
-
-// takeOverGateway quits the magpie serving the gateway, when there is one,
-// and serves it here.
-func takeOverGateway() gatewayFixJSON {
-	gatewayMu.Lock()
-	defer gatewayMu.Unlock()
-	if served.Load() != nil {
-		return gatewayFixJSON{OK: true}
-	}
-	if o := gateway.ServedBy(); o.Running {
-		if out := quitMagpieOnPort(o.Version); !out.OK {
-			return out
-		}
-	}
-	return startHere()
-}
 
 // restartGateway stops the gateway this process serves and starts it
 // again; with none served here and none answering, it starts it. A magpie
@@ -171,83 +148,4 @@ func startHere() gatewayFixJSON {
 		}
 	}
 	return out
-}
-
-// quitMagpieOnPort ends the magpie (of version, as it says) listening on
-// the gateway's port, once its program is checked to be magpie's, and
-// waits until the port is let go.
-func quitMagpieOnPort(version string) gatewayFixJSON {
-	port := gateway.Port()
-	n, _ := strconv.Atoi(port)
-	out := gatewayFixJSON{Port: port, Version: version}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	pids, err := proc.ListeningOn(ctx, n)
-	if err != nil {
-		out.Reason, out.Error = "error", err.Error()
-		return out
-	}
-	pids = slices.DeleteFunc(pids, func(p int) bool { return p == os.Getpid() })
-	if len(pids) == 0 {
-		out.Reason = "unseen"
-		return out
-	}
-	for _, pid := range pids {
-		path, err := proc.Executable(pid)
-		out.PID, out.Path = pid, path
-		if err != nil {
-			// a process this user can't look into isn't one it can end
-			out.Reason, out.Error = "unseen", err.Error()
-			return out
-		}
-		if !proc.RunsMagpie(pid, path) {
-			out.Reason = "not-magpie"
-			if proc.IsForwarder(path) {
-				out.Reason = "container"
-			}
-			return out
-		}
-	}
-	end := func(f func(int) error) *gatewayFixJSON {
-		for _, pid := range pids {
-			if err := f(pid); err != nil {
-				out.PID = pid
-				out.Path, _ = proc.Executable(pid)
-				if errors.Is(err, proc.ErrDenied) {
-					out.Reason = "denied"
-				} else {
-					out.Reason, out.Error = "error", err.Error()
-				}
-				return &out
-			}
-		}
-		return nil
-	}
-	if bad := end(proc.Terminate); bad != nil {
-		return *bad
-	}
-	if letGo(ctx, n, pids, quitWait) {
-		return gatewayFixJSON{OK: true}
-	}
-	if bad := end(proc.Kill); bad != nil {
-		return *bad
-	}
-	if letGo(ctx, n, pids, killWait) {
-		return gatewayFixJSON{OK: true}
-	}
-	out.Reason = "stuck"
-	return out
-}
-
-// letGo waits until none of pids listens on port.
-func letGo(ctx context.Context, port int, pids []int, wait time.Duration) bool {
-	for deadline := time.Now().Add(wait); ; time.Sleep(100 * time.Millisecond) {
-		now, err := proc.ListeningOn(ctx, port)
-		if err == nil && !slices.ContainsFunc(now, func(p int) bool { return slices.Contains(pids, p) }) {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return false
-		}
-	}
 }

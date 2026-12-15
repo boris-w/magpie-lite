@@ -43,7 +43,6 @@ function server(lang, posts, st) {
       const updated = what === "auto-update" && body.on && st.github ? ["pdf"] : what === "check" && st.on && st.github ? ["docx", "pdf"] : [];
       return route.fulfill({ json: { ...lib(st), result: { changed: [], updated } } });
     }
-    if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
     if (url.pathname === "/api/usage/quotas") return route.fulfill({ json: [] });
     if (url.pathname === "/api/groups") return route.fulfill({ json: { groups: [] } });
     if (url.pathname === "/api/providers") return route.fulfill({ json: { providers: [], gateway: { running: true } } });

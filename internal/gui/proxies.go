@@ -121,15 +121,6 @@ func savedProxies() []savedProxyJSON {
 		if strings.TrimSpace(cur.Proxy) == ref {
 			row.Uses = append(row.Uses, proxyUseJSON{Where: "global"})
 		}
-		if strings.TrimSpace(cur.PluginProxy) == ref {
-			row.Uses = append(row.Uses, proxyUseJSON{Where: "plugins"})
-		}
-		if strings.TrimSpace(cur.UpdateProxy) == ref {
-			row.Uses = append(row.Uses, proxyUseJSON{Where: "updates"})
-		}
-		if strings.TrimSpace(cur.SyncProxy) == ref {
-			row.Uses = append(row.Uses, proxyUseJSON{Where: "sync"})
-		}
 		for _, u := range provider.ProxyUses(p.ID) {
 			row.Uses = append(row.Uses, proxyUseJSON{Provider: u.Provider, Account: u.Account, Shown: u.Shown, Model: u.Model})
 		}
@@ -264,7 +255,6 @@ func handleProxySave(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	netproxy.CloseSSH(p.ID) // its tunnel logs in again, as saved
-	provider.ProxyEdited()  // Claude Code's env holds an address, not the name
 	// what it was checked as no longer says anything about it
 	proxyTestsMu.Lock()
 	delete(proxyTests, p.ID)
@@ -352,7 +342,7 @@ func handleProxyTest(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Choice != nil {
-		writeJSON(rw, testChoice(r.Context(), strings.TrimSpace(*in.Choice), provider.SignInHosts(in.Agent, in.Site)...))
+		writeJSON(rw, traceChoice(r.Context(), strings.TrimSpace(*in.Choice)))
 		return
 	}
 	cur := settings.Load().Proxies
@@ -399,60 +389,6 @@ func handleProxyTest(rw http.ResponseWriter, r *http.Request) {
 		proxyTestsMu.Unlock()
 	}
 	writeJSON(rw, out)
-}
-
-// testChoice is the check of a proxy choice as netproxy.With takes it,
-// the one a sign-in is about to go through (its sheet's Test): "" the
-// global one, "direct" none, a saved proxy ("@id") or an address. A
-// choice that names a proxy is checked through it alone, as the sign-in
-// goes: a proxy that can't be reached fails here, as the sign-in would,
-// never passed by for a direct request. hosts are the sign-in's own
-// (provider.SignInHosts), asked through the choice after the trace page
-// passed: a proxy that carries the trace page and closes the sign-in's
-// CONNECT failed Claude Code's token exchange while its Test passed (YaCo
-// on Discord).
-func testChoice(ctx context.Context, c string, hosts ...string) proxyTestJSON {
-	out := traceChoice(ctx, c)
-	if !out.OK || len(hosts) == 0 {
-		return out
-	}
-	errs := make([]error, len(hosts))
-	var wg sync.WaitGroup
-	for i, h := range hosts {
-		wg.Go(func() { errs[i] = reachHost(netproxy.With(ctx, c), h) })
-	}
-	wg.Wait()
-	for i, err := range errs {
-		if err == nil {
-			continue
-		}
-		out.OK, out.Host, out.Error, out.Why, out.Addr, out.Was, out.Now = false, hosts[i], redactProxyErr(err.Error()), "", "", "", ""
-		if name := provider.ProxyNamed(c); name != "" && !out.Direct {
-			out.Why, out.Addr = "{addr} won't carry connections to {host}, which the sign-in needs: it may block that site, or need a login", name
-		} else {
-			out.Why = "This computer can't reach {host}, which the sign-in needs"
-		}
-		break
-	}
-	return out
-}
-
-// reachHost asks https://host/ through the proxy ctx names: any answer,
-// a redirect or an error status too, says the proxy carries it.
-func reachHost(ctx context.Context, host string) error {
-	ctx, cancel := context.WithTimeout(ctx, proxyTraceTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://"+host+"/", nil)
-	if err != nil {
-		return err
-	}
-	c := *proxyTestClient
-	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := c.Do(req)
-	if err != nil {
-		return err
-	}
-	return resp.Body.Close()
 }
 
 // traceChoice is testChoice's check of the trace page alone.

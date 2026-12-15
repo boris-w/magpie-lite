@@ -131,36 +131,10 @@ func trayHidden() int { return int(C.mpHiddenCount()) }
 // hidden visibility AppKit keeps for it. How many it removed.
 func forgetTrayHidden() int { return int(C.mpForgetHidden()) }
 
-// forgetTrayHiddenLater is forgetTrayHidden once the main thread has run
-// what is queued on it, the tray's Hide among them.
-func forgetTrayHiddenLater() { C.mpForgetHiddenLater() }
-
 // keepTrayPlace has the menu bar icon's place outlive this magpie: run as
 // the app quits, before Wails removes the item, which would forget where
 // the user put it (mpKeepTrayPlaceNow). How many items it kept the place of.
 func keepTrayPlace() int { return int(C.mpTrayItems(1)) }
-
-// trayItems is how many status items this app has up.
-func trayItems() int { return int(C.mpTrayItems(0)) }
-
-// trayPlace is where AppKit keeps the status item named name ("Item-0"),
-// and whether it keeps one.
-func trayPlace(name string) (float64, bool) {
-	k := C.CString(name)
-	defer C.free(unsafe.Pointer(k))
-	x := float64(C.mpTrayPlace(k))
-	return x, x >= 0
-}
-
-func setTrayPlace(name string, x float64) {
-	k := C.CString(name)
-	defer C.free(unsafe.Pointer(k))
-	C.mpSetTrayPlace(k, C.double(x))
-}
-
-// mainSettled waits for the main thread to run what is queued on it. Not
-// on the main thread.
-func mainSettled() { C.mpMainSettled() }
 
 // trayBroughtBackKey marks, in the Mac's defaults (this computer's, never
 // in a backup), that the hidden icon a handover left was brought back.

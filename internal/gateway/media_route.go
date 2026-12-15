@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -97,7 +96,7 @@ func (sr *sideRoute) end(p provider.Provider, model string, status int, err erro
 	}
 	ms := time.Since(sr.start).Milliseconds()
 	keyID := ""
-	if p.Account == nil && p.Key != "" {
+	if p.Key != "" {
 		keyID = provider.KeyID(p.Key)
 	}
 	sr.s.trace.update(sr.tr, func(t *Route) {
@@ -122,10 +121,7 @@ func (sr *sideRoute) end(p provider.Provider, model string, status int, err erro
 func candidateOf(p provider.Provider, model string) candidate {
 	c := candidate{p: p, model: model, rest: p.ID}
 	switch {
-	case p.Account != nil:
-		if own, err := provider.Find(p.ID); err == nil && own.Account != nil && !strings.EqualFold(own.Account.User, p.Account.User) {
-			c.rest = p.ID + "@" + p.Account.User
-		}
+
 	case p.Key != "" && len(p.KeysOn()) > 1:
 		c.rest = p.ID + "#" + provider.KeyID(p.Key)
 	}

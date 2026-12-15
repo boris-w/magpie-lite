@@ -16,20 +16,7 @@ func (p Provider) Concurrency() int {
 	if p.MaxConcurrency != nil {
 		return max(*p.MaxConcurrency, 0)
 	}
-	return p.PluginConcurrency()
-}
-
-// PluginConcurrency is what the plugin giving the provider says it takes
-// at once, as it lists it now; 0 for none, or for a provider no plugin
-// gives.
-func (p Provider) PluginConcurrency() int {
-	if !p.IsPlugin() {
-		return 0
-	}
-	if cur, ok := PluginOf(p.ID); ok {
-		return max(cur.MaxConcurrency, 0)
-	}
-	return max(p.Account.plugin.MaxConcurrency, 0)
+	return 0
 }
 
 // AtOnce is how many of the provider's accounts or keys take requests at
@@ -40,28 +27,11 @@ func (p Provider) PluginConcurrency() int {
 // settings: they are read from providers.json then.
 func (p Provider) AtOnce() int {
 	n := p.MaxAccounts
-	if n == nil && p.Account != nil {
-		if s, ok := storedPicks(p.ID); ok {
-			n = s.MaxAccounts
-		}
-	}
+
 	if n != nil {
 		return min(max(*n, 0), MaxLimit)
 	}
-	return p.PluginAtOnce()
-}
-
-// PluginAtOnce is how many of its accounts the plugin giving the provider
-// says may take requests at the same time, as it lists it now; 0 for none,
-// or for a provider no plugin gives.
-func (p Provider) PluginAtOnce() int {
-	if !p.IsPlugin() {
-		return 0
-	}
-	if cur, ok := PluginOf(p.ID); ok {
-		return min(max(cur.MaxAccounts, 0), MaxLimit)
-	}
-	return min(max(p.Account.plugin.MaxAccounts, 0), MaxLimit)
+	return 0
 }
 
 // SetAtOnce sets how many of the provider's accounts or keys take requests
@@ -100,8 +70,7 @@ const (
 func (p Provider) LaneLimit() int {
 	ref := ""
 	switch {
-	case p.Account != nil:
-		ref = p.Account.User
+
 	case p.Key != "":
 		ref = KeyID(p.Key)
 	}
@@ -109,11 +78,7 @@ func (p Provider) LaneLimit() int {
 		return p.Concurrency()
 	}
 	m := p.AccountConcurrency
-	if m == nil && p.Account != nil {
-		if s, ok := storedPicks(p.ID); ok {
-			m = s.AccountConcurrency
-		}
-	}
+
 	if n, ok := m[accountKey(ref)]; ok {
 		return max(n, 0)
 	}
@@ -146,10 +111,9 @@ func SetAccountConcurrency(id, ref string, limit *int) error {
 	}
 	r, ok := p.accountRef(ref)
 	if !ok {
-		if p.Account == nil {
-			return fmt.Errorf("%s has no key %q", p.Name, ref)
-		}
-		return fmt.Errorf("%s has no account %q", p.Name, ref)
+
+		return fmt.Errorf("%s has no key %q", p.Name, ref)
+
 	}
 	m := map[string]int{}
 	for k, v := range p.AccountConcurrency {
@@ -286,27 +250,13 @@ func NormalImageSide(n int) int {
 	return min(max(n, ImageSideLeast), ImageSideMost)
 }
 
-// ImageCapOf is the most images one request to model may carry, as the
-// user set it on p: the model's own, else the one for all its models, 0
-// for none.
-func (p Provider) ImageCapOf(model string) int {
-	if n := p.MaxImages[model]; n > 0 {
-		return n
-	}
-	return p.MaxImages["*"]
-}
-
 // RPMLimit is how many requests a minute each of p's keys or accounts may
 // send the vendor, 0 for no limit: the provider's MaxRPM. An account not
 // had from All or AlsoOn (made afresh by its sign-in) carries none of the
 // provider's settings: it is read from providers.json then.
 func (p Provider) RPMLimit() int {
 	n := p.MaxRPM
-	if n == 0 && p.Account != nil {
-		if s, ok := storedPicks(p.ID); ok {
-			n = s.MaxRPM
-		}
-	}
+
 	return min(max(n, 0), MaxRPMLimit)
 }
 
@@ -318,11 +268,7 @@ const MaxSessionsLimit = 1000
 // providers.json for an account made afresh, as RPMLimit reads its.
 func (p Provider) SessionLimit() int {
 	n := p.MaxSessions
-	if n == 0 && p.Account != nil {
-		if s, ok := storedPicks(p.ID); ok {
-			n = s.MaxSessions
-		}
-	}
+
 	return min(max(n, 0), MaxSessionsLimit)
 }
 

@@ -15,7 +15,6 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/desktopdir"
-	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -176,10 +175,6 @@ func claudeLooking(e provider.Entry) string {
 	return aliasFor(e.ID)
 }
 
-// DesktopID is the id Claude Desktop is shown e by, and its Code tab hands
-// Claude Code (claudeLooking).
-func DesktopID(e provider.Entry) string { return claudeLooking(e) }
-
 // DesktopNumber is the number Claude Desktop's menu says beside e, so
 // the Providers page can say it too and a row of that menu be matched to
 // its provider (#2578): "" for every model Desktop names by our
@@ -314,12 +309,6 @@ func desktopWindowSaid(e provider.Entry) string {
 	return strconv.Itoa((e.Context+500)/1000) + "K context window"
 }
 
-// DesktopListed1M says Claude Desktop is shown e by its "[1m]" id, which
-// its Code tab hands Claude Code, so a session on it has the 1M window.
-func DesktopListed1M(e provider.Entry) bool {
-	return desktopListed1M(e, settings.Shared().DesktopLongest)
-}
-
 // desktop1MSaid is the description Claude Desktop gives the 1M entry it
 // adds (WLt in its app.asar, 2.7032).
 const desktop1MSaid = "1M context window"
@@ -368,43 +357,6 @@ func DesktopTiers() map[string]string {
 		json.Unmarshal(b, &out)
 	}
 	return out
-}
-
-// SetDesktopTier picks the model (a catalog id) Claude Desktop runs a tier
-// on; "" takes the pick away.
-func SetDesktopTier(tier, id string) error {
-	// DesktopTiers reads a file that doesn't parse as no pick: what it held,
-	// every other tier's pick, is kept aside before it is written over or
-	// taken away
-	if err := lastgood.KeepUnparsed(desktopTiersPath(), lastgood.Into[map[string]string]); err != nil {
-		return err
-	}
-	tiers := DesktopTiers()
-	if id == "" {
-		delete(tiers, tier)
-	} else {
-		tiers[tier] = id
-	}
-	if len(tiers) == 0 {
-		if err := os.Remove(desktopTiersPath()); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		return nil
-	}
-	b, _ := json.MarshalIndent(tiers, "", "  ")
-	if err := os.MkdirAll(settings.Dir(), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(desktopTiersPath(), append(b, '\n'), 0o600)
-}
-
-// DesktopCatalogID is the catalog id of a model as Claude Desktop names it:
-// one of its aliases or the catalog id itself.
-func DesktopCatalogID(id string) string {
-	if c, ok := aliased(id); ok {
-		return c
-	}
-	return id
 }
 
 // claudeTier is the tier a model id is a Claude model of (claude-opus-4-8,
@@ -583,11 +535,6 @@ func magpieAliasAsked(id string) bool {
 	return len(n) == 10 && strings.IndexFunc(n, func(r rune) bool { return r < '0' || r > '9' }) < 0
 }
 
-// MagpieAlias says id is one of the alias ids magpie makes for Claude
-// Desktop or Claude Science (magpieAliasAsked): a key nobody but magpie
-// and the sessions it hands that id to writes under.
-func MagpieAlias(id string) bool { return magpieAliasAsked(id) }
-
 // desktopOwnName says asked is a model by a name Claude Desktop, the Claude
 // Code in its Code tab or Claude Science give on their own, not one magpie
 // listed them: a Claude model's id (Claude Code's
@@ -725,29 +672,6 @@ func loadPicked() {
 	if fi, err := os.Stat(path); err == nil {
 		desktopPicked.at = fi.ModTime()
 	}
-}
-
-// desktopTurn is the model a Claude Desktop request for asked is served by.
-// byClaudeCode is a request Claude Code sent (its claude-cli/ User-Agent)
-// rather than Desktop's own client. bySubagent is a subagent's request
-// (x-claude-code-agent-id): its turns carry tools too, but its model is
-// the one its tier or definition asked for, not the user's pick, so it is
-// never kept as the session's model. Before, a subagent on the opus tier's
-// model took the session's place until the lead's next turn, and the
-// titles asked for meanwhile went to it.
-//
-// Claude Code names the model of each of its own background requests on
-// purpose: its auto mode's safety classifier asks for its sonnet with no
-// tools and a max_tokens of 64 or 256, its notification classifier with
-// 1024 (#1539, tete1030). So a tool-less request from it goes to the
-// session's model only when it is Desktop's title, which Desktop asks
-// Claude Code for when its own request fails (`claude -p --model <its
-// pick> --system-prompt "You write short session titles…" --tools ""`,
-// sent with max_tokens 64000); one for a model magpie doesn't serve still
-// goes there whoever sent it.
-func desktopTurn(asked string, body []byte, byClaudeCode, bySubagent bool) string {
-	m, _ := desktopMove(asked, body, byClaudeCode, bySubagent)
-	return m
 }
 
 // The reasons desktopMove gives for serving a Desktop request on another
@@ -1247,12 +1171,6 @@ func small(body []byte) bool {
 		MaxTokens int `json:"max_tokens"`
 	}
 	return json.Unmarshal(body, &v) == nil && v.MaxTokens > 0 && v.MaxTokens <= 4096
-}
-
-// desktopSearchHelper is a Desktop search taken by its served haiku pick,
-// so it is not a subagent's tool turn.
-func desktopSearchHelper(agent string, body []byte) bool {
-	return agent == "claude-desktop" && desktopSearchCall(body) && desktopSearchTier() != ""
 }
 
 // desktopSearchTier is the served pick for Desktop's haiku tier, or ""

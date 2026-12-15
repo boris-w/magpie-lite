@@ -73,8 +73,8 @@ func TestVarsAreApart(t *testing.T) {
 // appdir.Getenv read it as unset.
 func TestAddressesAreNotPaths(t *testing.T) {
 	for _, v := range Vars {
-		if (strings.HasSuffix(v, "_URL") || strings.HasSuffix(v, "_ADDR")) && !NotPaths[v] {
-			t.Errorf("%s holds an address, but it isn't in NotPaths", v)
+		if strings.HasSuffix(v, "_URL") || strings.HasSuffix(v, "_ADDR") {
+			t.Errorf("%s holds an address, not a client path", v)
 		}
 	}
 }

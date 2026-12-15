@@ -10,6 +10,7 @@ package provider
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +21,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unicode"
@@ -31,7 +31,6 @@ import (
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/netproxy"
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/steady"
 )
@@ -241,15 +240,6 @@ type Provider struct {
 	// sync's copy of the provider on the other computer points at a
 	// magpie that is not that one (hanslin1666 on Discord).
 	KeepSelf bool `json:"keepSelf,omitempty"`
-	// ThisDevice keeps the provider on this computer: sync never sends it
-	// out, and what another computer's sync brings neither replaces nor
-	// removes it. For a local model that exists only here (treydtw on X).
-	// A provider served on this computer's loopback is kept here without
-	// it, unless SyncLocal (OnThisDevice).
-	ThisDevice bool `json:"thisDevice,omitempty"`
-	// SyncLocal syncs a provider served on loopback all the same: the user
-	// turned Only on this device off for it (OnThisDevice).
-	SyncLocal bool `json:"syncLocal,omitempty"`
 
 	// MaxConcurrency is how many requests may be out at the vendor at once
 	// on each of its keys or accounts (Discord, Lemon: a Codex account is
@@ -996,10 +986,6 @@ type Provider struct {
 	// takes a change magpie made by itself for no edit (Luxzinw on X).
 	Edited time.Time `json:"edited,omitzero"`
 
-	// Account is set when the provider is an agent the user signed in to
-	// (see account.go); it is derived, never stored.
-	Account *Account `json:"-"`
-
 	// keyView is set on p.WithKey(k): p as that one key is asked with,
 	// at its plan, whose keys no longer tell plans apart (plansMixed)
 	keyView bool
@@ -1050,10 +1036,6 @@ type file struct {
 	// Routing page (#779), by id, found ones among them; one not in it
 	// follows those that are (see SetGroupOrder).
 	GroupOrder []string `json:"groupOrder,omitempty"`
-	// PluginLeft are the picks of a removed plugin's providers, set aside
-	// when it was removed and put back when it is added again (#2057; see
-	// plugin_left.go).
-	PluginLeft []LeftRecord `json:"pluginLeft,omitempty"`
 	// Deleted are the providers the user deleted, so the calls made to
 	// one stay its own when another is added under its id (Renames).
 	Deleted []Deleted `json:"deleted,omitempty"`
@@ -1263,24 +1245,7 @@ func All() []Provider {
 // account's keys and headers, to read one (~15 MB in 2 minutes of an
 // idle magpie with its window open).
 func sharedAll() []Provider {
-	held := heldOf("all", allProviders)
-	// asked once, from the settings a held look has read already: asked for
-	// each account, settings.json was parsed for every account of every
-	// model's price (agent.magpieModels, the GUI's drift every 15s and dsh's
-	// round every 30s), most of an idle magpie's CPU (xsw on Discord)
-	off := sync.OnceValue(func() bool { return settings.AccountDiscoveryOffIn(heldSettings()) })
-	for i, p := range held {
-		if p.Account != nil && off() && !p.publicAccount() {
-			out := held[:i:i] // the first append copies
-			for _, p := range held[i+1:] {
-				if p.Account == nil || p.publicAccount() {
-					out = append(out, p)
-				}
-			}
-			return out
-		}
-	}
-	return held
+	return heldOf("all", allProviders)
 }
 
 // clone is p with its settings unshared: slices, maps and pointers copied.
@@ -1371,7 +1336,7 @@ func (p Provider) clone() Provider {
 		v := *p.Vertex
 		p.Vertex = &v
 	}
-	return p // Account, the sign-in's runtime, stays shared
+	return p
 }
 
 // AllBuilt counts the times All built the list anew, for tests.
@@ -1388,27 +1353,11 @@ func allProviders() []Provider {
 	own := ownStored()
 	// the kept list is every build's: a list of this build's own, which
 	// the accounts are added to and ordered
-	out, picks := slices.Clone(own.own), own.picks
+	out := slices.Clone(own.own)
 	if own.timed {
 		// a key whose timed stop is over is on again for every reader at
 		// once, before the next write keeps it so (key_off_until.go)
 		wakeKeysDue(out, offClock())
-	}
-	for _, a := range Accounts() {
-		if _, taken := find(out, a.ID); taken || picks[a.ID].Hidden {
-			continue
-		}
-		a = withPicks(a, picks[a.ID])
-		if a.ID == "cursor" { // picked before its efforts were one model
-			a.Models = cursorPicks(a.Models)
-		}
-		if a.ID == "antigravity" { // picked before its levels were one model
-			a.Models = antigravityPicks(a.Models)
-		}
-		// a plugin's, picked before its plugin listed them as one model
-		// (plugin_former.go)
-		a = withFormerPicks(a)
-		out = append(out, a)
 	}
 	if own.timed {
 		// and a provider's, its own or a signed-in account's picks
@@ -1468,114 +1417,6 @@ func ownOf(f file) (own []Provider, picks map[string]Provider) {
 		own = append(own, p)
 	}
 	return own, picks
-}
-
-// withPicks is the signed-in account a with what the user set on its
-// provider (pk, as providers.json keeps it): its models, routing, limits
-// and queue. The account the agent is signed in to gets them in All, and
-// each other account in use beside it in AlsoOn, so that every account of
-// the provider keeps the same settings (#1899: a second WorkBuddy AI
-// account queued 62s with the wait set to 1s).
-func withPicks(a, pk Provider) Provider {
-	return accountSettings(a, pk)
-}
-
-// accountSettings is a with every setting a signed-in account keeps in
-// providers.json taken from pk. It is the one list both ways go through:
-// Save writes what it copies, and withPicks reads the same back. Two lists
-// drifted apart, and a setting on one alone was lost: #4738's
-// additional-tools=on on a Codex account was on neither, PaulT's price
-// rate on neither, an account's extraBody and reply headers were read
-// back but never written, and its rests out of quota and after failures
-// written but never read back.
-func accountSettings(a, pk Provider) Provider {
-	a.PickedFrom, a.Delisted, a.DelistedAt = pk.PickedFrom, pk.Delisted, pk.DelistedAt
-	a.Models, a.Unlisted, a.Off, a.Fallback, a.Routing, a.Affinity, a.KeepLogin, a.KeepLoginAs, a.Contexts, a.Family = pk.Models, pk.Unlisted, pk.Off, pk.Fallback, pk.Routing, pk.Affinity, pk.KeepLogin, pk.KeepLoginAs, pk.Contexts, pk.Family
-	a.OffUntil = pk.OffUntil // a timed stop (provider_off_until.go)
-	a.SwitchOnly, a.RestartApp, a.AutoSwitch, a.AutoSwitchSet = pk.SwitchOnly, pk.RestartApp, pk.AutoSwitch, pk.AutoSwitchSet
-	a.Isolated = pk.Isolated
-	a.Sink, a.NoModels, a.BestInFamily, a.FreeOnly = pk.Sink, pk.NoModels, pk.BestInFamily, pk.FreeOnly
-	a.NativeCompaction = pk.NativeCompaction
-	// ChatGPT's socket=, and a Copilot account's socket=off (#9074)
-	a.Socket = pk.Socket
-	a.PromptAsWritten = pk.PromptAsWritten
-	// a deferred tool a tool search loaded goes where it was loaded, set
-	// with `magpie provider set <id> additional-tools=on` (#2660, #4738)
-	a.AdditionalTools, a.AdditionalToolsOff = pk.AdditionalTools, pk.AdditionalToolsOff
-	// Send requests unmasked, the user's for a subscription and a
-	// plugin's provider too (isee1_1 on Discord)
-	a.Unredacted = pk.Unredacted
-	a.Proxy, a.AccountProxies, a.AccountModels, a.AccountModelsAll, a.AccountModelsSeen = pk.Proxy, pk.AccountProxies, pk.AccountModels, pk.AccountModelsAll, pk.AccountModelsSeen
-	a.AccountCaps, a.AccountWindowCaps, a.AccountWindowAmounts = pk.AccountCaps, pk.AccountWindowCaps, pk.AccountWindowAmounts
-	a.AccountCapsPermille, a.AccountWindowCapsPermille = pk.AccountCapsPermille, pk.AccountWindowCapsPermille
-	a.CapStop, a.CapCareful = pk.CapStop, pk.CapCareful
-	a.UseFirst = pk.UseFirst
-	a.NoStandIn = pk.NoStandIn
-	a.AccountNames = pk.AccountNames
-	a.AgentAccounts = pk.AgentAccounts // the account each agent uses
-	a.MaxConcurrency, a.PinUpstream = pk.MaxConcurrency, pk.PinUpstream
-	a.MaxAccounts = pk.MaxAccounts
-	a.AccountConcurrency, a.QueueLimit, a.QueueWait, a.NoQueue = pk.AccountConcurrency, pk.QueueLimit, pk.QueueWait, pk.NoQueue
-	a.AccountWeights = pk.AccountWeights
-	a.MaxRPM = pk.MaxRPM
-	a.MaxSessions = pk.MaxSessions
-	a.MaxImages = pk.MaxImages
-	a.ImageSide = pk.ImageSide
-	// how long a request to it alone is kept while it is busy
-	a.Patience = pk.Patience
-	// and how long its replies may take to begin (FirstToken)
-	a.FirstToken = pk.FirstToken
-	// how long its accounts rest out of quota, and the most they rest
-	// while they keep failing (#2008); or not at all for a limit
-	a.QuotaRest, a.QuotaResetAt, a.RestCap, a.LimitRestOff = pk.QuotaRest, pk.QuotaResetAt, pk.RestCap, pk.LimitRestOff
-	// and the most they rest for a limit, and whether one is asked again
-	// in place (#1421)
-	a.LimitRestCap, a.RetryInPlaceOff = pk.LimitRestCap, pk.RetryInPlaceOff
-	// what it bills against the official price (#819): an account's editor
-	// sets it as a key provider's does (PaulT on Discord, Codex)
-	a.PriceRate = pk.PriceRate
-	// counted free by the user's word, every account alike
-	a.CountFree = pk.CountFree
-	// and how it bills, by the user's word (BillingKind)
-	a.Billing = pk.Billing
-	// the hours the provider bills at its own rate (#2463), as the editor
-	// keeps them for the account like the rest of these
-	a.RateWindows = pk.RateWindows
-	// the extra body fields written for it, which a ChatGPT account's
-	// requests take (WithExtraBody, magpie-releases#18)
-	a.ExtraBody = pk.ExtraBody
-	// the image models unticked in its editor (HiddenDrawers)
-	a.HiddenDrawers = pk.HiddenDrawers
-	a.HiddenVideomakers = pk.HiddenVideomakers
-	a.HiddenAPIModels = pk.HiddenAPIModels
-	// and the headers of its replies passed on (#4145)
-	a.ReplyHeaders = pk.ReplyHeaders
-	// and the headers of the agent's requests passed on
-	a.PassHeaders = pk.PassHeaders
-	return a
-}
-
-// Hidden lists the signed-in accounts the user removed from magpie. The
-// file is read once, as parsed until it changes: a parse of it for each
-// account was 68 MB of the Providers page's 1.4 GB in twenty loads.
-func Hidden() []Provider {
-	var out []Provider
-	saved := storedFile().Providers
-	// most users removed none: then no account is made at all (Accounts
-	// reads every sign-in, ~0.6 MB each poll of the Providers page,
-	// which asks twice, here and through Excluded)
-	if !slices.ContainsFunc(saved, func(p Provider) bool { return p.Hidden }) {
-		return nil
-	}
-	for _, a := range Accounts() {
-		for _, p := range saved {
-			if p.ID == a.ID && p.Hidden {
-				a.Quiet, a.Tucked = p.Quiet, p.Tucked
-				out = append(out, a)
-			}
-		}
-	}
-	return out
 }
 
 func find(ps []Provider, id string) (Provider, bool) {
@@ -1797,81 +1638,64 @@ func save(p Provider, picked bool, stamps stampMode) error {
 	if p.Name == "" {
 		p.Name = p.ID
 	}
-	if _, ok := find(Accounts(), p.ID); ok || p.ID == "kiro" && (p.Key != "" || stored(p.ID)) {
-		// an account keeps only the user's model picks; the rest is the
-		// agent's own sign-in. One the user removed stays removed: only
-		// ShowAccount brings it back. Kiro's alone also keeps a key, which
-		// it takes in place of a sign-in — so saving one is how a Kiro
-		// that isn't signed in is added.
-		key := ""
-		if p.ID == "kiro" {
-			key = p.Key
+	p.AccountProxies = keyProxies(p) // a provider of keys proxies each key apart
+	if p.IsVertex() {
+		if err := p.Vertex.check(p.Key != ""); err != nil {
+			return err
 		}
-		p = accountSettings(Provider{ID: p.ID, Key: key, Hidden: hiddenAccount(p.ID), Quiet: quietAccount(p.ID), Tucked: tuckedAccount(p.ID)}, p)
-	} else {
-		p.AccountProxies = keyProxies(p) // a provider of keys proxies each key apart
-		if subscriptionID(p.ID) && !stored(p.ID) {
-			// taken, it would hide that subscription once signed in
-			return fmt.Errorf("%q is the id of the %s subscription; pick another name", p.ID, p.ID)
+	} else if !hasEndpoint(p) {
+		if p.Preset == AzurePreset {
+			return errors.New("Azure OpenAI needs your resource's endpoint, e.g. https://<resource>.openai.azure.com")
 		}
-		if p.IsVertex() {
-			if err := p.Vertex.check(p.Key != ""); err != nil {
-				return err
-			}
-		} else if !hasEndpoint(p) {
-			if p.Preset == AzurePreset {
-				return errors.New("Azure OpenAI needs your resource's endpoint, e.g. https://<resource>.openai.azure.com")
-			}
-			return errors.New("a provider needs a base URL")
+		return errors.New("a provider needs a base URL")
+	}
+	if p.InsecureTLS && !p.TakesInsecureTLS() {
+		return fmt.Errorf("%s is a preset's: only a provider you added with your own base URL can skip the certificate check", p.Name)
+	}
+	if len(p.Resolve) > 0 {
+		if !p.TakesResolve() {
+			return fmt.Errorf("%s: a connect address is only for a provider you added with a base URL of its own, or a preset you pointed at your own server", p.ID)
 		}
-		if p.InsecureTLS && !p.TakesInsecureTLS() {
-			return fmt.Errorf("%s is a preset's: only a provider you added with your own base URL can skip the certificate check", p.Name)
+		r, err := netproxy.CheckResolve(p.Resolve)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p.ID, err)
 		}
-		if len(p.Resolve) > 0 {
-			if !p.TakesResolve() {
-				return fmt.Errorf("%s: a connect address is only for a provider you added with a base URL of its own, or a preset you pointed at your own server", p.ID)
-			}
-			r, err := netproxy.CheckResolve(p.Resolve)
+		p.Resolve = r
+	}
+	if err := p.checkAddresses(); err != nil {
+		return err
+	}
+	if p.HTTP1 && !p.TakesHTTP1() {
+		return fmt.Errorf("%s: only a provider you added with your own base URL or Remote magpie can be held to HTTP/1.1", p.Name)
+	}
+	if v := strings.TrimSpace(p.ServerPin); v != "" {
+		if p.ServerPin = netproxy.NormalPin(v); p.ServerPin == "" {
+			return fmt.Errorf("%s: %q isn't a certificate's SHA-256 fingerprint (64 hex digits)", p.ID, v)
+		}
+		if !p.TakesServerPin() {
+			return fmt.Errorf("%s: a trusted server certificate is only for an https:// address of your own: a provider you added with a base URL of its own, Remote magpie, or a preset you pointed at your own server", p.ID)
+		}
+	}
+	if p.ClientCert != "" || p.ClientKey != "" || p.ServerCA != "" {
+		if !p.TakesClientCert() {
+			return fmt.Errorf("%s: a client certificate or server CA is only for a provider you added with a base URL of its own, or Remote magpie", p.ID)
+		}
+		for _, f := range []*string{&p.ClientCert, &p.ClientKey, &p.ServerCA} {
+			v, err := CertPath(*f)
 			if err != nil {
 				return fmt.Errorf("%s: %w", p.ID, err)
 			}
-			p.Resolve = r
+			*f = v
 		}
-		if err := p.checkAddresses(); err != nil {
-			return err
+		if err := netproxy.CheckClientCert(p.ClientCert, p.ClientKey, p.ServerCA); err != nil {
+			return fmt.Errorf("%s: %w", p.ID, err)
 		}
-		if p.HTTP1 && !p.TakesHTTP1() {
-			return fmt.Errorf("%s: only a provider you added with your own base URL or Remote magpie can be held to HTTP/1.1", p.Name)
-		}
-		if v := strings.TrimSpace(p.ServerPin); v != "" {
-			if p.ServerPin = netproxy.NormalPin(v); p.ServerPin == "" {
-				return fmt.Errorf("%s: %q isn't a certificate's SHA-256 fingerprint (64 hex digits)", p.ID, v)
-			}
-			if !p.TakesServerPin() {
-				return fmt.Errorf("%s: a trusted server certificate is only for an https:// address of your own: a provider you added with a base URL of its own, Remote magpie, or a preset you pointed at your own server", p.ID)
-			}
-		}
-		if p.ClientCert != "" || p.ClientKey != "" || p.ServerCA != "" {
-			if !p.TakesClientCert() {
-				return fmt.Errorf("%s: a client certificate or server CA is only for a provider you added with a base URL of its own, or Remote magpie", p.ID)
-			}
-			for _, f := range []*string{&p.ClientCert, &p.ClientKey, &p.ServerCA} {
-				v, err := CertPath(*f)
-				if err != nil {
-					return fmt.Errorf("%s: %w", p.ID, err)
-				}
-				*f = v
-			}
-			if err := netproxy.CheckClientCert(p.ClientCert, p.ClientKey, p.ServerCA); err != nil {
-				return fmt.Errorf("%s: %w", p.ID, err)
-			}
-		}
-		if strings.Contains(p.Decide, WorkspaceID) {
-			return errors.New("Bailian's decision model is asked at your workspace's host: give its workspace ID (workspace=… or the editor's Workspace ID), or pick the Token Plan")
-		}
-		if p.Key == "" && !keyOptional(p) && !p.IsVertex() {
-			return fmt.Errorf("%s needs an API key", p.Name)
-		}
+	}
+	if strings.Contains(p.Decide, WorkspaceID) {
+		return errors.New("Bailian's decision model is asked at your workspace's host: give its workspace ID (workspace=… or the editor's Workspace ID), or pick the Token Plan")
+	}
+	if p.Key == "" && !keyOptional(p) && !p.IsVertex() {
+		return fmt.Errorf("%s needs an API key", p.Name)
 	}
 	f, err := read()
 	if err != nil {
@@ -1926,11 +1750,6 @@ func save(p Provider, picked bool, stamps stampMode) error {
 		forgetPlanQuotas()
 		ForgetBalances()
 	}
-	if p.ID == "claude" {
-		// an account's proxy picked in the editor reaches Claude Code at
-		// once, not at the gateway's next look (#1807)
-		syncClaudeProxyEnvNow()
-	}
 	return nil
 }
 
@@ -1979,18 +1798,10 @@ func goneKeptAside(p Provider, was *Provider) ([]string, []string) {
 	if was == nil || len(was.Delisted) == 0 || len(p.Models) == 0 {
 		return p.Models, p.Delisted
 	}
-	plugged := false
 	if !p.IsRemoteMagpie() {
-		q, err := Find(p.ID)
-		if err != nil || !q.IsPlugin() {
-			return p.Models, p.Delisted
-		}
-		plugged = true
+		return p.Models, p.Delisted
 	}
 	now := liveIDs(p.ID)
-	if plugged {
-		now = pluginListedIDs(plugin.Cached())[p.ID]
-	}
 	if len(now) == 0 {
 		return p.Models, p.Delisted // no list to tell by
 	}
@@ -2058,9 +1869,7 @@ func listedWith(p Provider, was *Provider, picked bool) []string {
 	if q, err := Find(p.ID); err == nil {
 		from = *q // with its account, whose list it is
 	}
-	if same && !picked && (from.Account != nil || p.Account != nil) {
-		return was.PickedFrom // a subscription keeps the date rule
-	}
+
 	var ids []string
 	for _, m := range from.Available() {
 		ids = append(ids, m.ID)
@@ -2106,17 +1915,13 @@ func add(p Provider, once bool) (string, error) {
 	// second was refused as the key already used). A copy the user asked
 	// for is taken (AddCopy).
 	for _, h := range All() {
-		if once && h.Account == nil && sameProvider(h, normalize(p)) && servesAll(h, normalize(p)) {
+		if once && sameProvider(h, normalize(p)) && servesAll(h, normalize(p)) {
 			return "", fmt.Errorf("%s is already added with that key (%s); magpie provider key %s <key> changes its key", h.Name, h.ID, h.ID)
 		}
 	}
 	p.ID, p.Name = freeID(p.ID), freeName(p.Name)
 	if err := Save(p); err != nil {
 		return p.ID, err
-	}
-	if p.Preset != "" {
-		// a provider added from a partner counts for it (partner_events.go)
-		CountPartner(PartnerAdded, p.Preset)
 	}
 	return p.ID, nil
 }
@@ -2143,9 +1948,7 @@ func AddCopy(p Provider, from string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if src.Account != nil {
-		return "", fmt.Errorf("%s is a signed-in account, which can't be copied", src.Name)
-	}
+
 	if p.Key == "" {
 		p.Key, p.KeyName, p.KeyProtocol, p.KeyWeight, p.KeyPlan = src.Key, src.KeyName, src.KeyProtocol, src.KeyWeight, src.KeyPlan
 		p.Keys = slices.Clone(src.Keys)
@@ -2262,9 +2065,6 @@ func freeName(name string) string {
 	}
 }
 
-// accountIDs are the ids of the subscriptions magpie can list (account.go).
-var accountIDs = []string{"antigravity", "claude", "codex", CommandCodePlanID, "copilot", "cursor", "devin", "factory", "gemini", "grok", "kiro", MiMoID, ChatGPTAPIID, "qoder", QoderCNID, "workbuddy", WorkBuddyAIID, "zcode", "zed"}
-
 func stored(id string) bool {
 	for _, p := range storedFile().Providers {
 		if p.ID == id {
@@ -2274,101 +2074,6 @@ func stored(id string) bool {
 	return false
 }
 
-func hiddenAccount(id string) bool {
-	for _, p := range storedFile().Providers {
-		if p.ID == id {
-			return p.Hidden
-		}
-	}
-	return false
-}
-
-func quietAccount(id string) bool {
-	for _, p := range storedFile().Providers {
-		if p.ID == id {
-			return p.Quiet
-		}
-	}
-	return false
-}
-
-func tuckedAccount(id string) bool {
-	for _, p := range storedFile().Providers {
-		if p.ID == id {
-			return p.Tucked
-		}
-	}
-	return false
-}
-
-// TuckAccount hides a removed account from the Add sheet's "Removed from
-// magpie" too (on), or lists it there again (off). Tucked, it is quiet as
-// well: no reminder line either (#116).
-func TuckAccount(id string, on bool) error {
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	for i := range f.Providers {
-		if f.Providers[i].ID == id && f.Providers[i].Hidden {
-			f.Providers[i].Tucked = on
-			if on {
-				f.Providers[i].Quiet = true
-			}
-			return store(f)
-		}
-	}
-	return nil
-}
-
-// QuietAccount stops reminding the user of an account they removed: its
-// "Add it back" line goes, and it is offered only from the Add sheet.
-func QuietAccount(id string) error {
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	for i := range f.Providers {
-		if f.Providers[i].ID == id && f.Providers[i].Hidden {
-			f.Providers[i].Quiet = true
-			return store(f)
-		}
-	}
-	return nil
-}
-
-// forgetKeptAccount marks a removed account signed out of magpie while its
-// agent's own sign-in stays: Excluded leaves it out.
-func forgetKeptAccount(id string) error {
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	for i := range f.Providers {
-		if f.Providers[i].ID == id && f.Providers[i].Hidden {
-			f.Providers[i].Forgot = true
-			return store(f)
-		}
-	}
-	return nil
-}
-
-// ShowAccount brings back the signed-in account of an agent the user had
-// removed from magpie.
-func ShowAccount(id string) error {
-	f, err := read()
-	if err != nil {
-		return err
-	}
-	for i := range f.Providers {
-		if f.Providers[i].ID == id && f.Providers[i].Hidden {
-			f.Providers[i].Hidden, f.Providers[i].Quiet, f.Providers[i].Tucked, f.Providers[i].Forgot = false, false, false, false
-			return store(f)
-		}
-	}
-	return nil
-}
-
 // Delete removes a provider. An account, a built-in's or a plugin's, is
 // only hidden from magpie (its accounts and model picks kept, shown again
 // from Hidden or by signing in); signing out is each account's Remove.
@@ -2376,16 +2081,6 @@ func Delete(id string) error {
 	f, err := read()
 	if err != nil {
 		return err
-	}
-	if _, ok := find(Accounts(), id); ok {
-		for i := range f.Providers {
-			if f.Providers[i].ID == id {
-				f.Providers[i].Hidden = true
-				return store(f)
-			}
-		}
-		f.Providers = append(f.Providers, Provider{ID: id, Hidden: true})
-		return store(f)
 	}
 	keep := f.Providers[:0]
 	found := false
@@ -2403,18 +2098,7 @@ func Delete(id string) error {
 		return fmt.Errorf("no provider %q", id)
 	}
 	f.Providers = keep
-	if err := store(f); err != nil {
-		return err
-	}
-	// its StepFun, Qwen AI platform and Baidu Cloud console sign-ins go
-	// with it, not to a provider added later under the same id
-	if err := forgetStepFun(id); err != nil {
-		return err
-	}
-	if err := forgetQianwen(id); err != nil {
-		return err
-	}
-	return forgetQianfan(id)
+	return store(f)
 }
 
 // keyOptional is true for a server on this computer or on the user's own
@@ -2703,7 +2387,7 @@ func normalize(p Provider) Provider {
 	if p.Decide == "" {
 		p.Decide = p.nvidiaDecisions()
 	}
-	if p.Routing != Ordered && p.Routing != Rotate && p.Routing != LeastUsed && p.Routing != Pace && p.Routing != Weighted && p.Routing != FreeFirst && p.Routing != Fastest && p.Routing != Drain && p.Routing != PaceDrain && !PluginRouting(p.Routing) {
+	if p.Routing != Ordered && p.Routing != Rotate && p.Routing != LeastUsed && p.Routing != Pace && p.Routing != Weighted && p.Routing != FreeFirst && p.Routing != Fastest && p.Routing != Drain && p.Routing != PaceDrain {
 		p.Routing = ""
 	}
 	if !slices.Contains(Affinities, p.Affinity) {
@@ -2923,13 +2607,11 @@ func (p Provider) Base(proto Protocol) string {
 			}
 			return ""
 		}
-		if p.Account != nil {
-			return p.Chat
+		{
 		}
 		return openAIBase(p.Chat)
 	case Responses:
-		if p.Account != nil {
-			return p.Responses
+		{
 		}
 		// Mistral's, for a Studio key alone (mistral_responses.go)
 		if p.mistralResponsesHeld() {
@@ -2945,19 +2627,16 @@ func (p Provider) Base(proto Protocol) string {
 			}
 			return p.vertexBase()
 		}
-		if p.Account != nil {
-			return p.Anthropic
+		{
 		}
 		return anthropicBase(p.Anthropic)
 	case CodeAssist:
-		if p.Account != nil {
-			return p.Account.codeAssist
+		{
 		}
 	case Gemini:
 		// Factory's Gemini models are generateContent at /api/llm/g, not
 		// Code Assist; Vertex AI's at the user's project (VertexPath)
-		if p.FactoryGemini() {
-			return factoryAPI + "/api/llm/g/v1"
+		{
 		}
 		if p.IsVertex() {
 			return p.vertexBase()
@@ -2981,19 +2660,14 @@ func (p Provider) Speaks() []Protocol {
 // the Providers page allocated with real accounts.
 func (p Provider) speaking(yield func(Protocol) bool) {
 	// a Google sign-in speaks Code Assist, and only that
-	if p.Account != nil && p.Account.codeAssist != "" && !p.IsPlugin() {
-		yield(CodeAssist)
-		return
-	}
+
 	for _, pr := range Protocols {
 		if p.Base(pr) != "" && !yield(pr) {
 			return
 		}
 	}
 	// a plugin's Gemini models, beside what else it serves
-	if p.IsPlugin() && p.Account.codeAssist != "" && !yield(CodeAssist) {
-		return
-	}
+
 	// Factory's Gemini models, on generateContent. A model droid didn't
 	// list stays on the other three (factoryAPIs); this is not one of them.
 	// A custom provider's Gemini API comes after the others it has.
@@ -3005,15 +2679,10 @@ func (p Provider) speaking(yield func(Protocol) bool) {
 		if p.vertexBase() != "" {
 			yield(Gemini)
 		}
-	} else if p.FactoryGemini() || p.Gemini != "" {
+	} else if p.Gemini != "" {
 		yield(Gemini)
 	}
 }
-
-// FactoryGemini is Factory's sign-in, whose Gemini models are asked on its
-// own generate route (…/generate, the model in the body), not at
-// models/{model}:streamGenerateContent as Google's Gemini API asks them.
-func (p Provider) FactoryGemini() bool { return p.ID == "factory" && p.Account != nil }
 
 // ResponsesFirst: an OpenAI model on OpenAI's API, Copilot's, PipeLLM's or Bedrock's,
 // which is best asked on the Responses API though Chat serves it too; and
@@ -3084,10 +2753,6 @@ func claudeModel(model string) bool {
 	return strings.HasPrefix(m, "claude") || bedrockClaude(m)
 }
 
-// ClaudeModel is claudeModel for another package: whether model, after any
-// vendor prefix, is one of Anthropic's Claude models by its name.
-func ClaudeModel(model string) bool { return claudeModel(model) }
-
 // openAIModel is whether model is one of OpenAI's own by its name: a GPT,
 // a Codex or an o-series model, after any vendor prefix.
 func openAIModel(model string) bool {
@@ -3105,12 +2770,7 @@ func openAIModel(model string) bool {
 // request is translated anyway: a sign-in served through its agent's own
 // API (Claude Code's binary, Devin, Code Assist).
 func (p Provider) Native(model string) Protocol {
-	if p.Account != nil {
-		switch p.Account.Agent {
-		case "claude", "devin":
-			return ""
-		}
-	}
+
 	apis := p.APIs(model)
 	var out []Protocol
 	for _, pr := range p.Speaks() {
@@ -3149,9 +2809,7 @@ func (p Provider) Native(model string) Protocol {
 
 // Host is the vendor's API host, for display.
 func (p Provider) Host() string {
-	if p.Account != nil && p.Account.moved {
-		return p.Account.wasHost // not plugin://<id>
-	}
+
 	for pr := range p.speaking {
 		if h, ok := p.baseHost(pr); ok {
 			return h
@@ -3169,7 +2827,7 @@ func (p Provider) Host() string {
 // Neither the version nor the trimming changes the host, so the saved
 // URL's host is the asked one's.
 func (p Provider) baseHost(pr Protocol) (string, bool) {
-	if pr == Gemini && !p.FactoryGemini() && !p.IsVertex() {
+	if pr == Gemini && !p.IsVertex() {
 		// a URL with its scheme and a host: what GeminiAsked trims or adds
 		// is after the host; anything else is left to Base
 		u := strings.TrimSpace(p.Gemini)
@@ -3188,12 +2846,7 @@ func (p Provider) baseHost(pr Protocol) (string, bool) {
 // can't tell: it can be given to another vendor or account later.
 func (p Provider) Where() string {
 	h := p.Host()
-	if p.Account != nil && p.Account.User != "" {
-		if h == "" {
-			return p.Account.User
-		}
-		return h + " as " + p.Account.User
-	}
+
 	return h
 }
 
@@ -3336,49 +2989,6 @@ func HostOf(u string) string {
 	return strings.ToLower(u)
 }
 
-// UpstreamOrigin is the scheme://host[:port] every endpoint p is sent to shares,
-// for a middleware's onProvider to tell where a try goes whatever the
-// provider is called (#8519). It carries no userinfo, path, query or
-// fragment, so nothing a URL can hold a secret in. It is "" when p's
-// protocols go to different hosts (the try's protocol isn't chosen yet
-// when onProvider runs), for a plugin, whose transport is its own, and
-// when a base isn't an http(s) URL.
-func (p Provider) UpstreamOrigin() string {
-	if p.IsPlugin() {
-		return ""
-	}
-	origin := ""
-	for pr := range p.speaking {
-		o := urlOrigin(p.Base(pr))
-		if o == "" || origin != "" && o != origin {
-			return ""
-		}
-		origin = o
-	}
-	return origin
-}
-
-// urlOrigin is u's lower-cased scheme://host[:port], an IPv6 host in
-// brackets; "" when u isn't an http(s) URL with a host.
-func urlOrigin(u string) string {
-	v, err := url.Parse(strings.TrimSpace(u))
-	if err != nil || v.Hostname() == "" {
-		return ""
-	}
-	scheme := strings.ToLower(v.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return ""
-	}
-	host := strings.ToLower(v.Hostname())
-	if port := v.Port(); port != "" {
-		return scheme + "://" + net.JoinHostPort(host, port)
-	}
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	return scheme + "://" + host
-}
-
 // Mask hides all but the ends of a secret.
 func Mask(s string) string {
 	if len(s) <= 8 {
@@ -3395,7 +3005,7 @@ func (p Provider) Ready() bool {
 		// signed with a Google token, at the address its project makes
 		return p.vertexBase() != ""
 	}
-	return p.Account != nil || p.Key != "" || keyOptional(p)
+	return p.Key != "" || keyOptional(p)
 }
 
 // On is whether the provider takes requests: ready, not switched off,
@@ -3413,19 +3023,9 @@ func (p Provider) On() bool { return p.Ready() && !p.Off && !p.KeptToAgent() && 
 // (agy_switch.go). Codex's SwitchOnly only keeps failover out of its
 // config.
 func (p Provider) KeptToAgent() bool {
-	if !p.SwitchOnly || p.Account == nil {
-		return false
-	}
-	return p.ID == "claude" && p.Account.Agent == "claude" || p.ID == agyCLIID && p.IsPlugin()
-}
 
-// KeptAgentName is the agent whose own sign-in a provider KeptToAgent is
-// kept to, as a message names it.
-func (p Provider) KeptAgentName() string {
-	if p.ID == agyCLIID {
-		return "agy"
-	}
-	return "Claude Code"
+	return false
+
 }
 
 // SetOff switches a provider off, or on again (see Provider.Off). Saving
@@ -3459,4 +3059,29 @@ func SwitchedOff(id string) (Provider, bool) {
 		}
 	}
 	return Provider{}, false
+}
+
+func (p Provider) Origin(ctx context.Context) string {
+	base := ""
+
+	for _, pr := range p.Speaks() {
+		if base = p.Base(pr); base != "" {
+			break
+		}
+	}
+
+	scheme, rest, ok := strings.Cut(strings.TrimSpace(base), "://")
+	if !ok || HostOf(rest) == "" {
+		return ""
+	}
+	return scheme + "://" + HostOf(rest)
+}
+
+// Stored is the providers as providers.json keeps them: keys included,
+// signed-in accounts only as the model picks the user made for them. A
+// file that can't be read is an error, never none: a backup or a sync
+// carrying none would take every provider away where it is put back.
+func Stored() ([]Provider, error) {
+	f, err := read()
+	return f.Providers, err
 }

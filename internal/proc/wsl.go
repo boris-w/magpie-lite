@@ -1,25 +1,18 @@
 package proc
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf16"
 
-	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// ErrWSLOff is what a wsl.exe start ends with, unrun, while Settings'
-// Detect agents in WSL is off.
-var ErrWSLOff = errors.New("not run: Detect agents in WSL is off in Settings")
 
 // ErrNoWSLDistro is what a wsl.exe start ends with, unrun, while Windows
 // has no WSL distro registered for this user: there is nothing it could
@@ -46,10 +39,6 @@ var ErrWSLNeedsUpdate = errors.New("not run: wsl.exe said lately that WSL must b
 // wslUpdateAge after wsl.exe said WSL must be updated (WSLSaid).
 func wslOff(cmd *exec.Cmd, name string) {
 	if !isWSL(name) {
-		return
-	}
-	if settings.Shared().NoWSLAgents {
-		cmd.Err = ErrWSLOff
 		return
 	}
 	names, ok := wslRegistered()
@@ -123,84 +112,4 @@ func wslUpdateLately(names []string, ok bool) bool {
 		return false
 	}
 	return m.Sig == "" || !ok || m.Sig == wslSig(names, ok)
-}
-
-// WSLSaid is told what a wsl.exe run printed and how it ended. When that
-// says WSL must be installed or updated, wsl.exe isn't run again for
-// wslUpdateAge (wslOff), by any magpie process, unless WSL changes. Every
-// runner of magpie's that reads wsl.exe's output tells it.
-func WSLSaid(out []byte, err error) {
-	if !wslWantsUpdate(out, err) {
-		return
-	}
-	names, ok := wslRegistered()
-	b, _ := json.Marshal(wslUpdateMark{At: time.Now().UTC(), Sig: wslSig(names, ok)})
-	if edit.WriteAtomic(wslUpdatePath(), b) == nil {
-		log.Printf("wsl.exe says WSL must be updated or installed (%s): not run again for %s, or until WSL changes", firstLine(wslText(out, err)), wslUpdateAge)
-	}
-}
-
-// wslUpdateSays are what wsl.exe prints when it can't run until WSL is
-// installed or updated, in any language: the commands it names stay in
-// English (Locked in WSL's own strings), as do its error codes. The inbox
-// wsl.exe's own prompt is in its .mui (English and Chinese below), and the
-// last is the reporter's.
-var wslUpdateSays = []string{
-	"wsl.exe --update", "wsl --update", "--prompt-before-exit",
-	"--install --no-distribution", // the optional component is missing
-	"WSL_E_WSL_OPTIONAL_COMPONENT_REQUIRED",
-	"Press any key to install Windows Subsystem for Linux",
-	"按任意键安装适用于 Linux 的 Windows 子系统",
-	"必须更新到最新版本",
-}
-
-// wslWantsUpdate is whether a wsl.exe run that failed said WSL must be
-// installed or updated. One that succeeded is never taken so, whatever it
-// printed: a distro's own output may name those commands.
-func wslWantsUpdate(out []byte, err error) bool {
-	if err == nil || errors.Is(err, ErrWSLOff) || errors.Is(err, ErrNoWSLDistro) || errors.Is(err, ErrWSLNeedsUpdate) {
-		return false
-	}
-	s := strings.ToLower(wslText(out, err))
-	for _, w := range wslUpdateSays {
-		if strings.Contains(s, strings.ToLower(w)) {
-			return true
-		}
-	}
-	return false
-}
-
-// wslText is what a wsl.exe run wrote, stdout and stderr, UTF-16LE (as
-// wsl.exe writes unless WSL_UTF8 is set, which the inbox one may not
-// read) or UTF-8.
-func wslText(out []byte, err error) string {
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		return decodeWSL(out) + "\n" + decodeWSL(ee.Stderr)
-	}
-	return decodeWSL(out)
-}
-
-func decodeWSL(b []byte) string {
-	// UTF-8 text has no NUL: one says UTF-16
-	if !bytes.HasPrefix(b, []byte{0xff, 0xfe}) && bytes.IndexByte(b, 0) < 0 {
-		return string(b)
-	}
-	b = bytes.TrimPrefix(b, []byte{0xff, 0xfe})
-	u := make([]uint16, len(b)/2)
-	for i := range u {
-		u[i] = uint16(b[2*i]) | uint16(b[2*i+1])<<8
-	}
-	return string(utf16.Decode(u))
-}
-
-func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
-		s = s[:i]
-	}
-	if len(s) > 200 {
-		s = s[:200]
-	}
-	return s
 }

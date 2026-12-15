@@ -39,7 +39,6 @@ var purposeKinds = func() map[string]PurposeKind {
 	add("Detect APIs", "api_detect")            // probelog.KindDetect
 	add("Model list", "model_list")             // probelog.KindList
 	add("MCP tool", KindMCP)                    // an MCP tool call (SourceMCP)
-	add("Cache keep-alive", KindKeepalive)      // a plugin's own ping (plugin_calls.go)
 	add("Advisor", KindAdvisor)                 // an advisor call its vendor or magpie ran (advisorRows, advise)
 	// Claude Code names neither of these requests, so the gateway tells them
 	// by their content: the *_inferred kinds. They share the purpose of the

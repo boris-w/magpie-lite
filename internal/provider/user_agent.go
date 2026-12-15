@@ -7,7 +7,7 @@ package provider
 // Kilo's gateways are sent the client they serve (OwnClient), and another
 // magpie is told magpie by it: none of them takes the agent's in its place.
 func (p Provider) PassesUserAgent() bool {
-	return !p.MagpieUserAgent && p.Account == nil && !p.OwnClient()
+	return !p.MagpieUserAgent && !p.OwnClient()
 }
 
 // OwnClient says magpie's requests to p go as a client the vendor serves,

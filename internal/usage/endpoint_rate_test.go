@@ -86,7 +86,7 @@ func TestPricerEndpointPriceRates(t *testing.T) {
 func TestPriceAskNamesARatedEndpoint(t *testing.T) {
 	endpointRateHome(t)
 	plain := priceAsk{ID: "router", Model: "sol", Key: provider.KeyID("sk-plain")}
-	if q := plain.ask(); q != "p"+askSep+"router"+askSep+"sol"+askSep+askSep+askSep+askSep+plain.Key+askSep+"0"+askSep+"0" {
+	if q := plain.ask(); q != "p"+askSep+"router"+askSep+"sol"+askSep+askSep+askSep+plain.Key {
 		t.Fatalf("an ask with no API changed: %q", q)
 	}
 	s := settings.Load()
@@ -104,36 +104,6 @@ func TestPriceAskNamesARatedEndpoint(t *testing.T) {
 	}
 	if pr == nil || math.Abs(pr.Input-1) > 1e-9 {
 		t.Fatalf("Gemini at $%v in, want $1", pr)
-	}
-}
-
-// The Requests tab prices a block's rows at the rate of the API each went
-// out on, as the Usage page does.
-func TestBlockRowsTakeTheirEndpointRate(t *testing.T) {
-	plain, typed := endpointRateHome(t)
-	var probe Row
-	if rowText(&probe)[rowEndpoint] != &probe.Endpoint {
-		t.Fatal("rowEndpoint is not the row's endpoint")
-	}
-	cases := endpointCases(plain, typed)
-	now := time.Now()
-	var raw rowChunk
-	for i := 0; i < logBlockRows; i++ {
-		c := cases[i%len(cases)]
-		raw.add(Row{Record: Record{Time: now, Provider: "router", Model: "sol", ProviderKeyID: c.key, Endpoint: c.endpoint, Input: 1_000_000}}, "", int64(i), false)
-	}
-	c, _ := newBlockPricerWithWindows(provider.Renames{}, nil, pricerWithWindows()).priceBlock(raw.pack())
-	if c == nil {
-		t.Fatal("no block")
-	}
-	for i := range c.Rows {
-		r, want := c.row(i), cases[i%len(cases)]
-		if r.Endpoint != want.endpoint {
-			t.Fatalf("row %d: endpoint %q, want %q", i, r.Endpoint, want.endpoint)
-		}
-		if math.Abs(r.Cost-want.want) > 1e-9 {
-			t.Errorf("row %d on %q: $%v, want $%v", i, want.endpoint, r.Cost, want.want)
-		}
 	}
 }
 

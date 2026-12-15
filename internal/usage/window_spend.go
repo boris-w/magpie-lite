@@ -277,7 +277,7 @@ func (p *spendPlan) since() (time.Time, bool) {
 // see takes one call from the log for the windows it counts in: the
 // card's provider's (by the id it has now), answered by its account, or
 // by any key of a provider whose only card has no user.
-func (p *spendPlan) see(qs []provider.SubscriptionQuota, r Record, priceOf func(Record) *catalog.Price, renamed provider.Renames, same map[string]string) {
+func (p *spendPlan) see(qs []provider.SubscriptionQuota, r Record, priceOf func(Record) *catalog.Price, renamed provider.Renames) {
 	if len(p.byAcct) == 0 || r.IsRejected() || r.IsReported() || r.Input+r.Output == 0 {
 		return
 	}
@@ -287,9 +287,6 @@ func (p *spendPlan) see(qs []provider.SubscriptionQuota, r Record, priceOf func(
 		who = r.ProviderKeyName
 	}
 	acct := r.Provider + "\x00" + strings.ToLower(who)
-	if to, ok := same[acct]; ok {
-		acct = to
-	}
 	ss := p.byAcct[acct]
 	if ss == nil && p.sole[r.Provider] {
 		ss = p.byAcct[r.Provider+"\x00"]

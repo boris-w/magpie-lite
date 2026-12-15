@@ -45,9 +45,6 @@ func TestTraeCNTarget(t *testing.T) {
 	if tg.MCP == nil || tg.MCP.Path != filepath.Join(dir, "User", "mcp.json") || tg.MCP.Format != fmtTrae {
 		t.Errorf("mcp: %+v", tg.MCP)
 	}
-	if tg.Instructions != "" {
-		t.Errorf("instructions: %q, which TRAE CN keeps in its own settings", tg.Instructions)
-	}
 	for _, kind := range []string{"mcp", "skills"} {
 		if id, err := Takes("trae-cn", kind); id != "trae-cn" || err != nil {
 			t.Errorf("Takes(trae-cn, %s): %q %v", kind, id, err)

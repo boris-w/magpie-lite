@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // atongrun on X: installing a skill failed with "no space left on device"
@@ -233,27 +232,6 @@ func TestStagedOutOfRoomSaysWhere(t *testing.T) {
 	}
 	if es, _ := os.ReadDir(staging()); len(es) > 0 {
 		t.Errorf("staging kept %d", len(es))
-	}
-}
-
-// A download being probed, or an install being put together, in the
-// library's folder is not a change a sync carries.
-func TestDownloadsNotALibraryChange(t *testing.T) {
-	sandbox(t)
-	write(t, filepath.Join(skillsDir(), "pdf", "SKILL.md"), "---\nname: pdf\n---\n")
-	// made once, by the first probe and the first install
-	os.MkdirAll(downloadsDir(), 0o755)
-	os.MkdirAll(staging(), 0o755)
-	before := Changed()
-	later := before.Add(time.Hour)
-	for _, p := range []string{filepath.Join(downloadsDir(), skillTemp+"1", "skills", "a", "SKILL.md"), filepath.Join(staging(), "b", "SKILL.md")} {
-		write(t, p, "x")
-		for q := p; q != downloadsDir() && q != staging(); q = filepath.Dir(q) {
-			os.Chtimes(q, later, later)
-		}
-	}
-	if got := Changed(); !got.Equal(before) {
-		t.Fatalf("Changed moved from %v to %v", before, got)
 	}
 }
 

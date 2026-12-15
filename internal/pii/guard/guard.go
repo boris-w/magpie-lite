@@ -27,9 +27,6 @@ var labels = []string{"O",
 	"B-private_address", "I-private_address", "B-private_date", "I-private_date",
 	"B-private_person", "I-private_person"}
 
-// Files are the model's files Load reads, in its folder.
-var Files = []string{"model_int8.onnx", "model_int8.onnx_data", "tokenizer.json"}
-
 // Model is the model, loaded.
 type Model struct {
 	tok *tokenizer

@@ -21,9 +21,7 @@ func keyRateCmd(rest []string) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return fmt.Errorf("%s is a subscription: a price rate of its own is for an API key (the provider's is in its editor)", p.Name)
-	}
+
 	if len(rest) == 4 {
 		f, err := provider.ParseKeyRateFactor(rest[3])
 		if err != nil {

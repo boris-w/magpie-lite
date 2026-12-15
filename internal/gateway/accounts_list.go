@@ -110,11 +110,11 @@ func (s *Server) accountsList(w http.ResponseWriter, r *http.Request) {
 	for i, p := range ps {
 		on := accountsOnNow(p)
 		keysOn := map[string]bool{}
-		if p.Account == nil {
-			for _, k := range p.KeyList() {
-				keysOn[k.ID] = k.On
-			}
+
+		for _, k := range p.KeyList() {
+			keysOn[k.ID] = k.On
 		}
+
 		for _, a := range p.AccountIDs() {
 			if !scope.account(p.ID, a) {
 				continue
@@ -179,15 +179,9 @@ func modelsListed(p provider.Provider, scope *quotaScope) []catalog.Model {
 // (AccountsOn), lowercased.
 func accountsOnNow(p provider.Provider) map[string]bool {
 	on := map[string]bool{}
-	if p.Account == nil {
-		return on
-	}
-	for _, a := range p.AccountsOn() {
-		if a.Account != nil {
-			on[strings.ToLower(a.Account.User)] = true
-		}
-	}
+
 	return on
+
 }
 
 // pinTarget is an account or key X-Magpie-Account names by its stable id
@@ -250,7 +244,7 @@ func pinnedBy(ts []pinTarget, w Weighed, c *candidate) bool {
 		}
 		// a key is told by its own fingerprint: a provider's one key on is
 		// planned as the provider, whatever other keys it has off
-		if c != nil && c.p.Account == nil && c.p.Key != "" {
+		if c != nil && c.p.Key != "" {
 			if provider.KeyID(c.p.Key) == t.key {
 				return true
 			}
@@ -306,15 +300,7 @@ func pinOff(raw, want string, targets []pinTarget, cands []candidate, pl planned
 			}
 			c.p, c.rest, c.rank, c.capped, c.noURL, c.reserve, c.seats, c.off = o.Provider, p.ID, 0, nil, "", 0, nil, true
 			served := o.KeyID
-			switch {
-			case o.KeyID != "":
-				c.rest += "#" + o.KeyID
-			case !o.Own:
-				c.rest += "@" + o.Account.User
-			}
-			if o.KeyID == "" {
-				served = o.Account.User
-			}
+			c.rest += "#" + o.KeyID
 			row := weighed(c, *p, weighing{}, w.Fallback, from)
 			row.Via = w.Via
 			row.Unlisted = !p.AccountServes(served, w.Model)

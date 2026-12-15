@@ -36,9 +36,6 @@ func (tr *tracer) repoOf(s *Skill) string {
 	if s.Source != nil && s.Source.Kind == "git" {
 		return remoteRepo(s.Source.Repo) // host/path, as a checkout of it is
 	}
-	if o, ok := ccSwitchOrigin(s); ok {
-		return o.Repo
-	}
 	if s.From != "" && !tr.staleFrom(s) {
 		return fromKey(s.From)
 	}
@@ -400,16 +397,6 @@ func (l *Library) leaveUsersOut() {
 		}
 		if !filepath.IsAbs(expand(s.From)) {
 			s.From = withoutUser(s.From)
-		}
-	}
-	for _, s := range l.Subagents {
-		if s.From != nil {
-			*s.From = noUser(*s.From)
-		}
-	}
-	for _, p := range l.Plugins {
-		if !filepath.IsAbs(expand(p.Source)) {
-			p.Source = withoutUser(p.Source)
 		}
 	}
 	for k, v := range l.SeenSkills {

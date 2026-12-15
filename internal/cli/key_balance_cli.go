@@ -64,9 +64,7 @@ func keyBalanceCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return fmt.Errorf("%s is a subscription: a balance typed by hand is for an API key", p.Name)
-	}
+
 	var r *provider.Refill
 	if refill != nil {
 		if r, err = provider.ParseRefill(*refill); err != nil {

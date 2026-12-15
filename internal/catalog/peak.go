@@ -29,9 +29,6 @@ const (
 	PeakOllama Peak = "ollama"
 )
 
-// Peaks are every Peak a price can carry, but none.
-var Peaks = []Peak{PeakDeepSeek, PeakWeekdays, PeakOllama}
-
 // PeakFactor is what a call in the peak hours costs, times the off-peak
 // list price: DeepSeek's off-peak rates are half its peak rates, and so
 // are Ollama Cloud's.

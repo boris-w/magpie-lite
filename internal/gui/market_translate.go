@@ -5,7 +5,6 @@ import (
 
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/library"
-	"github.com/yetone/magpie/internal/memdistill"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -50,17 +49,10 @@ func translateModel() (string, error) {
 // not "none picked": the originals stay rather than going to a model the
 // user may have turned from.
 func translateAuto() (string, error) {
-	st, err := memdistill.Load()
-	if err != nil {
-		return "", err
-	}
-	if m := st.Model; m != "" && (st.On || st.Dream) && pickFound(m) {
-		return m, nil
-	}
 	if v := provider.HeldSettings().Vision; v != "" && v != "off" && pickFound(v) {
 		return v, nil
 	}
-	return distillAuto(), nil
+	return gateway.AutoVision(), nil
 }
 
 // translateOff is whether the listings are shown as written, translation

@@ -226,8 +226,8 @@ func (l *Library) meetRemote(id string) {
 // knownAgent is the agent, or app, whose id is id exactly: never one by an
 // alias or a prefix, as Find would take.
 func knownAgent(id string) *agent.Agent {
-	for _, a := range append(agent.All(), apps()...) {
-		if a.ID == id && a.WSL == "" {
+	for _, a := range append(agent.LibraryClients(), apps()...) {
+		if a.ID == id {
 			return a
 		}
 	}
@@ -262,12 +262,4 @@ func (l *Library) remoteViews(listed []AgentView) []AgentView {
 		out = append(out, v)
 	}
 	return out
-}
-
-// isRemote is whether id is a remote agent here (Takes, reachNow).
-func isRemote(id string) bool {
-	mu.Lock()
-	l, err := load()
-	mu.Unlock()
-	return err == nil && slices.Contains(l.remotes(), id)
 }

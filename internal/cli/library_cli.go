@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,31 +12,17 @@ import (
 	"golang.org/x/term"
 
 	"github.com/yetone/magpie/internal/library"
-	"github.com/yetone/magpie/internal/memory"
 )
 
-const libraryUsage = `magpie library                     what the library gives each agent: instructions, MCP servers, skills
+const libraryUsage = `magpie library                     what the library gives each agent: MCP servers and skills
   magpie library sync                write it into the agents again (after one is installed, or edited by hand)
-  magpie library instructions        print the shared instructions
-  magpie library instructions set <file|->   replace them with a file's text (- for stdin)
-  magpie library instructions agents <a,b…|none>   the agents that get them
-  magpie library instructions extra [--json]   the agents that get instructions of their own besides them
-  magpie library instructions extra <agent> [--json]   what that agent gets besides them
-  magpie library instructions extra <agent> <text…>|--file <f>|-|none   set it ("" or none takes it out; a text
-                                     with a word starting with - goes after --); agents reading one file share it
-  magpie library instructions memory [on|off]   whether memory's summary goes into the instructions too
-  magpie library instructions memory why [on|off]   whether that summary gives each memory's why
-  magpie library mcp add <name> <url | command args…> [agents=a,b…] [header=K=V…] [env=K=V…] [timeout=SECS] [call-timeout=SECS] [idle=SECS|never] [--local]
+  magpie library mcp add <name> <url | command args…> [agents=a,b…] [header=K=V…] [env=K=V…] [timeout=SECS] [call-timeout=SECS] [idle=SECS|never]
                                      header= is for a URL, env= for a command; the program's own words go after --
   magpie library mcp set <name> header=K=V | header-=K | env=K=V | env-=K | timeout=SECS | call-timeout=SECS | idle=SECS|never   change one setting of a server
                                      timeout= is how long an agent waits for the server to start, call-timeout= for one of its tools
                                      idle= is how long a server magpie runs (the router's, Codex's) is kept unused, never to keep it
   magpie library mcp show <name>     print the server as the library keeps it, as JSON
   magpie library mcp agents <name> <a,b…|none>
-  magpie library mcp local <name> on|off   keep it to this computer: a sync or a backup never carries it, and one
-                                     coming in neither takes it away nor puts another computer's in its place
-  magpie library mcp here <name> <command args…> | off   start a synced server with this command on this computer alone,
-                                     the others keeping the synced one (its name, agents and note still sync); off goes back to it
   magpie library mcp off|on <name>   take it from every agent, project and app, keeping its settings; on gives it back as it was
   magpie library mcp rm <name>
   magpie library mcp router on|off   give each agent one MCP server, magpie, in place of the library's (magpie runs them, once for every agent)
@@ -48,7 +33,7 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library skill router-name <name>|--default   call that skill <name> in place of magpie-skills (lowercase letters,
                                      digits and hyphens), in every agent at once; --default for magpie-skills again
   magpie library skill router <name> routed|direct   with the router on, list the skill there (the default) or keep it each agent's own
-  magpie library skill off-here <name>   turn it off on this computer only: a sync neither carries that nor turns it back on
+  magpie library skill off-here <name>   disable a skill without removing its client assignments
   magpie library skill on-here <name>    …and on again here
   magpie library skill hand-over <name…>|--all   move skills kept in ~/.agents/skills into the library's folder: the agents that read them
                                      there keep them, ticked, and you can turn each off
@@ -73,21 +58,9 @@ const libraryUsage = `magpie library                     what the library gives 
   magpie library skill diff <name> <path>           what differs between the library's skill and an agent's own copy at <path>
   magpie library skill pick <name> library|<path>   the library's wins, or the agent's copy at <path> becomes the library's
                                      (the library's kept with the backups); every agent's own copy goes to the backups
-  magpie library plugin [list]       the library's plugins (Library › Claude plugins): magpie library plugin help
-  magpie library plugin import <folder | owner/repo | git address> [plugin…] [agents=a,b…|none]   put a source's plugins in the library, as Library › Claude plugins does
-  magpie library plugin update|on|off|rm <plugin>, agents <plugin> a,b…|none   fetch it again, switch it, set its agents, remove it
-  magpie library project …           a project folder's own skills (Library › Projects): magpie library project help
-  magpie library native              what plugins Codex and Claude Code and packages Pi installed themselves declare (read only; the agent loads them)
-  magpie library native copy <server> [agent]   one of their MCP servers into the library, to give to other agents (not one that works only inside its agent)
-  magpie library rtk                 which agents run their shell commands through RTK (rtk-ai.app), to save tokens
-  magpie library rtk on|off <agent>  switch it (on with RTK's own installer; off works with RTK gone)
-  magpie library rtk install         install RTK (Homebrew, winget, or RTK's own script)
-  magpie library rtk install <distro>  install RTK in a WSL distro, for the agents there (RTK's own script, run there)
-  magpie library rtk upgrade         bring RTK up to its latest release, the way it was installed
-  magpie library rtk path            put RTK on the PATH the agents get, when it isn't (their hooks run it by name)
 `
 
-// libraryCmd is magpie library …: the instructions, MCP servers and skills
+// libraryCmd is magpie library …: MCP servers and skills
 // magpie keeps once and writes into every agent.
 func libraryCmd(args []string) error {
 	if len(args) < 2 {
@@ -102,45 +75,6 @@ func libraryCmd(args []string) error {
 	switch sub, rest := args[1], args[2:]; sub {
 	case "sync":
 		res, err = library.Sync()
-	case "instructions":
-		if len(rest) == 0 {
-			v, err := library.ReadInstructions()
-			if err != nil {
-				return err
-			}
-			fmt.Print(v.Shared)
-			if v.Shared != "" && !strings.HasSuffix(v.Shared, "\n") {
-				fmt.Println()
-			}
-			return nil
-		}
-		switch rest[0] {
-		case "extra":
-			return instrExtraCmd(rest[1:])
-		case "memory":
-			return instrMemoryCmd(rest[1:])
-		}
-		switch {
-		case rest[0] == "set" && len(rest) == 2:
-			var b []byte
-			if rest[1] == "-" {
-				b, err = io.ReadAll(os.Stdin)
-			} else {
-				b, err = os.ReadFile(rest[1])
-			}
-			if err != nil {
-				return err
-			}
-			text := string(b)
-			res, err = library.SaveInstructions(library.InstructionsChange{Shared: &text})
-		case rest[0] == "agents" && len(rest) == 2:
-			var as []string
-			if as, err = libraryAgents(rest[1], "instructions"); err == nil {
-				res, err = library.SaveInstructions(library.InstructionsChange{Agents: as})
-			}
-		default:
-			return fmt.Errorf("usage:\n  %s", libraryUsage)
-		}
 	case "mcp":
 		switch {
 		case len(rest) >= 3 && rest[0] == "add" && !strings.HasPrefix(rest[1], "-"):
@@ -177,7 +111,7 @@ func libraryCmd(args []string) error {
 			if cmd, o, err = library.SplitServerWords(rest[2:]); err != nil {
 				return err
 			}
-			if len(cmd) > 0 || o.HasAgent || o.Local != nil {
+			if len(cmd) > 0 || o.HasAgent {
 				return fmt.Errorf("set takes header=K=V, env=K=V, header-=K, env-=K, timeout=SECS, call-timeout=SECS and idle=SECS|never, not %q", strings.Join(cmd, " "))
 			}
 			res, err = library.SetServer(rest[1], o)
@@ -199,34 +133,6 @@ func libraryCmd(args []string) error {
 			if as, err = libraryAgents(rest[2], "mcp"); err == nil {
 				res, err = library.ServerAgents(rest[1], as)
 				assigned = err == nil
-			}
-		case len(rest) == 3 && rest[0] == "local" && (rest[2] == "on" || rest[2] == "off") && !strings.HasPrefix(rest[1], "-"):
-			if res, err = library.ServerLocal(rest[1], rest[2] == "on"); err == nil && len(res.Changed) == 0 && len(res.Problems) == 0 {
-				if rest[2] == "on" {
-					fmt.Println(green.Render("✓"), rest[1], "is kept to this computer: a sync or a backup never carries it")
-				} else {
-					fmt.Println(green.Render("✓"), rest[1], "goes with the library again at the next sync")
-				}
-				return nil
-			}
-		case len(rest) >= 3 && rest[0] == "here" && !strings.HasPrefix(rest[1], "-"):
-			// this computer's own command for a synced server (#3836, #6426)
-			cmd := rest[2:]
-			if len(cmd) > 0 && cmd[0] == "--" {
-				cmd = cmd[1:]
-			}
-			if len(rest) == 3 && rest[2] == "off" {
-				cmd = nil
-			} else if len(cmd) == 0 {
-				return fmt.Errorf("usage:\n  %s", libraryUsage)
-			}
-			if res, err = library.ServerHere(rest[1], cmd); err == nil && len(res.Changed) == 0 && len(res.Problems) == 0 {
-				if cmd == nil {
-					fmt.Println(green.Render("✓"), rest[1], "runs the synced command here again")
-				} else {
-					fmt.Println(green.Render("✓"), rest[1], "runs", strings.Join(cmd, " "), "on this computer; your other computers keep the synced command")
-				}
-				return nil
 			}
 		case len(rest) == 2 && (rest[0] == "on" || rest[0] == "off") && !strings.HasPrefix(rest[1], "-"):
 			// off for everyone, kept with its settings; on again as it was
@@ -357,14 +263,6 @@ func libraryCmd(args []string) error {
 		default:
 			return fmt.Errorf("usage:\n  %s", libraryUsage)
 		}
-	case "native":
-		return libraryNativeCmd(rest)
-	case "rtk":
-		return rtkCmd(rest)
-	case "project", "projects":
-		return libraryProjectCmd(rest)
-	case "plugin", "plugins":
-		return libraryPluginCmd(rest)
 	case "help", "-h", "--help":
 		fmt.Print("  " + libraryUsage)
 		return nil
@@ -528,11 +426,6 @@ func libraryAgents(s, kind string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		// one in a stopped WSL distro is recorded, and written there once
-		// the distro runs: asking would start it (#3896)
-		if d := library.AsleepIn(id); d != "" {
-			fmt.Fprintln(os.Stderr, amber.Render("!"), muted.Render("WSL "+d+" isn't running: "+id+" is recorded, and magpie writes it there once it sees the distro running"))
-		}
 		out = append(out, id)
 	}
 	return out, nil
@@ -609,23 +502,6 @@ func libraryStatus() error {
 	}
 	skillsOf := func(a library.AgentView) string { return a.Skills }
 	mcpOf := func(a library.AgentView) string { return a.MCP }
-	fmt.Println(bold.Render("Instructions"))
-	var to []string
-	for _, a := range v.Instructions.Agents {
-		if a.On {
-			to = append(to, a.Agent)
-		}
-	}
-	if strings.TrimSpace(v.Instructions.Shared) == "" {
-		fmt.Println(" ", muted.Render("none yet · magpie library instructions set <file>"))
-	} else {
-		fmt.Printf("  %d lines → %s\n", strings.Count(strings.TrimRight(v.Instructions.Shared, "\n"), "\n")+1, on(to))
-	}
-	for _, a := range v.Instructions.Agents {
-		if a.Edited {
-			fmt.Println(" ", amber.Render("!"), a.Agent, muted.Render("magpie's part was edited in "+a.Path))
-		}
-	}
 	fmt.Println(bold.Render("MCP servers"))
 	if len(v.Servers) == 0 {
 		fmt.Println(" ", muted.Render("none yet"))
@@ -636,12 +512,6 @@ func libraryStatus() error {
 			what = strings.TrimSpace(s.Command + " " + strings.Join(s.Args, " "))
 		}
 		fmt.Printf("  %s %s → %s\n", bold.Render(s.Name), muted.Render(what), on(here(s.Agents, mcpOf)))
-		if s.Local {
-			fmt.Println("   ", muted.Render("not synced: a sync never carries it to your other computers · magpie library mcp local "+s.Name+" off"))
-		}
-		if sh := s.Shared; sh != nil {
-			fmt.Println("   ", muted.Render("this computer's own command; the others run "+strings.TrimSpace(sh.Command+" "+strings.Join(sh.Args, " "))+" · magpie library mcp here "+s.Name+" off"))
-		}
 		if s.Hub == library.HubDirect {
 			fmt.Println("   ", muted.Render("direct: each agent's own entry, never through the hub · magpie library mcp hub "+s.Name+" shared"))
 		}
@@ -706,148 +576,6 @@ func libraryStatus() error {
 		}
 	}
 	fmt.Println(muted.Render("  kept in " + v.Dir + " · magpie library help"))
-	return nil
-}
-
-// rtkCmd is magpie library rtk …: RTK's hook in each agent.
-func rtkCmd(args []string) error {
-	var v *library.RTKView
-	switch {
-	case len(args) == 0:
-		v = library.ReadRTK()
-	case len(args) == 1 && args[0] == "install":
-		fmt.Println(muted.Render("installing rtk…"))
-		var err error
-		if v, err = library.InstallRTK(); err != nil {
-			return err
-		}
-	case len(args) == 2 && args[0] == "install":
-		fmt.Println(muted.Render("installing rtk in WSL " + args[1] + "…"))
-		var err error
-		if v, err = library.InstallRTKIn(args[1]); err != nil {
-			return err
-		}
-	case len(args) == 1 && args[0] == "path":
-		var err error
-		if v, err = library.PathRTK(); err != nil {
-			return err
-		}
-	case len(args) == 1 && args[0] == "upgrade":
-		fmt.Println(muted.Render("upgrading rtk…"))
-		var err error
-		if v, err = library.UpgradeRTK(); err != nil {
-			return err
-		}
-	case len(args) == 2 && (args[0] == "on" || args[0] == "off"):
-		id, err := library.RTKTakes(args[1])
-		if err != nil {
-			return err
-		}
-		if v, err = library.SetRTK(id, args[0] == "on"); err != nil {
-			return err
-		}
-	default:
-		return fmt.Errorf("usage:\n  %s", libraryUsage)
-	}
-	if v.Path == "" {
-		fmt.Println(amber.Render("!"), "rtk isn't installed —", v.URL)
-		if v.Install != "" {
-			fmt.Println(muted.Render("  magpie library rtk install runs: " + v.Install))
-		}
-	} else {
-		fmt.Println(bold.Render("RTK"), muted.Render(v.Version+" · "+v.Path))
-		v.CheckLatest()
-		switch {
-		case v.Note != "":
-			fmt.Println(amber.Render("  " + v.Note))
-		case v.Waiting != "":
-			fmt.Println(amber.Render("  RTK "+v.Latest+" is out · waiting for "+v.Waiting), muted.Render("— "+v.Waiting+" has "+v.WaitingHas+" so far, and usually has a release within a few days"))
-		case v.Latest != "" && v.Version != "" && library.RTKNewer(v.Latest, v.Version):
-			up := "update it the way it was installed"
-			switch {
-			case v.Upgrade != "":
-				up = "magpie library rtk upgrade runs: " + v.Upgrade
-			case v.NoUpgrade == "cargo":
-				up = "it was installed with cargo, but magpie can't find cargo: install Rust from https://rustup.rs, or run " + v.Manual
-			}
-			fmt.Println(amber.Render("  RTK "+v.Latest+" is out"), muted.Render("— "+up))
-		case len(args) == 1 && args[0] == "upgrade":
-			fmt.Println(green.Render("  up to date"))
-		}
-		if v.OffPath {
-			fmt.Println(amber.Render("  rtk isn't on your PATH"), muted.Render("— the agents' hooks run it by name, so RTK does nothing for them"))
-			switch {
-			case v.PathDir == "":
-				fmt.Println(muted.Render("  add " + filepath.Dir(v.Path) + " to PATH in your shell profile"))
-			case v.PathLink:
-				fmt.Println(muted.Render("  magpie library rtk path links it into " + v.PathDir))
-			default:
-				fmt.Println(muted.Render("  magpie library rtk path adds " + v.PathDir + " to your user PATH"))
-			}
-		}
-		switch g := v.Gain; {
-		case g != nil:
-			fmt.Printf("  %d tokens saved over %d commands (%.0f%% on average)\n", g.Saved, g.Commands, g.Pct)
-		case v.GainErr != "":
-			fmt.Println(amber.Render("  what rtk saved isn't known:"), muted.Render(v.GainErr))
-		}
-		switch v.CodexSandbox {
-		case "elevated":
-			fmt.Println(muted.Render("  Codex runs its commands in its Windows sandbox as its own account, so what RTK saves there isn't counted"))
-		case "unelevated":
-			fmt.Println(muted.Render("  Codex runs its commands in its Windows sandbox, which can't write RTK's history, so what RTK saves there isn't counted"))
-		}
-	}
-	// an agent in WSL runs its distro's rtk
-	wslRTK := map[string]library.RTKDistro{}
-	for _, d := range v.WSL {
-		wslRTK[d.Name] = d
-		switch {
-		case d.Asleep:
-			fmt.Println(muted.Render("  WSL " + d.Name + " isn't running: its agents are left as they are, and magpie doesn't start it"))
-		case d.Path == "" && d.Install != "":
-			fmt.Println(amber.Render("  rtk isn't installed in WSL "+d.Name), muted.Render("— magpie library rtk install "+d.Name+" runs there: "+d.Install))
-		case d.Path == "":
-			fmt.Println(amber.Render("  magpie couldn't look for rtk in WSL " + d.Name))
-		case d.OffPath:
-			fmt.Println(bold.Render("  WSL "+d.Name), muted.Render(d.Version+" · "+d.Path))
-			fmt.Println(amber.Render("  rtk isn't on the PATH of WSL "+d.Name+"'s shells"), muted.Render("— add "+d.Path[:strings.LastIndex(d.Path, "/")]+" to PATH in your shell profile there"))
-		default:
-			fmt.Println(bold.Render("  WSL "+d.Name), muted.Render(d.Version+" · "+d.Path))
-		}
-	}
-	for _, a := range v.Agents {
-		mark := muted.Render("off")
-		note := ""
-		if a.NoHook {
-			mark, note = muted.Render(" – "), muted.Render(" — "+a.Blocked)
-		}
-		path, offPath := v.Path, v.OffPath
-		if a.WSL != "" {
-			path, offPath = wslRTK[a.WSL].Path, wslRTK[a.WSL].OffPath
-		}
-		if a.Asleep {
-			mark, note = muted.Render(" ? "), muted.Render(" — WSL "+a.WSL+" isn't running")
-		}
-		if a.On {
-			mark = green.Render("on ")
-			if path == "" {
-				mark, note = amber.Render("on "), muted.Render(" — its hook calls rtk, which isn't installed: install it, or switch this off")
-			} else if offPath {
-				mark, note = amber.Render("on "), muted.Render(" — its hook can't find rtk on PATH, so it does nothing")
-			}
-		}
-		fmt.Println(" ", mark, a.Name+note)
-	}
-	if len(v.Agents) == 0 {
-		fmt.Println(" ", muted.Render("none of the agents here is one RTK has a hook for"))
-	}
-	if len(v.Restart) > 0 {
-		fmt.Println(muted.Render("  restart " + strings.Join(v.Restart, ", ") + " for it to take effect"))
-	}
-	if v.Backup != "" {
-		fmt.Println(muted.Render("  what was there before is kept in " + v.Backup))
-	}
 	return nil
 }
 
@@ -973,298 +701,4 @@ func printSkillDiff(name, path string) error {
 		}
 	}
 	return nil
-}
-
-func libraryUsageErr() error { return fmt.Errorf("usage:\n  %s", libraryUsage) }
-
-// instrExtraCmd is magpie library instructions extra …: what one agent
-// gets besides the shared instructions, listed, shown, set or taken out.
-// Agents reading one file (Same) are one row, and the text is kept for
-// the row's agent, whose part the file holds.
-func instrExtraCmd(args []string) error {
-	// --json, before a "--" that ends the options, asks for JSON, and only
-	// a form that changes nothing takes it
-	end := slices.Index(args, "--")
-	if end < 0 {
-		end = len(args)
-	}
-	head := slices.DeleteFunc(slices.Clone(args[:end]), func(a string) bool { return a == "--json" })
-	asJSON := len(head) < end
-	args = append(head, args[end:]...)
-	if asJSON && len(args) > 1 {
-		return errors.New("--json goes only with what shows them (instructions extra --json, instructions extra <agent> --json): nothing was changed")
-	}
-	if len(args) > 0 && strings.HasPrefix(args[0], "-") {
-		return libraryUsageErr()
-	}
-	v, err := library.ReadInstructions()
-	if err != nil {
-		return err
-	}
-	if len(args) == 0 {
-		return listInstrExtra(v, asJSON)
-	}
-	row, err := instrRow(v, args[0])
-	if err != nil {
-		return err
-	}
-	if len(args) == 1 {
-		if asJSON {
-			e := json.NewEncoder(os.Stdout)
-			e.SetIndent("", "  ")
-			return e.Encode(extraJSON(row))
-		}
-		if row.Extra == "" {
-			fmt.Println(muted.Render("Nothing for " + row.Agent + " besides the shared instructions · magpie library instructions extra " + row.Agent + " <text…>"))
-			return nil
-		}
-		fmt.Println(bold.Render(row.Name), muted.Render(row.Path))
-		if !row.On {
-			fmt.Println(amber.Render("!"), muted.Render("not switched on for instructions, so not written into its file · magpie library instructions agents …"))
-		}
-		fmt.Println(row.Extra)
-		return nil
-	}
-	text, err := instrTextArg(args[1:], true, libraryUsageErr)
-	if err != nil {
-		return err
-	}
-	// a twin's own text is taken out with this one set only when it is
-	// the same text, or the row stood in with it and is emptied; one that
-	// differs refuses the change (library's twinExtrasToDrop). Said so
-	// when what went had held something else.
-	had := map[string]string{}
-	for _, s := range row.Same {
-		had[s] = library.ExtraText(s)
-	}
-	res, err := library.SaveInstructions(library.InstructionsChange{Extra: map[string]*string{row.Agent: &text}})
-	if err != nil {
-		return err
-	}
-	for _, s := range row.Same {
-		if x := had[s]; x != "" && x != strings.TrimSpace(text) && library.ExtraText(s) == "" {
-			fmt.Println(amber.Render("!"), muted.Render(s+" reads the same file and its own text, which the row showed, was taken out with it (kept in the backup)"))
-		}
-	}
-	if !strings.EqualFold(args[0], row.Agent) && slices.ContainsFunc(row.Same, func(s string) bool { return strings.EqualFold(s, args[0]) }) {
-		fmt.Println(muted.Render(args[0] + " reads the file of " + row.Agent + " (" + row.Path + "): it was kept for " + row.Agent + ", the file's owner, and both read it"))
-	}
-	if strings.TrimSpace(text) == "" {
-		fmt.Println(green.Render("✓"), row.Agent, "gets nothing besides the shared instructions now")
-	} else {
-		fmt.Println(green.Render("✓"), row.Agent, "gets this besides the shared instructions")
-	}
-	if !row.On {
-		fmt.Println(amber.Render("!"), row.Agent, "isn't switched on for instructions, so nothing is written into its file till it is:")
-		fmt.Println(muted.Render("  magpie library instructions agents <a,b…>  (the agents on now, and " + row.Agent + ")"))
-	}
-	return printInstrResult(res)
-}
-
-// instrTextArg reads the text argument(s) of instructions extra: a plain
-// phrase, -- followed by a non-empty phrase (so a word starting with - isn't
-// mistaken for a switch), --file <f>, - (stdin), "" or (when allowNone) none.
-// Bare "--" and unknown switches are refused so nothing is written or cleared
-// by mistake.
-func instrTextArg(rest []string, allowNone bool, usage func() error) (string, error) {
-	if len(rest) == 0 {
-		return "", usage()
-	}
-	dash := func(a string) bool { return strings.HasPrefix(a, "-") }
-	switch {
-	case rest[0] == "--":
-		if len(rest) == 1 {
-			return "", errors.New("give the text after -- (or use \"\" or none to take it out): nothing was changed")
-		}
-		return strings.Join(rest[1:], " "), nil
-	case len(rest) == 1 && rest[0] == "-":
-		b, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			return "", err
-		}
-		return string(b), nil
-	case len(rest) == 2 && rest[0] == "--file":
-		b, err := os.ReadFile(rest[1])
-		if err != nil {
-			return "", err
-		}
-		return string(b), nil
-	case len(rest) == 1 && (rest[0] == "" || allowNone && rest[0] == "none"):
-		return "", nil
-	case slices.ContainsFunc(rest, func(a string) bool { return a == "--help" || a == "-h" }):
-		return "", usage()
-	case slices.ContainsFunc(rest, dash):
-		return "", fmt.Errorf("%s isn't an option here: a text with a word starting with - goes after --, or in --file <f> or - (standard input); nothing was changed", rest[slices.IndexFunc(rest, dash)])
-	default:
-		return strings.Join(rest, " "), nil
-	}
-}
-
-// printInstrResult prints what was written and what wasn't, and is an
-// error when anything wasn't: a project or agent left as it was is not
-// done, and a script told it succeeded would go on as if it were.
-func printInstrResult(res *library.Result) error {
-	if res == nil {
-		return nil
-	}
-	if len(res.Changed) > 0 {
-		fmt.Println(green.Render("✓"), "written into", strings.Join(res.Changed, ", "))
-	}
-	if len(res.Problems) == 0 {
-		return nil
-	}
-	var names []string
-	for _, p := range res.Problems {
-		fmt.Println(amber.Render("!"), p.Agent, muted.Render(p.What+":"), p.Error)
-		if !slices.Contains(names, p.Agent) {
-			names = append(names, p.Agent)
-		}
-	}
-	return fmt.Errorf("not written everywhere: %s left as they were (see above)", strings.Join(names, ", "))
-}
-
-// instrRow is the Instructions page's row of the agent named a: its own
-// row, or one it shares a file in (Same), by id, or by name through
-// library.Takes. An agent with no row is refused: nothing is written.
-func instrRow(v *library.InstructionsView, a string) (library.AgentInstructions, error) {
-	find := func(id string) (library.AgentInstructions, bool) {
-		for _, r := range v.Agents {
-			if strings.EqualFold(r.Agent, id) || slices.ContainsFunc(r.Same, func(s string) bool { return strings.EqualFold(s, id) }) {
-				return r, true
-			}
-		}
-		return library.AgentInstructions{}, false
-	}
-	if r, ok := find(a); ok {
-		return r, nil
-	}
-	if id, err := library.Takes(a, "instructions"); err == nil {
-		if r, ok := find(id); ok {
-			return r, nil
-		}
-	}
-	return library.AgentInstructions{}, fmt.Errorf("magpie writes no instructions file for %s here (magpie library instructions extra lists the agents that have one): nothing was changed", a)
-}
-
-func extraJSON(r library.AgentInstructions) map[string]any {
-	same := r.Same
-	if same == nil {
-		same = []string{}
-	}
-	return map[string]any{"agent": r.Agent, "name": r.Name, "same": same, "on": r.On, "path": r.Path, "text": r.Extra}
-}
-
-// listInstrExtra prints the rows that get something besides the shared
-// instructions.
-func listInstrExtra(v *library.InstructionsView, asJSON bool) error {
-	out := []map[string]any{}
-	var rows []library.AgentInstructions
-	for _, r := range v.Agents {
-		if r.Extra != "" {
-			rows = append(rows, r)
-			out = append(out, extraJSON(r))
-		}
-	}
-	if asJSON {
-		e := json.NewEncoder(os.Stdout)
-		e.SetIndent("", "  ")
-		return e.Encode(out)
-	}
-	if len(rows) == 0 {
-		fmt.Println(muted.Render("No agent gets anything besides the shared instructions · magpie library instructions extra <agent> <text…>"))
-		return nil
-	}
-	for _, r := range rows {
-		on := green.Render("on")
-		if !r.On {
-			on = amber.Render("off")
-		}
-		ids := r.Agent
-		if len(r.Same) > 0 {
-			ids += " (with " + strings.Join(r.Same, ", ") + ")"
-		}
-		fmt.Println(bold.Render(ids), on, muted.Render(r.Path))
-		fmt.Println(" ", strings.ReplaceAll(r.Extra, "\n", "\n  "))
-	}
-	return nil
-}
-
-// instrMemoryCmd is magpie library instructions memory …: whether
-// memory's summary goes into the instructions, and whether it gives each
-// memory's why, as the Memory page's switches (POST /api/memory/digest).
-func instrMemoryCmd(args []string) error {
-	why := len(args) > 0 && args[0] == "why"
-	if why {
-		args = args[1:]
-	}
-	if len(args) > 1 || len(args) == 1 && args[0] != "on" && args[0] != "off" {
-		return libraryUsageErr()
-	}
-	if len(args) == 0 {
-		on, agents, err := library.MemoryInInstructions()
-		if err != nil {
-			return err
-		}
-		omit, err := memory.DigestOmitWhy()
-		if err != nil {
-			return err
-		}
-		if why {
-			fmt.Println("each memory's why:", onOff(!omit))
-			return nil
-		}
-		fmt.Println("memory's summary in the instructions:", onOff(on))
-		if len(agents) == 0 {
-			fmt.Println(muted.Render("  no agent is switched on for instructions · magpie library instructions agents <a,b…>"))
-		} else {
-			fmt.Println(muted.Render("  for " + strings.Join(agents, ", ")))
-		}
-		fmt.Println(muted.Render("  each memory's why: " + onOff(!omit)))
-		return nil
-	}
-	on := args[0] == "on"
-	var res *library.Result
-	var err error
-	if why {
-		res, err = library.SetMemoryDigestOmitWhy(!on)
-	} else {
-		res, err = library.SetMemoryInInstructions(on)
-		if err == nil && on {
-			// the summary the agents get is the one last published: one
-			// never published yet is published now
-			var r2 *library.Result
-			if r2, err = library.PublishMemory(false); r2 != nil {
-				res = mergeResults(res, r2)
-			}
-		}
-	}
-	if err != nil {
-		return err
-	}
-	if why {
-		fmt.Println(green.Render("✓"), "each memory's why:", onOff(on))
-	} else {
-		fmt.Println(green.Render("✓"), "memory's summary in the instructions:", onOff(on))
-	}
-	return printInstrResult(res)
-}
-
-func mergeResults(a, b *library.Result) *library.Result {
-	if a == nil {
-		return b
-	}
-	for _, c := range b.Changed {
-		if !slices.Contains(a.Changed, c) {
-			a.Changed = append(a.Changed, c)
-		}
-	}
-	a.Problems = append(a.Problems, b.Problems...)
-	return a
-}
-
-func onOff(on bool) string {
-	if on {
-		return "on"
-	}
-	return "off"
 }

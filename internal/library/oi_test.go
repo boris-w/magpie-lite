@@ -3,63 +3,11 @@ package library
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
-
-// oi reads AGENTS.md, skills and mcp.json in its config folder, and
-// ~/.agents/skills (egoist/oi src/agent.zig, src/skills.zig,
-// src/plane/mcp.zig), but the Library gave it none of them (@zty012x on
-// X, #5897).
-func TestOiTarget(t *testing.T) {
-	h := sandbox(t)
-	holdCLI(t, h, "oi")
-	d := filepath.Join(h, ".config", "oi")
-	write(t, filepath.Join(d, "config.json"), `{"model": "anthropic/claude-opus-5-5"}`)
-	tg := targetByID("oi")
-	if tg == nil {
-		t.Fatalf("oi is not a target: %v", ids(Targets()))
-	}
-	if tg.Instructions != filepath.Join(d, "AGENTS.md") {
-		t.Errorf("instructions: %q", tg.Instructions)
-	}
-	if tg.Skills != filepath.Join(d, "skills") {
-		t.Errorf("skills: %q", tg.Skills)
-	}
-	if tg.MCP == nil || tg.MCP.Path != filepath.Join(d, "mcp.json") || tg.MCP.Format != fmtOi {
-		t.Errorf("mcp: %+v", tg.MCP)
-	}
-	for _, kind := range []string{"instructions", "mcp", "skills"} {
-		if id, err := Takes("oi", kind); id != "oi" || err != nil {
-			t.Errorf("Takes(oi, %s): %q %v", kind, id, err)
-		}
-	}
-
-	shared := "Be brief."
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{"oi"}}))
-	if got := read(t, filepath.Join(d, "AGENTS.md")); !strings.Contains(got, "Be brief.") {
-		t.Errorf("oi's AGENTS.md has no instructions:\n%s", got)
-	}
-	src := filepath.Join(h, "src/skills")
-	skill(t, filepath.Join(src, "pdf"), "pdf", "Read PDFs")
-	if _, err := ProbeSkills(src); err != nil {
-		t.Fatal(err)
-	}
-	ok(t)(InstallSkills(src, []string{"pdf"}, []string{"oi"}))
-	// one of the folders oi reads skills from
-	found := false
-	for _, root := range []string{filepath.Join(h, ".agents", "skills"), filepath.Join(d, "skills")} {
-		if _, err := os.Stat(filepath.Join(root, "pdf", "SKILL.md")); err == nil {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("oi reaches no pdf skill")
-	}
-}
 
 // The mcp.json magpie writes is one oi takes: servers of command/args/env
 // or url/headers, no type, a reference as {"env": NAME} with its prefix,

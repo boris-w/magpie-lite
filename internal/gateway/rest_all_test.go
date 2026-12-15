@@ -184,15 +184,6 @@ func TestQuotaHeldOnlyForKeysOutOfAllowance(t *testing.T) {
 	if _, _, ok := quotaHeld([]candidate{key, forbidden}); ok {
 		t.Error("a 403 held")
 	}
-	acct := candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "a@b"}}, rest: "codex"}
-	srv.restAfter(acct, 429, nil, body)
-	if _, _, ok := quotaHeld([]candidate{acct}); ok {
-		t.Error("an account held")
-	}
-	fresh := candidate{p: provider.Provider{ID: "k3"}, rest: "k3"}
-	if _, _, ok := quotaHeld([]candidate{key, fresh}); ok {
-		t.Error("held with a key not resting")
-	}
 }
 
 // #1772's providers.json named its first key in "keys" as well as in

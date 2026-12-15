@@ -115,16 +115,6 @@ func parseLevels(known []string, ref, v string) (levels []string, off bool, err 
 	return levels, false, nil
 }
 
-// SetModelSpec makes the changes c says to a provider's model, spelt
-// "provider/model", or "provider/*" for every model of that provider (the
-// window and the reply limit only, as `magpie model context` and `output`
-// take it). Every part is checked before anything is written, so a bad
-// one writes nothing; the agents are told once, after them all.
-func SetModelSpec(ref string, c SpecChange) error {
-	_, err := ChangeModelSpec(ref, c)
-	return err
-}
-
 // ChangeModelSpec is SetModelSpec, saying whether anything changed: a
 // spec the model goes by already (every reasoning level it has, a window
 // it was given) saves nothing, which the caller says rather than "saved"

@@ -99,33 +99,6 @@ func TestPaceDrainLeavesAFailure(t *testing.T) {
 	}
 }
 
-// An account not known that tells what it has left as it answers goes
-// first once, as in Use before expiry, but the pool stays on its pick.
-func TestPaceDrainLearnsWithoutKeeping(t *testing.T) {
-	Forget()
-	t.Cleanup(func() { Forget() })
-	const pool = "codex"
-	a, b := Seat{Key: "a", Known: true, Pace: 2}, Seat{Key: "b", Known: true, Pace: 1}
-	learner := Seat{Key: "n", Learns: true, Pace: provider.FreshPace}
-	if got := Apply(PaceDrain, pool, []Seat{a, b, learner}); !slices.Equal(got, []int{2, 0, 1}) {
-		t.Fatalf("with one learning: %v, want it, then a", got)
-	}
-	// known now, with less left per hour than a: a stays
-	known := Seat{Key: "n", Known: true, Pace: 0.5}
-	if got := Apply(PaceDrain, pool, []Seat{a, b, known}); !slices.Equal(got, []int{0, 1, 2}) {
-		t.Fatalf("learnt: %v, want a kept", got)
-	}
-	// only ones learning: one of them is kept
-	l2 := Seat{Key: "m", Learns: true, Pace: provider.FreshPace}
-	Forget(pool)
-	if got := Apply(PaceDrain, pool, []Seat{learner, l2}); got[0] != 0 {
-		t.Fatalf("all learning: %v", got)
-	}
-	if got := Apply(PaceDrain, pool, []Seat{learner, l2}); got[0] != 0 {
-		t.Fatalf("all learning, again: %v", got)
-	}
-}
-
 func TestPaceDrainIsBuiltin(t *testing.T) {
 	s, ok := Builtin[provider.PaceDrain]
 	if !ok || !s.Exact || !s.ByUse {

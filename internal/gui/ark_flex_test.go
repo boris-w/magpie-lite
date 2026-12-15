@@ -35,7 +35,7 @@ func TestProviderSaveFlex(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		in := providerInfo(*p, nil)
+		in := providerInfo(*p)
 		if in.Flex != p.Flex {
 			t.Fatalf("%s: the editor is shown flex=%v, saved %v", id, in.Flex, p.Flex)
 		}

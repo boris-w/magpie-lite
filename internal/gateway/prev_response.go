@@ -250,14 +250,11 @@ func prevRoute(p provider.Provider) string {
 var prevKeptBy = prevKeeps
 
 func prevKeeps(p provider.Provider) bool {
-	if p.Account != nil || p.PluginProvider() != "" {
-		return false
-	}
 	return prevVendorKeeps(p) || prevRelay(p) && !prevDeltaLapsed(prevRoute(p))
 }
 
 func prevVendorKeeps(p provider.Provider) bool {
-	host := p.VendorHost()
+	host := p.Host()
 	if host == "api.openai.com" || p.IsAzure() {
 		return true
 	}
@@ -276,7 +273,7 @@ func prevVendorKeeps(p provider.Provider) bool {
 // Mistral's is none: its responses are not stored, as its docs say
 // (provider.MistralResponses), so its turns are sent whole from the first.
 func prevRelay(p provider.Provider) bool {
-	return p.Account == nil && p.PluginProvider() == "" && !p.IsRemoteMagpie() && !prevVendorKeeps(p) && !p.MistralResponses()
+	return !p.IsRemoteMagpie() && !prevVendorKeeps(p) && !p.MistralResponses()
 }
 
 // prevDeltaLapse is how long a relay that answered a delta not as one is
@@ -777,4 +774,16 @@ func prevElsewhere(r *http.Request, p provider.Provider, body []byte, force bool
 func storeOff(body []byte) bool {
 	v := topGet(body, "store")
 	return v.Exists() && v.Type == gjson.False
+}
+
+type conversationWriter struct {
+	*captureResponseWriter
+	status int
+}
+
+func (w *conversationWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+	w.ResponseWriter.WriteHeader(status)
 }

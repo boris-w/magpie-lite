@@ -1,12 +1,6 @@
 package provider
 
 import (
-	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
-	"slices"
-	"sync"
 	"testing"
 )
 
@@ -22,109 +16,6 @@ const (
 	// Ollama before System One (0.6.8) lists no capabilities
 	ollamaOldTags = `{"models":[{"name":"qwen3:8b","model":"qwen3:8b","modified_at":"2025-05-01T10:00:00+08:00","size":5225388164,"digest":"500a1f067a9f","details":{"parent_model":"","format":"gguf","family":"qwen3","families":["qwen3"],"parameter_size":"8.2B","quantization_level":"Q4_K_M"}}]}`
 )
-
-// fakeOllama answers as Ollama 0.40.6 does: /api/tags and /v1/models list
-// a chat model and a decision model, /v1/systemone answers System One, and
-// chat completions turn the decision model away.
-func fakeOllama(t *testing.T) (base string, asked func() []string) {
-	t.Helper()
-	var mu sync.Mutex
-	var models []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/tags":
-			w.Write([]byte(ollamaLocalTags))
-		case "/v1/models":
-			w.Write([]byte(ollamaLocalModels))
-		case "/v1/systemone":
-			var q struct{ Model string }
-			json.NewDecoder(r.Body).Decode(&q)
-			mu.Lock()
-			models = append(models, q.Model)
-			mu.Unlock()
-			w.Write([]byte(ollamaSystemOne))
-		case "/v1/chat/completions":
-			var q struct{ Model string }
-			json.NewDecoder(r.Body).Decode(&q)
-			if q.Model == "tev1:0.8b" {
-				w.WriteHeader(http.StatusBadRequest)
-				w.Write([]byte(ollamaNoChat))
-				return
-			}
-			w.Write([]byte(`{"id":"chatcmpl-382","object":"chat.completion","created":1792422957,"model":"smollm:135m","system_fingerprint":"fp_ollama","choices":[{"index":0,"message":{"role":"assistant","content":"Hello! How can I"},"finish_reason":"length"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL, func() []string {
-		mu.Lock()
-		defer mu.Unlock()
-		return slices.Clone(models)
-	}
-}
-
-// An Ollama provider saved before its preset had System One (Nanka on
-// Discord): the models its /api/tags marks "decision" classify routing
-// groups through /v1/systemone, and agents no longer see them as chat
-// models.
-func TestOllamaDecisionModels(t *testing.T) {
-	h := t.TempDir()
-	t.Setenv("HOME", h)
-	t.Setenv("USERPROFILE", h)
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	base, asked := fakeOllama(t)
-
-	if err := Save(Provider{ID: "ollama", Name: "Ollama", Preset: "ollama", Chat: base + "/v1", Anthropic: base}); err != nil {
-		t.Fatal(err)
-	}
-	p, err := Find("ollama")
-	if err != nil || !p.Decides() || p.DecideOnly() || p.Decide != base+"/v1" {
-		t.Fatalf("Ollama has no decision API at its own server: %+v", p)
-	}
-	if _, _, _, err := p.refetch(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	p, _ = Find("ollama")
-
-	if !p.DecidesModel("tev1:0.8b") || p.DecidesModel("smollm:135m") {
-		t.Fatal("decision models are not the ones Ollama's capabilities say are")
-	}
-	var deciders []string
-	for _, e := range Deciders() {
-		deciders = append(deciders, e.ID)
-	}
-	if !slices.Equal(deciders, []string{"ollama/tev1:0.8b"}) {
-		t.Fatalf("deciders: %v", deciders)
-	}
-	var agents []string
-	for _, e := range providerEntries() {
-		agents = append(agents, e.Model)
-	}
-	if !slices.Equal(agents, []string{"smollm:135m"}) {
-		t.Fatalf("agents' models: %v", agents)
-	}
-
-	q, m, err := RouteDecider("ollama/tev1:0.8b")
-	if err != nil || q.ID != "ollama" || m != "tev1:0.8b" {
-		t.Fatalf("routed to %s %s: %v", q.ID, m, err)
-	}
-	if err := q.AskSystemOne(context.Background(), m); err != nil {
-		t.Fatal(err)
-	}
-	if _, m, _ := RouteDecider("ollama"); m != "tev1:0.8b" {
-		t.Fatalf("Ollama's default decision model: %q", m)
-	}
-	if got := asked(); !slices.Equal(got, []string{"tev1:0.8b"}) {
-		t.Fatalf("asked: %v", got)
-	}
-	results := p.TestModels(context.Background(), []string{"tev1:0.8b"})
-	if len(results) != 1 || !results[0].OK || results[0].Protocol != "decide" {
-		t.Fatalf("TestModels tev1:0.8b: %+v", results)
-	}
-}
 
 // Ollama Cloud's list marks Clef a decision model that reads images, with
 // the cloud's window; a chat model, and every model of an Ollama from

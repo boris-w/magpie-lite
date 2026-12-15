@@ -219,12 +219,7 @@ func cardModels(p Provider, q SubscriptionQuota) (all []string, serves func(stri
 // knows it: a signed-in account's name, a key's KeyID by the name its card
 // is read under (cardKeys). ok is false when no one key has that name.
 func cardAccount(p Provider, q SubscriptionQuota) (string, bool) {
-	if p.Account != nil {
-		if q.User != "" {
-			return q.User, true
-		}
-		return p.Account.User, true
-	}
+
 	ref, n := "", 0
 	for _, ck := range cardKeys(p) {
 		if strings.EqualFold(ck.user, q.User) {

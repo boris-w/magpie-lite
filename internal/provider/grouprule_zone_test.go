@@ -2,7 +2,6 @@ package provider
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -106,87 +105,5 @@ func TestRuleTimeWindowUnknownZone(t *testing.T) {
 	}
 	if got := strings.Join(rs[0].Conditions(), " · "); got != "time 09:00–18:00 (Asia/Shanghai)" {
 		t.Errorf("conditions %q", got)
-	}
-}
-
-// Typed: tz=, or time=…@zone; read back as tz=. A zone magpie doesn't know
-// is refused with what one looks like, and tz= alone names no hours.
-func TestParseRuleTimeZone(t *testing.T) {
-	g := Group{ID: "g", Members: []string{"a/x", "b/y"}}
-	for _, c := range []struct{ line, want, cond string }{
-		{"pause=b/y time=09:00-18:00 days=mon-fri tz=Asia/Shanghai", "pause=b/y time=09:00-18:00 days=mon-fri tz=Asia/Shanghai", "time 09:00–18:00 Mon–Fri (Asia/Shanghai)"},
-		{"use=b/y time=09:00-18:00@Asia/Shanghai", "use=b/y time=09:00-18:00 tz=Asia/Shanghai", "time 09:00–18:00 (Asia/Shanghai)"},
-		{"use=b/y tz=Europe/Berlin days=sat,sun", "use=b/y days=sat,sun tz=Europe/Berlin", "time all day Sat,Sun (Europe/Berlin)"},
-		{"use=b/y days=mon time=22:00-08:00@UTC", "use=b/y time=22:00-08:00 days=mon tz=UTC", "time 22:00–08:00 Mon (UTC)"},
-	} {
-		r, _, _, err := ParseRule(g, RuleWords(c.line))
-		if err != nil {
-			t.Fatalf("%s: %v", c.line, err)
-		}
-		rs, err := cleanRules([]Rule{r}, g.Members)
-		if err != nil {
-			t.Fatalf("%s: %v", c.line, err)
-		}
-		if got := rs[0].Line(); got != c.want {
-			t.Errorf("%s: line %q, want %q", c.line, got, c.want)
-		}
-		if got := strings.Join(rs[0].Conditions(), " · "); got != c.cond {
-			t.Errorf("%s: %q, want %q", c.line, got, c.cond)
-		}
-		again, _, _, err := ParseRule(g, RuleWords(rs[0].Line()))
-		if err != nil || again.Time == nil || again.Time.Zone != rs[0].Time.Zone {
-			t.Errorf("%s: read back %v %+v", c.line, err, again.Time)
-		}
-	}
-	for _, c := range []struct{ line, says string }{
-		{"use=b/y time=09:00-18:00 tz=Beijing", "Beijing"},
-		{"use=b/y time=09:00-18:00@Asia/Shangai", "Asia/Shangai"},
-		{"use=b/y time=09:00-18:00 tz=", "IANA"},
-		{"use=b/y tokens=10 tz=Asia/Shanghai", "time= or days="},
-	} {
-		if _, _, _, err := ParseRule(g, RuleWords(c.line)); err == nil || !strings.Contains(err.Error(), c.says) {
-			t.Errorf("%s: %v, want it to say %q", c.line, err, c.says)
-		}
-	}
-}
-
-// A window typed with no zone takes this computer's ($TZ, or what
-// /etc/localtime links to), and none when that has no IANA name.
-func TestRuleInZoneHere(t *testing.T) {
-	g := Group{ID: "g", Members: []string{"a/x", "b/y"}}
-	typed := func(line string) string {
-		r, _, _, err := ParseRule(g, RuleWords(line))
-		if err != nil {
-			t.Fatal(err)
-		}
-		r.InZoneHere()
-		if r.Time == nil {
-			return "-"
-		}
-		return r.Time.Zone
-	}
-	t.Setenv("TZ", "Asia/Tokyo")
-	if z := typed("use=b/y time=09:00-18:00"); z != "Asia/Tokyo" {
-		t.Errorf("TZ=Asia/Tokyo: %q", z)
-	}
-	if z := typed("use=b/y time=09:00-18:00 tz=Europe/Berlin"); z != "Europe/Berlin" {
-		t.Errorf("a zone typed is kept: %q", z)
-	}
-	if z := typed("use=b/y tokens=5"); z != "-" {
-		t.Errorf("no hours, no window: %q", z)
-	}
-	t.Setenv("TZ", ":Europe/Paris")
-	if z := typed("use=b/y days=sat"); z != "Europe/Paris" {
-		t.Errorf("TZ=:Europe/Paris: %q", z)
-	}
-	for _, tz := range []string{"UTC+8", "Local", ""} {
-		t.Setenv("TZ", tz)
-		if z := typed("use=b/y time=09:00-18:00"); z != "" {
-			t.Errorf("TZ=%q names no zone: %q", tz, z)
-		}
-	}
-	os.Unsetenv("TZ") // t.Setenv puts it back
-	if z := LocalZone(); z != "" && !ValidZone(z) {
-		t.Errorf("the system's zone %q is not one magpie knows", z)
 	}
 }

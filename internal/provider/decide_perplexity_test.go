@@ -119,65 +119,6 @@ func TestDecideURLGivenAsEndpoint(t *testing.T) {
 	}
 }
 
-// #4157: Perplexity's deciders, pplx-decider-v1.3 and its Flash, are a
-// preset of their own, asked at POST /v1/decisions with System One's body
-// on a Perplexity key, checked by asking the first (Perplexity lists
-// none), offered to routing groups, never to agents, with their 256K
-// window and images.
-func TestPerplexityDecisionPreset(t *testing.T) {
-	arkHome(t)
-	up := fakePplx(t)
-	p, err := FromPreset("perplexity-decision")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !p.DecideOnly() || p.DecideVia() != ViaPerplexity || p.Jev() != PerplexityDecision {
-		t.Fatalf("preset: %+v, asked as %s via %s", p, p.Jev(), p.DecideVia())
-	}
-	p.Key = "pplx-1"
-	id, err := Add(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	saved, err := Find(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rs := saved.Test(context.Background()); len(rs) != 1 || !rs[0].OK || rs[0].Model != PerplexityDecision {
-		t.Fatalf("test: %+v", rs)
-	}
-	got := up.got()
-	if len(got) != 1 || got[0].host != "api.perplexity.ai" || got[0].path != "/v1/decisions" || got[0].body["model"] != PerplexityDecision {
-		t.Fatalf("Perplexity asked: %+v", got)
-	}
-	var ids []string
-	for _, d := range Deciders() {
-		ids = append(ids, d.ID)
-	}
-	if want := []string{id + "/" + PerplexityDecision, id + "/" + PerplexityDecisionFlash}; !slices.Equal(ids, want) {
-		t.Fatalf("classifiers: %q, want %q", ids, want)
-	}
-	for _, m := range saved.decideModels() {
-		if m.Context != 262_144 || m.ImageInput == nil || !*m.ImageInput {
-			t.Fatalf("decision model: %+v", m)
-		}
-	}
-	for _, e := range providerEntries() {
-		if e.Provider.ID == id {
-			t.Fatalf("an agent is offered %s", e.ID)
-		}
-	}
-	if got, m, err := RouteDecider(id + "/" + PerplexityDecisionFlash); err != nil || got.ID != id || m != PerplexityDecisionFlash {
-		t.Fatalf("route: %s %s %v", got.ID, m, err)
-	}
-	// a wrong key is told as Perplexity told it
-	bad := saved
-	bad.Key = "pplx-0"
-	if err := bad.AskSystemOne(context.Background(), PerplexityDecision); err == nil || !strings.Contains(err.Error(), "Invalid API key") {
-		t.Fatalf("wrong key: %v", err)
-	}
-}
-
 // #9634: NVIDIA NIM serves Perplexity's decider at
 // integrate.api.nvidia.com/v1/decisions on the same key as its chat
 // models, so an NVIDIA provider decides with

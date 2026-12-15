@@ -10,7 +10,6 @@ import (
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/filememo"
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -85,18 +84,6 @@ type heldValue struct {
 
 func init() {
 	catalog.Forget = Changed
-	// a plugin's sign-in saved or renewed, a plugin added, and the models
-	// a plugin lists once the host has answered: the catalog may be
-	// another, so the model lists agents keep in their own files follow,
-	// as for a provider saved (catalog.Changed). Dropping only what is
-	// held left Pi's models.json without a plugin's models signed in to
-	// after it was written (#2373).
-	plugin.OnChange(catalog.Touched)
-	plugin.OnListed(catalog.Touched)
-	// and what a request holds goes at once: a SyncCatalog running holds
-	// the plugins as they were before a sign-in, and a look at the
-	// accounts right after it was given those for a second (#2449)
-	plugin.OnChangeNow(dropHeld)
 }
 
 // heldFor is how long a held catalog is used before it is built again,
@@ -201,10 +188,6 @@ func stampNowFiles() [3]rootStamp {
 	held.Unlock()
 	return roots
 }
-
-// Held is what build gives, built once while a request holds it (Hold),
-// for what each row of a page looks up: shared by them, so read only.
-func Held[T any](key string, build func() T) T { return heldOf(key, build) }
 
 // heldCall is a build in flight, for the callers that miss it together.
 type heldCall struct {
@@ -336,10 +319,6 @@ func heldEntries(build func() []Entry) []Entry {
 // that counts them.
 var entriesBuilt atomic.Int64
 
-// EntriesBuilt is how many times the catalog was built from every
-// provider's files, for another package's test that counts them.
-func EntriesBuilt() int64 { return entriesBuilt.Load() }
-
 // keptFor is how long what kept has is used while the Stamp stays the
 // same: an account another program signed in to or out of, or a model
 // retired by its date, moves no stamp, and is seen this long after.
@@ -365,12 +344,6 @@ var kept struct {
 func keptOf[T any](key string, build func() T) T {
 	return keptFit(key, func(any) bool { return true }, build)
 }
-
-// Kept is keptOf for another package's list made from the catalog: kept
-// across requests while one holds the catalog, until the stamp moves or
-// keptFor goes by, and built afresh outside one. What it gives is shared,
-// only for reading.
-func Kept[T any](key string, build func() T) T { return keptOf(key, build) }
 
 // keptFit is keptOf, taking what is kept only where fits says it is
 // still the one wanted.
@@ -488,19 +461,6 @@ func holdingNow() bool {
 	defer held.Unlock()
 	return held.holds > 0
 }
-
-// heldPlugins is plugin.Cached, which reads the plugins' list and
-// sign-ins each time, and PluginOf asks for every model.
-func heldPlugins() []plugin.Provider {
-	return heldOf("plugins", func() []plugin.Provider {
-		pluginsBuilt.Add(1)
-		return slices.Clip(plugin.Cached())
-	})
-}
-
-// pluginsBuilt counts the plugins' list built, for the test that a look at
-// the accounts builds it once.
-var pluginsBuilt atomic.Int64
 
 // fromEntries is what was built from a catalog, and which catalog: its
 // first entry and its length.

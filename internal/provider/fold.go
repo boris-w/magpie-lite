@@ -60,15 +60,14 @@ func copyBase(name string) (string, bool) {
 // foldable is whether p can be folded with another: a provider of a key
 // at an address of the user's, not a subscription's, a hidden one or one
 // with a StepFun sign-in of its own (kept by its id).
-func foldable(p Provider, stepfun map[string]stepfunSession) bool {
-	if p.Account != nil || p.Hidden || p.Key == "" || !hasEndpoint(p) || p.IsVertex() {
+func foldable(p Provider) bool {
+	if p.Hidden || p.Key == "" || !hasEndpoint(p) || p.IsVertex() {
 		return false
 	}
-	if slices.Contains(accountIDs, p.ID) || subscriptionID(p.ID) || p.ID == "magpie" {
+	if p.ID == "magpie" {
 		return false
 	}
-	_, signed := stepfun[p.ID]
-	return !signed
+	return true
 }
 
 // foldShape is p as providers.json has it with what tells one key's copy
@@ -209,28 +208,6 @@ func FoldCopies() (int, error) {
 	return foldWhere(func(ps []Provider) [][]int { return copiesByName(ps) })
 }
 
-// foldAdded folds the providers with ids among added that are alike but
-// for their keys, whatever their names: what one import brought in at
-// once, an entry a key, as CC Switch keeps them.
-func foldAdded(added []string) (int, error) {
-	if len(added) < 2 {
-		return 0, nil
-	}
-	in := map[string]bool{}
-	for _, id := range added {
-		in[id] = true
-	}
-	return foldWhere(func(ps []Provider) [][]int {
-		var at []int
-		for i, p := range ps {
-			if in[p.ID] {
-				at = append(at, i)
-			}
-		}
-		return [][]int{at}
-	})
-}
-
 // copiesByName is the providers of ps that may be copies of one another,
 // by the name they are copies of: those whose name is the same but for a
 // number after it, one at least numbered.
@@ -273,9 +250,6 @@ func foldWhere(candidates func([]Provider) [][]int) (int, error) {
 		return 0, nil
 	}
 	ps := ordered(slices.Clone(f.Providers), f.Order)
-	stepfunMu.Lock()
-	stepfun := loadStepFun()
-	stepfunMu.Unlock()
 	s := settings.Load()
 	refs := foldRefs(f, &s)
 
@@ -286,7 +260,7 @@ func foldWhere(candidates func([]Provider) [][]int) (int, error) {
 		var shapes []string
 		for _, i := range set {
 			p := ps[i]
-			if !foldable(p, stepfun) {
+			if !foldable(p) {
 				continue
 			}
 			sh := foldShape(p, modelPrefs(&s, p.ID)+"\x00"+strings.Join(refs[p.ID], "\x02"))

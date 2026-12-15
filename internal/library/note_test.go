@@ -81,39 +81,6 @@ func TestNoteNeverGiven(t *testing.T) {
 	}
 }
 
-// A note is carried to the other computers with the rest of the server
-// or the skill, and taking it away is carried too.
-func TestNoteCarried(t *testing.T) {
-	a := sandbox(t)
-	setUpLibrary(t, a) // the server fs and the skill pdf
-	s := serverIn(t, "fs")
-	s.Note = "the project's files"
-	ok(t)(SaveServer("fs", *s))
-	ok(t)(SkillNote("pdf", "  when a PDF\nis attached  "))
-	if v := offView(t, "pdf"); v.Note != "when a PDF is attached" {
-		t.Fatalf("a note is one line: %q", v.Note)
-	}
-	fromA := carry(t)
-
-	b := sandbox(t)
-	ok(t)(Put(&fromA))
-	if s := serverIn(t, "fs"); s == nil || s.Note != "the project's files" {
-		t.Fatalf("the server's note didn't come: %+v", s)
-	}
-	if v := offView(t, "pdf"); v.Note != "when a PDF is attached" {
-		t.Fatalf("the skill's note didn't come: %+v", v)
-	}
-
-	ok(t)(SkillNote("pdf", ""))
-	fromB := carry(t)
-	at(t, a)
-	ok(t)(Put(&fromB))
-	if v := offView(t, "pdf"); v.Note != "" {
-		t.Fatalf("a note taken away on B is still on A: %q", v.Note)
-	}
-	at(t, b)
-}
-
 // A note is a line, not a document: a longer one is turned away whole,
 // rather than cut.
 func TestNoteTooLong(t *testing.T) {

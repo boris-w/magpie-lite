@@ -73,7 +73,7 @@ func TestMakeDirs(t *testing.T) {
 // (gateway.ListeningFile), for a command run in another shell.
 func writeListening(t *testing.T, addr string, pid int) {
 	t.Helper()
-	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "magpie")
+	dir := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "magpie-lite")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -175,20 +175,6 @@ func TestHealthcheckRefusesWhatItDoesNotKnow(t *testing.T) {
 		if err := run(args); err == nil || strings.Contains(err.Error(), "no gateway at") {
 			t.Errorf("magpie %v: %v", args, err)
 		}
-	}
-}
-
-// `magpie update` asked the address it knew and said "magpie isn't running"
-// while the service served on another one: its restart now goes where the
-// running magpie says it listens.
-func TestUpdateRestartsTheGatewayItFindsWithoutMagpieAddr(t *testing.T) {
-	addr := fakeServing(t, 4242)
-	writeListening(t, addr, 4242)
-	if got := restartRunning(gateway.ClientURL(), "v9.9.10"); !strings.Contains(got, "restarts into v9.9.10") {
-		t.Errorf("update found no running magpie: %q", got)
-	}
-	if got := restartRunning(gateway.URL(), "v9.9.10"); !strings.Contains(got, "isn't running") {
-		t.Errorf("the address Settings has is not where the fake serves: %q", got)
 	}
 }
 

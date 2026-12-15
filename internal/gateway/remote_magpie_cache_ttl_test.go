@@ -16,18 +16,17 @@ import (
 
 // Another magpie's word on how long its Claude Code's cache is kept is
 // taken from a magpie's request alone, and only as one of its three
-// values; this computer's Claude Code is known by its address.
+// values.
 func TestClaudeCacheTTLFromAMagpieOnly(t *testing.T) {
 	for _, c := range []struct {
 		name, ua, addr, ttl string
 		want                string
-		here                bool
 	}{
 		{name: "a magpie's 5m", ua: "magpie/0.1.3267", addr: "192.0.2.7:5000", ttl: "5m", want: "5m"},
 		{name: "a magpie's default", ua: "magpie/0.1.3267", addr: "192.0.2.7:5000", ttl: "default", want: "default"},
 		{name: "a magpie's unknown value", ua: "magpie/0.1.3267", addr: "192.0.2.7:5000", ttl: "7d"},
 		{name: "Claude Code's own header", ua: "claude-cli/2.1.316 (external, cli)", addr: "192.0.2.7:5000", ttl: "1h"},
-		{name: "Claude Code here", ua: "claude-cli/2.1.316 (external, cli)", addr: "127.0.0.1:5000", ttl: "1h", here: true},
+		{name: "Claude Code here", ua: "claude-cli/2.1.316 (external, cli)", addr: "127.0.0.1:5000", ttl: "1h"},
 		{name: "Codex here", ua: "codex_cli_rs/0.50.0", addr: "127.0.0.1:5000"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -38,8 +37,8 @@ func TestClaudeCacheTTLFromAMagpieOnly(t *testing.T) {
 				r.Header.Set(ClaudeCacheTTLHeader, c.ttl)
 			}
 			got := callerFrom(r)
-			if got.cacheTTL != c.want || got.claudeHere != c.here {
-				t.Errorf("caller: ttl %q here %v, want %q %v", got.cacheTTL, got.claudeHere, c.want, c.here)
+			if got.cacheTTL != c.want {
+				t.Errorf("caller: ttl %q, want %q", got.cacheTTL, c.want)
 			}
 			var seen *http.Request
 			withCaller(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen = r })).ServeHTTP(httptest.NewRecorder(), r)
@@ -65,12 +64,7 @@ func TestClaudeCacheTTLOf(t *testing.T) {
 		who            caller
 		want           string
 	}{
-		{name: "here, nothing picked", who: caller{agent: "claude", claudeHere: true}, want: "default"},
-		{name: "here, empty settings", settings: " ", who: caller{agent: "claude", claudeHere: true}, want: "default"},
-		{name: "here, 5m", settings: `{"promptCacheTtl":"5m"}`, who: caller{agent: "claude", claudeHere: true}, want: "5m"},
-		{name: "here, 1h in settings' env", settings: `{"env":{"CLAUDE_CODE_PROMPT_CACHE_TTL":"1h"},"promptCacheTtl":"5m"}`, who: caller{agent: "claude", claudeHere: true}, want: "1h"},
-		{name: "here, forced", settings: "// picked\n{\"env\":{\"FORCE_PROMPT_CACHING_5M\":\"1\"},\"promptCacheTtl\":\"1h\",}", who: caller{agent: "claude", claudeHere: true}, want: "5m"},
-		{name: "here, unreadable", settings: `{"promptCacheTtl":"5m"`, who: caller{agent: "claude", claudeHere: true}},
+		{name: "local settings have no effect", settings: `{"promptCacheTtl":"5m"}`, who: caller{agent: "claude"}},
 		{name: "passed on", settings: `{"promptCacheTtl":"5m"}`, who: caller{agent: "claude", cacheTTL: "1h"}, want: "1h"},
 		{name: "Claude Desktop, marks with no ttl are no pick", settings: `{"promptCacheTtl":"5m"}`, who: caller{agent: "claude-desktop"}, want: "default"},
 		{name: "Claude Desktop through a magpie", who: caller{agent: "claude-desktop", cacheTTL: "5m"}, want: "5m"},
@@ -171,10 +165,10 @@ func TestClaudeCacheTTLReachesTheRemoteMagpie(t *testing.T) {
 		return told[n]
 	}
 	const claude, here = "claude-cli/2.1.316 (external, cli)", "127.0.0.1:51000"
-	if got := send(claude, here, `{"promptCacheTtl":"5m"}`); got != "5m" {
+	if got := send(claude, here, `{"promptCacheTtl":"5m"}`); got != "" {
 		t.Errorf("a 5m pick: the remote magpie was told %q", got)
 	}
-	if got := send(claude, here, ""); got != "default" {
+	if got := send(claude, here, ""); got != "" {
 		t.Errorf("nothing picked: the remote magpie was told %q", got)
 	}
 	if got := send(claude, here, `{"promptCacheTtl":"5m"`); got != "" {
@@ -187,28 +181,5 @@ func TestClaudeCacheTTLReachesTheRemoteMagpie(t *testing.T) {
 	defer mu.Unlock()
 	if len(leaked) > 0 {
 		t.Errorf("the vendor was sent magpie's headers: %v", leaked)
-	}
-}
-
-// Claude Desktop's marks carry no ttl (Claude Code takes the gateway key
-// for an API key: 5 minutes), yet its run is on a subscription: it keeps an
-// hour, as Claude Code's default is there, and a 1h mark stays 1h
-// (DIYgod on X: Desktop through magpie wrote 5-minute cache).
-func TestClaudeDesktopRunKeepsAnHour(t *testing.T) {
-	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
-	t.Setenv("CLAUDE_CODE_PROMPT_CACHE_TTL", "")
-	t.Setenv("FORCE_PROMPT_CACHING_5M", "")
-	for _, c := range []struct {
-		agent, asked, want string
-	}{
-		{"claude-desktop", "5m", "1h"},
-		{"claude-desktop", "1h", "1h"},
-		{"claude-desktop", "", "1h"},
-		{"opencode", "5m", "5m"},
-	} {
-		req := &Request{askedTTL: c.asked, pickedTTL: claudeTTLOf(caller{agent: c.agent})}
-		if got := runTTLFor(req, nil); got != c.want {
-			t.Errorf("%s asking %q: %q, want %q", c.agent, c.asked, got, c.want)
-		}
 	}
 }

@@ -1,9 +1,7 @@
 package provider
 
 import (
-	"encoding/json"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -122,20 +120,5 @@ func TestImportClassifierOverKeepsTheUsers(t *testing.T) {
 	again, err := ImportShared(newer, nil, true)
 	if err != nil || !again.Replaced || again.Classifier != "" || sharedAt(t, res.ID).Classifier != "mine/y" {
 		t.Fatalf("over the user's group: %+v %v, classifier %q", again, err, sharedAt(t, res.ID).Classifier)
-	}
-}
-
-// Pasted as text, or with magpie import on the command line, it is the
-// same import.
-func TestImportGroupTextClassifierItCantAsk(t *testing.T) {
-	classifierHome(t)
-	text, _ := json.Marshal(classifierShared(t, "offp/judge"))
-	res, err := ImportGroup("shared:\n" + string(text))
-	if err != nil || res.Classifier != "mine/x" {
-		t.Fatalf("%+v %v", res, err)
-	}
-	// saving a group with such a classifier by hand still says why
-	if err := SaveGroup(Group{ID: "by-hand", Members: []string{"mine/x"}, Classifier: "offp/judge", Rules: []Rule{{Use: "mine/x", Intent: "x"}}}); err == nil || !strings.Contains(err.Error(), "to classify with") {
-		t.Fatalf("by hand: %v", err)
 	}
 }

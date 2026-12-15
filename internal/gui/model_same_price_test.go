@@ -37,7 +37,7 @@ func TestModelEditorShowsTheSameAsPrice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range providerInfo(*p, nil).Models {
+	for _, m := range providerInfo(*p).Models {
 		switch m.ID {
 		case "kimi-k3-1":
 			if m.List == nil || m.List.Input != 0.6 || m.Same != "kimi-k3" {

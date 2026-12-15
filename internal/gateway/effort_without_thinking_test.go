@@ -2,11 +2,8 @@ package gateway
 
 import (
 	"encoding/json"
-	"io"
-	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
@@ -65,56 +62,6 @@ func TestOutputEffortWithoutThinkingRebuilt(t *testing.T) {
 		}
 		if typ != c.thinking || effort != c.effort {
 			t.Errorf("%s (%s): sent thinking %v effort %v, want %v %v", c.name, c.model, th, effort, c.thinking, c.effort)
-		}
-	}
-}
-
-// The reporter's surface: a Claude served by a plugin on the Anthropic
-// Messages API (@ai-sdk/anthropic). Its vendor gets the client's effort
-// beside no thinking and beside thinking off, which Opus 5.5 can't turn
-// off and so goes without thinking at that effort; a model not read as a
-// Claude is sent none, as before.
-func TestOutputEffortWithoutThinkingReachesPlugin(t *testing.T) {
-	var mu sync.Mutex
-	var got []byte
-	t.Setenv("FAKE_KIRO", "1")
-	pid := besideFake(t, "fakeco", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		got = b
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, anthropicWholeOK)
-	}))
-	s := New()
-	for _, c := range []struct {
-		model, fields    string
-		thinking, effort any
-	}{
-		{"claude-opus-5.5", `"output_config":{"effort":"low"},`, nil, "low"},
-		{"claude-opus-5.5", `"thinking":{"type":"disabled"},"output_config":{"effort":"high"},`, nil, "high"},
-		{"claude-opus-5.5", `"thinking":{"type":"adaptive"},"output_config":{"effort":"high"},`, "adaptive", "high"},
-		{"claude-opus-5.5", ``, nil, nil},
-		{"fake-claude", `"output_config":{"effort":"low"},`, nil, nil},
-	} {
-		mu.Lock()
-		got = nil
-		mu.Unlock()
-		rec := httptest.NewRecorder()
-		s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(`{"model":"`+pid+"/"+c.model+`","max_tokens":8192,"stream":false,`+c.fields+`"messages":[{"role":"user","content":"hi"}]}`)))
-		mu.Lock()
-		sent := got
-		mu.Unlock()
-		if sent == nil {
-			t.Fatalf("%s %s: the vendor got nothing (%d %s)", c.model, c.fields, rec.Code, rec.Body)
-		}
-		th, effort := anthropicReasoningSent(t, sent)
-		var typ any
-		if th != nil {
-			typ = th["type"]
-		}
-		if typ != c.thinking || effort != c.effort {
-			t.Errorf("%s %s: vendor got thinking %v effort %v, want %v %v", c.model, c.fields, th, effort, c.thinking, c.effort)
 		}
 	}
 }

@@ -1,10 +1,7 @@
 package provider
 
 import (
-	"fmt"
 	"strings"
-
-	"github.com/yetone/magpie/internal/settings"
 )
 
 // DeepSeek Harness compacts its context on the model of the session's
@@ -26,26 +23,4 @@ func DshCompactModel() string {
 		return ""
 	}
 	return RenamedRef(id)
-}
-
-// SetDshCompactModel puts DSH's compactions on id, a model or routing
-// group of magpie's (provider/model, group/<id>); "" leaves each on the
-// model it asks for. One magpie doesn't serve now is kept all the same,
-// as Desktop's subagent model is: the gateway leaves compactions where
-// they are until it is served.
-func SetDshCompactModel(id string) error {
-	id = strings.TrimSpace(id)
-	if pid, model, ok := strings.Cut(id, "/"); id != "" && (!ok || pid == "" || model == "") {
-		return fmt.Errorf("DeepSeek Harness's compaction can't be put on %q: pick one of magpie's models (provider/model)", id)
-	}
-	s := settings.Load()
-	if s.DshCompactModel == id {
-		return nil
-	}
-	s.DshCompactModel = id
-	if err := settings.Save(s); err != nil {
-		return err
-	}
-	Changed()
-	return nil
 }

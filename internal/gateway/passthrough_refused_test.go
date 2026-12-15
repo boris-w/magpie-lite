@@ -108,31 +108,6 @@ func TestPassthroughRefusalWordings(t *testing.T) {
 	}
 }
 
-// Only the member goes, from every item that has it; every other byte
-// stays as Codex sent it. For the passthrough as a whole, each item's goes.
-func TestWithoutPassthrough(t *testing.T) {
-	body := []byte(strings.Replace(passthroughTurn, "%s", "gpt-6", 1))
-	b, ok := withoutPassthrough(body, "content_token_count")
-	if !ok || passthroughHas(b, "content_token_count") || !json.Valid(b) {
-		t.Fatalf("%v %s", ok, b)
-	}
-	want := strings.NewReplacer(`,"content_token_count":[3]`, "", `,"content_token_count":[1]`, "").Replace(string(body))
-	if string(b) != want {
-		t.Fatalf("got  %s\nwant %s", b, want)
-	}
-	if _, ok := withoutPassthrough(b, "content_token_count"); ok {
-		t.Fatal("removed it twice")
-	}
-	all, ok := withoutPassthrough(body, "")
-	if !ok || strings.Contains(string(all), passthroughKey) || gjson.GetBytes(all, "input.#").Int() != 3 || gjson.GetBytes(all, "input.2.content.0.text").String() != "again" {
-		t.Fatalf("%v %s", ok, all)
-	}
-	// the signed-in Codex relay asks again the same way
-	if b2, ok := withoutUnreadable(body, []byte(passthroughRefusalBody)); !ok || string(b2) != want {
-		t.Fatalf("withoutUnreadable: %v %s", ok, b2)
-	}
-}
-
 // passthroughBody is a Codex conversation of n items, each with size
 // bytes of text, in the shapes an input item can take: the passthrough
 // first, last or missing, null, empty, an array, written with spaces and

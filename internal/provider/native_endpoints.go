@@ -59,23 +59,6 @@ func endpointsOf(prs []Protocol) []string {
 	return out
 }
 
-// GroupEndpoints are the paths a request for a routing group is relayed
-// on as it is to whichever of its members ms answers it: the APIs every
-// member takes it on. None when a member translates every request anyway,
-// or the members share no API.
-func GroupEndpoints(ms []Member) []string {
-	var common []Protocol
-	for i, m := range ms {
-		r := relayed(m.Provider, m.Model)
-		if i == 0 {
-			common = r
-			continue
-		}
-		common = slices.DeleteFunc(common, func(pr Protocol) bool { return !slices.Contains(r, pr) })
-	}
-	return endpointsOf(common)
-}
-
 // GroupAPI is the API an agent that asks each model on one API is wired
 // to ask a routing group on, "" for Chat. It is Responses when a member
 // is served best there (a ChatGPT sign-in, GPT on OpenAI's API or

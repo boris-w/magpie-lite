@@ -34,7 +34,7 @@ func TestProviderSaveLimitRestOff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info := providerInfo(*p, nil); info.LimitRestOff != p.LimitRestOff {
+		if info := providerInfo(*p); info.LimitRestOff != p.LimitRestOff {
 			t.Fatalf("the editor is shown %v, saved %v", info.LimitRestOff, p.LimitRestOff)
 		}
 		return p.LimitRestOff
@@ -87,7 +87,7 @@ func TestProviderSaveLimitRestCapAndRetryInPlace(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if info := providerInfo(*p, nil); info.LimitRestCap != p.LimitRestCap || info.RetryInPlaceOff != p.RetryInPlaceOff {
+		if info := providerInfo(*p); info.LimitRestCap != p.LimitRestCap || info.RetryInPlaceOff != p.RetryInPlaceOff {
 			t.Fatalf("the editor is shown %d %v, saved %d %v", info.LimitRestCap, info.RetryInPlaceOff, p.LimitRestCap, p.RetryInPlaceOff)
 		}
 		return p.LimitRestCap, p.RetryInPlaceOff

@@ -9,7 +9,6 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -220,9 +219,6 @@ var staysNames = []struct {
 
 func parseRouting(v string) (string, error) {
 	v = strings.TrimSpace(v)
-	if provider.PluginRouting(v) { // a gateway plugin's
-		return v, nil
-	}
 	v = strings.ToLower(v)
 	var names []string
 	for _, r := range routingNames {
@@ -231,7 +227,7 @@ func parseRouting(v string) (string, error) {
 		}
 		names = append(names, r.name)
 	}
-	return "", fmt.Errorf("routing %q is not one magpie has: %s, or <plugin>/<name> for a gateway plugin's", v, strings.Join(names, ", "))
+	return "", fmt.Errorf("routing %q is not one magpie has: %s", v, strings.Join(names, ", "))
 }
 
 func parseStays(v string) (string, error) {
@@ -246,7 +242,7 @@ func parseStays(v string) (string, error) {
 	return "", fmt.Errorf("stays %q is not one magpie has: %s", v, strings.Join(names, ", "))
 }
 
-// routingName is what the CLI calls routing v: a plugin's, or one it
+// routingName is what the CLI calls routing v, which it
 // doesn't know, as it is.
 func routingName(v string) string {
 	for _, r := range routingNames {
@@ -1004,12 +1000,9 @@ func setGroup(ref string, pairs []string) (provider.Group, error) {
 		return g, err
 	}
 	if to != from {
-		moved, err := agent.RenameGroup(from, to)
+		err := provider.RenameGroup(from, to)
 		if err != nil {
 			return g, err
-		}
-		for _, a := range moved {
-			fmt.Println(green.Render("✓"), a+" is on "+provider.GroupPrefix+to+" now")
 		}
 	}
 	return findGroup(to)
@@ -1086,24 +1079,6 @@ func restoreGroup(ref string) (provider.Group, error) {
 		return g, err
 	}
 	return findGroup(g.ID)
-}
-
-// groupUses: the agents set to each group, by its id.
-func groupUses() map[string][]string {
-	out := map[string][]string{}
-	for _, a := range agent.Detected() {
-		if len(a.Fields) == 0 {
-			continue
-		}
-		v := strings.TrimPrefix(a.Fields[0].Get(), "magpie/")
-		// a group an agent is on carries Claude Code's [1m] mark, as a
-		// model's does, and these are the agents' own settings: the mark
-		// comes off before the id is looked up by it (GroupFinder)
-		if id, ok := provider.GroupIDOf(v); ok {
-			out[id] = append(out[id], a.Name)
-		}
-	}
-	return out
 }
 
 // memberLabel: a member as the Routing view shows it, its provider and
@@ -1227,11 +1202,10 @@ func autoGroupsCmd(args []string) error {
 	if len(args) > 1 {
 		return fmt.Errorf("magpie group auto [on|off]")
 	}
-	moved, err := agent.Reseat(func() error { return provider.SetAutoGroups(on) })
+	err := provider.SetAutoGroups(on)
 	if err != nil {
 		return err
 	}
-	defer printMoved(moved)
 	if on {
 		fmt.Println(green.Render("✓"), "found groups are on", muted.Render("· a model two or more providers serve is a group of them again"))
 	} else {
@@ -1268,11 +1242,10 @@ func autoGroupSkipCmd(args []string) error {
 			ids = append(ids, id)
 		}
 	}
-	moved, err := agent.Reseat(func() error { return provider.SetAutoGroupSkip(ids) })
+	err := provider.SetAutoGroupSkip(ids)
 	if err != nil {
 		return err
 	}
-	defer printMoved(moved)
 	if len(ids) == 0 {
 		fmt.Println(green.Render("✓"), "no provider is left out of found groups")
 	} else {
@@ -1305,11 +1278,10 @@ func autoGroupsOfOneCmd(args []string) error {
 	if len(args) > 1 {
 		return fmt.Errorf("magpie group auto one [on|off]")
 	}
-	moved, err := agent.Reseat(func() error { return provider.SetAutoGroupsOfOne(on) })
+	err := provider.SetAutoGroupsOfOne(on)
 	if err != nil {
 		return err
 	}
-	defer printMoved(moved)
 	if on {
 		fmt.Println(green.Render("✓"), "groups of one provider are on", muted.Render("· a model one provider serves is a found group too"))
 		if !provider.AutoGroupsOn() {
@@ -1337,7 +1309,7 @@ func groups() error {
 	if !provider.AutoGroupsOn() {
 		defer fmt.Println(" ", muted.Render("found groups are off · magpie group auto on brings them back"))
 	}
-	names, uses := catalogByID(), groupUses()
+	names := catalogByID()
 	for _, e := range provider.Served() {
 		if e.Group != "" {
 			// a group in a group is served when it is. The catalog lists a
@@ -1348,7 +1320,7 @@ func groups() error {
 			names[provider.GroupPrefix+e.Group] = e
 		}
 	}
-	type row struct{ name, id, how, members, uses, note string }
+	type row struct{ name, id, how, members, note string }
 	var rows []row
 	w := [3]int{}
 	for _, g := range shown {
@@ -1399,16 +1371,13 @@ func groups() error {
 		if !ready {
 			r.how += " " + amber.Render("no member ready")
 		}
-		if u := uses[g.ID]; len(u) > 0 {
-			r.uses = green.Render("  ← " + strings.Join(u, ", "))
-		}
 		for i, s := range []string{r.name, r.id, r.how} {
 			w[i] = max(w[i], lipgloss.Width(s))
 		}
 		rows = append(rows, r)
 	}
 	for _, r := range rows {
-		fmt.Printf("  %s  %s  %s  %s%s\n", pad(r.name, w[0]), pad(r.id, w[1]), pad(r.how, w[2]), r.members, r.uses)
+		fmt.Printf("  %s  %s  %s  %s\n", pad(r.name, w[0]), pad(r.id, w[1]), pad(r.how, w[2]), r.members)
 		if r.note != "" {
 			fmt.Printf("  %s\n", muted.Render(r.note)) // the user's own word on it, under its row
 		}
@@ -1539,9 +1508,6 @@ func showGroup(g provider.Group) error {
 	if g.ClassifyImage {
 		kv("classify-image", "yes"+muted.Render("  the classifier, when it takes images, is shown the message's first image, made small"))
 	}
-	if u := groupUses()[g.ID]; len(u) > 0 {
-		kv("used by", green.Render(strings.Join(u, ", ")))
-	}
 	return nil
 }
 
@@ -1597,4 +1563,11 @@ func templateCmd(rest []string) error {
 	}
 	fmt.Println(green.Render("✓"), "added", bold.Render(g.Name), muted.Render("· agents pick it as "+g.Ref()))
 	return showGroup(g)
+}
+
+func orNone(xs []string) string {
+	if len(xs) == 0 {
+		return "none yet"
+	}
+	return strings.Join(xs, ", ")
 }

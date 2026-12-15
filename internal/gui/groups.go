@@ -7,15 +7,12 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/groupshare"
-	"github.com/yetone/magpie/internal/middleware"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -47,7 +44,6 @@ type groupsJSON struct {
 	Skippable []skippableJSON `json:"skippable"`
 	// Moved: the agents turning found groups off moved off one of them,
 	// to its model from one provider (agent.Reseat)
-	Moved []agent.Move `json:"moved,omitempty"`
 	// Templates: groups for common needs made of the user's own models,
 	// which the page adds in a click (provider.Templates)
 	Templates []provider.Template `json:"templates"`
@@ -81,10 +77,6 @@ type groupsJSON struct {
 	// Defaults: what every group follows when it sets no value of its own
 	// (settings.GroupSink, GroupFirstToken, GroupPatience)
 	Defaults groupDefaultsJSON `json:"defaults"`
-	// JSRoutings: the routings JS gateway plugins serve now, as in the
-	// state, read again each time the page is shown: one installed since
-	// the state was read is offered at once (guhailin3 on X)
-	JSRoutings []middleware.Routing `json:"jsRoutings"`
 	// Names: how many models and groups the agents' lists show by each
 	// name (provider.NamesListed), so the editor's "Agents' lists show"
 	// says the "· routing group" a group named as a model keeps under Off
@@ -208,8 +200,6 @@ func offWhy(p provider.Provider) (why, agent string) {
 		return "off", ""
 	case !p.Ready():
 		return "unready", ""
-	case p.KeptToAgent():
-		return "kept", p.KeptAgentName()
 	case p.SelfLeftOut():
 		return "self", ""
 	}
@@ -366,7 +356,7 @@ func shownRefs(s settings.Settings, rs []modelRef) {
 
 // servedRef is a served model as the Routing page lists it
 func servedRef(e provider.Entry, s settings.Settings) modelRef {
-	return modelRef{Free: e.Free, Zero: !e.Free && e.Provider.PricedFree(s, e.Model), ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon, Context: e.Context, Efforts: e.Efforts, CanFast: provider.CanFast(*e.Provider, e.Model), OwnFast: provider.OwnFast(*e.Provider, e.Model), Images: seesImages(e), ImagesUnknown: imagesUnknown(e), Inputs: mediaInputs(e.Inputs), Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
+	return modelRef{Free: e.Free, Zero: !e.Free && e.Provider.PricedFree(s, e.Model), ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon, Context: e.Context, Efforts: e.Efforts, CanFast: provider.CanFast(*e.Provider, e.Model), OwnFast: provider.OwnFast(*e.Provider, e.Model), Images: seesImages(e), ImagesUnknown: imagesUnknown(e), Inputs: mediaInputs(e.Inputs), Sub: false, Released: e.ReleaseDate()}
 }
 
 type poolJSON struct {
@@ -396,13 +386,7 @@ func imagesUnknown(e provider.Entry) bool { return e.ImageInput == nil && !e.Ima
 // onOf is who a provider's requests spread over: its accounts, by the
 // name the user gave each (provider.AccountShown), or keys.
 func onOf(p provider.Provider) (kind string, who []string) {
-	if p.Account != nil {
-		who = append(who, p.AccountShown(p.Account.User))
-		for _, q := range p.AlsoOn() {
-			who = append(who, p.AccountShown(q.Account.User))
-		}
-		return "account", who
-	}
+
 	for _, k := range p.KeysOn() {
 		who = append(who, provider.KeyShown(k.Name, k.Key))
 	}
@@ -475,7 +459,6 @@ func groupsState() groupsJSON {
 	_, offset := time.Now().Zone()
 	out := groupsJSON{Groups: []groupJSON{}, Models: []modelRef{}, Pools: []poolJSON{}, Deciders: []modelRef{}, Drawers: []modelRef{}, Found: provider.AutoGroupsOn(), OfOne: provider.AutoGroupsOfOneOn(), Templates: provider.Templates(),
 		Clock: clockJSON{Zone: provider.LocalZone(), Offset: offset}}
-	out.JSRoutings = middleware.Routings()
 	out.Names = provider.NamesListed("")
 	out.Links, out.From = groupshare.Shared(), groupshare.Sources()
 	def := settings.Load()
@@ -513,13 +496,9 @@ func groupsState() groupsJSON {
 	// once for every member of that provider (FreeModels): FreeModel built
 	// the whole list again for each, 15.6 MB of the 21.3 MB a load of the
 	// Routing page allocated with 20 groups of 49 members
-	type freeKey struct {
-		id   string
-		acct *provider.Account
-	}
-	frees := map[freeKey]func(string) bool{}
+	frees := map[string]func(string) bool{}
 	freeOf := func(p provider.Provider, model string) bool {
-		k := freeKey{p.ID, p.Account}
+		k := p.ID
 		f := frees[k]
 		if f == nil {
 			f = p.FreeModels()
@@ -544,12 +523,11 @@ func groupsState() groupsJSON {
 	served := provider.Served()
 	chat := map[string]bool{}
 	set := settings.Shared() // the prices the user set, for each model's free tag
-	ultra := sync.OnceValue(provider.UltraModels)
 	for _, e := range served {
 		if e.Group == "" {
 			chat[e.ID] = true
 			ref := servedRef(e, set)
-			ref.UltraOK = ref.CanFast && provider.UltraOn(*e.Provider, e.Model, ultra())
+			ref.UltraOK = ref.CanFast && provider.UltraOn(*e.Provider, e.Model, nil)
 			ref.ModelTest = testWhyOf(*e.Provider, e.Model)
 			outs := e.Outputs
 			if outs == nil {
@@ -630,7 +608,6 @@ func groupsState() groupsJSON {
 				}
 			}
 		}
-		ultraModels := sync.OnceValue(provider.UltraModels)
 		for _, id := range g.Members {
 			m := memberJSON{ID: id}
 			if gid, ok := strings.CutPrefix(id, provider.GroupPrefix); ok {
@@ -671,7 +648,7 @@ func groupsState() groupsJSON {
 				m.CanFast = provider.CanFast(p, model)
 				m.OwnFast = m.CanFast && provider.OwnFast(p, model)
 				m.Fast = m.CanFast && g.IsFast(id)
-				m.UltraOK = m.CanFast && provider.UltraOn(p, model, ultraModels())
+				m.UltraOK = m.CanFast && provider.UltraOn(p, model, nil)
 				m.Ultra = m.Fast && m.UltraOK && g.IsUltra(id)
 				m.Free = freeOf(p, model)
 				m.Billing = p.BillingKind()
@@ -815,28 +792,28 @@ func groupRoutes(mux *http.ServeMux) {
 			return
 		}
 		var err error
-		var moved []agent.Move
+
 		var shared string
 		switch r.PathValue("action") {
 		case "found":
 			// off, an agent set to a found group is moved to its model
 			// from one provider; a request still naming one goes there too
 			// (provider.AutoStandIn)
-			moved, err = agent.Reseat(func() error { return provider.SetAutoGroups(body.On) })
+			err = provider.SetAutoGroups(body.On)
 		case "ofone":
 			// off, an agent set to a group of one is moved to its model,
 			// as turning found groups off does
-			moved, err = agent.Reseat(func() error { return provider.SetAutoGroupsOfOne(body.On) })
+			err = provider.SetAutoGroupsOfOne(body.On)
 		case "skip":
 			// an agent set to a found group skipping took away is moved to
 			// its model from one provider, as turning found groups off does
-			moved, err = agent.Reseat(func() error { return provider.SetAutoGroupSkip(body.Skip) })
+			err = provider.SetAutoGroupSkip(body.Skip)
 		case "save":
 			to := strings.ToLower(strings.TrimSpace(in.ID))
 			// the agents on it follow a change to the id it is listed by
 			// (agent.SaveGroup), as they do a new id
 			if body.From == "" || body.From == to {
-				_, err = agent.SaveGroup(in)
+				err = provider.SaveGroup(in)
 				break
 			}
 			if to == "" || to != provider.GroupSlug(to) {
@@ -844,15 +821,15 @@ func groupRoutes(mux *http.ServeMux) {
 				break
 			}
 			in.ID = body.From
-			if _, err = agent.SaveGroup(in); err == nil {
+			if err = provider.SaveGroup(in); err == nil {
 				// the agents on group/<from> move to group/<to>
-				_, err = agent.RenameGroup(body.From, to)
+				err = provider.RenameGroup(body.From, to)
 			}
 		case "delete":
 			if len(body.IDs) > 0 {
 				// the last found group going turns found groups off, which
 				// moves an agent set to one to its model
-				moved, err = agent.Reseat(func() error { return provider.DeleteGroups(body.IDs) })
+				err = provider.DeleteGroups(body.IDs)
 			} else {
 				err = provider.DeleteGroup(in.ID)
 			}
@@ -887,7 +864,7 @@ func groupRoutes(mux *http.ServeMux) {
 		case "restore":
 			// the group as a version of its history was, saved as a new one;
 			// one listed by another name moves the agents on it there
-			_, err = agent.RestoreGroup(in.ID, body.Version)
+			err = provider.RestoreGroup(in.ID, body.Version)
 		case "pick":
 			// a Manual group's member every request goes to, and nothing
 			// else of it (#2489: the tray panel switches it)
@@ -901,7 +878,7 @@ func groupRoutes(mux *http.ServeMux) {
 			return
 		}
 		st := groupsState()
-		st.Moved, st.Shared = moved, shared
+		st.Shared = shared
 		writeJSON(rw, st)
 	})
 }
@@ -915,7 +892,7 @@ func groupRoutes(mux *http.ServeMux) {
 func deciderRefs(testWhy func(p provider.Provider, model string) string) []modelRef {
 	out := []modelRef{}
 	for _, e := range provider.PickerDeciders() {
-		r := modelRef{ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon, Sub: e.Provider.Account != nil, Released: e.ReleaseDate()}
+		r := modelRef{ID: e.ID, Name: e.Name, Provider: e.Provider.ID, PName: e.Provider.Name, Icon: e.Provider.Icon, Sub: false, Released: e.ReleaseDate()}
 		if testWhy != nil {
 			r.ModelTest = testWhy(*e.Provider, e.Model)
 		}

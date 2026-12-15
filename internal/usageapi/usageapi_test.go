@@ -13,25 +13,18 @@ import (
 
 func TestMain(m *testing.M) { testenv.Main(m) }
 
-// A provider the usage log names but that isn't set up now is still named
-// as magpie knows it (@ByronVon1 on X): the Claude Code subscription,
-// signed out of since, showed as "claude" in the Requests page's Provider
-// filter, between providers named by their names. A preset's removed
-// since is named by the preset; a custom one magpie can't know stays its
-// id. Every place the page names a provider from the log says the same:
-// the filter, each row, the split-by legends, and the summary's models
-// and accounts.
+// Known presets keep their names in Usage after the provider is removed.
 func TestProvidersNotSetUpAreNamed(t *testing.T) {
 	for _, p := range provider.All() {
-		if p.ID == "claude" || p.ID == "deepseek" {
+		if p.ID == "openai" || p.ID == "deepseek" {
 			t.Fatalf("the test home has %s set up", p.ID)
 		}
 	}
 	now := time.Now()
-	for i, pid := range []string{"claude", "deepseek", "gone-custom"} {
+	for i, pid := range []string{"openai", "deepseek", "gone-custom"} {
 		usage.Append(usage.Record{Time: now.Add(-time.Duration(i+1) * time.Minute), Agent: "claude", Provider: pid, Model: "m-" + pid, Input: 10, Output: 2, ProviderAccount: "me@example.com"})
 	}
-	want := map[string]string{"claude": "Claude Code", "deepseek": "DeepSeek", "gone-custom": "gone-custom"}
+	want := map[string]string{"openai": "OpenAI", "deepseek": "DeepSeek", "gone-custom": "gone-custom"}
 
 	l := LedgerPage(usage.All, usage.Filter{}, 0, 100)
 	if len(l.Providers) != len(want) {
@@ -53,7 +46,7 @@ func TestProvidersNotSetUpAreNamed(t *testing.T) {
 		}
 	}
 	for _, s := range l.By["modelAt"] {
-		if s.Name == "m-claude · claude" {
+		if s.Name == "m-openai · openai" {
 			t.Errorf("the split by model at provider names %q", s.Name)
 		}
 	}
@@ -62,7 +55,7 @@ func TestProvidersNotSetUpAreNamed(t *testing.T) {
 	}
 	for _, a := range l.Accounts {
 		for _, n := range a.Providers {
-			if n == "claude" || n == "deepseek" {
+			if n == "openai" || n == "deepseek" {
 				t.Errorf("the Account filter names a provider %q", n)
 			}
 		}
@@ -70,7 +63,7 @@ func TestProvidersNotSetUpAreNamed(t *testing.T) {
 
 	s := State(usage.All)
 	for _, g := range append(s.Models, s.Accounts...) {
-		if g.Sub == "claude" || g.Sub == "deepseek" {
+		if g.Sub == "openai" || g.Sub == "deepseek" {
 			t.Errorf("the summary names %q's provider %q", g.Name, g.Sub)
 		}
 	}

@@ -151,15 +151,6 @@ func scanPagePairs(line string, dst map[string]string, validUTF8 bool) {
 	}
 }
 
-// parsePageWords reads I18N's language blocks from i18n.js's source: each
-// `  zh: {` or `  "zh-TW": {` line starts one, and its entries are
-// `    "English": "translation",` lines, one or more to a line. A string
-// JSON can't read (a JS-only escape) is left out: that word reads in
-// English, as the page's own fallback does.
-func parsePageWords(src string) map[string]map[string]string {
-	return parsePageWordsIn(src, "")
-}
-
 // parsePageWordsIn is parsePageWords with only lang's block read ("" for
 // every block).
 func parsePageWordsIn(src, lang string) map[string]map[string]string {

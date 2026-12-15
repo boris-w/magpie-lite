@@ -49,7 +49,6 @@ function server(lang, posts, problems) {
       const left = problems.filter((p) => p.agent !== req.postDataJSON().agent);
       return route.fulfill({ json: { ...lib(left), result: { changed: [], problems: left } } });
     }
-    if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
     if (url.pathname === "/api/usage/quotas") return route.fulfill({ json: [] });
     if (url.pathname === "/api/groups") return route.fulfill({ json: { groups: [] } });
     if (url.pathname === "/api/providers") return route.fulfill({ json: { providers: [], gateway: { running: true } } });

@@ -86,7 +86,7 @@ func isKimi(p provider.Provider, to provider.Protocol) bool {
 	case "api.moonshot.ai", "api.moonshot.cn", "api.kimi.com", "api.kimi.ai":
 		return true
 	}
-	return strings.HasPrefix(p.VendorPreset(), "moonshot") || strings.HasPrefix(p.VendorPreset(), "kimi")
+	return strings.HasPrefix(p.Preset, "moonshot") || strings.HasPrefix(p.Preset, "kimi")
 }
 
 type typeInsert struct {
@@ -228,7 +228,7 @@ func valuesType(vals []gjson.Result) string {
 // ousfifty on X). The plugin's address is plugin://kimi-work, so the host
 // checks above can't see it: the plugin's id says it.
 func kimiLockedSampling(p provider.Provider, to provider.Protocol, body []byte) []byte {
-	if !isKimi(p, to) && !isArk(p) && p.PluginProvider() != "kimi-work" {
+	if !isKimi(p, to) && !isArk(p) {
 		return body
 	}
 	if !kimiLockedSamplingModel(topGet(body, "model").String()) {

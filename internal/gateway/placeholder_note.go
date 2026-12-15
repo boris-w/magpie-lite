@@ -43,9 +43,7 @@ const noteBlock = "\n\n" + placeholderNote
 // only the new items, and the note, said each turn, would pile up in the
 // stored conversation.
 func notesPlaceholders(p provider.Provider, from provider.Protocol, body []byte) bool {
-	if p.Account != nil && (p.Account.Agent == "claude" || p.Account.Agent == "codex") {
-		return false
-	}
+
 	if from == provider.Responses && topView(body, "previous_response_id").String() != "" {
 		return false
 	}

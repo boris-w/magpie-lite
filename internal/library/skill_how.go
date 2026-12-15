@@ -51,7 +51,6 @@ const (
 	// an agent in WSL whose skills folder, or the distro's store, is on a
 	// Windows drive, where the distro can't make a link Windows follows
 	// (wslStored)
-	copyWSL = "wsl"
 	// on Windows, an agent that skips a skill behind a junction
 	// (junctionBlind)
 	copyJunction = "junction"
@@ -75,8 +74,6 @@ func (l *Library) copyWhy(t *Target, sharers []*Target) (why string, with []stri
 		return copyLiveAgent, nil
 	case t.Copy && slices.Contains(linkBlind, baseID(t)):
 		return copyLinks, nil
-	case t.Copy && t.Agent.WSL != "":
-		return copyWSL, nil
 	case t.Copy && skipsJunctions(t.Agent.ID):
 		return copyJunction, nil
 	case t.Copy:
@@ -183,7 +180,7 @@ func relink(agent, p, name string) (bool, error) {
 func (l *Library) behind(targets []*Target) map[string][]string {
 	out := map[string][]string{}
 	for _, t := range targets {
-		if t.Skills == "" || t.indexed() || t.Agent.WSL != "" || l.howOf(t.Agent.ID) != HowCopy && !skipsLinks(t.Agent.ID) {
+		if t.Skills == "" || t.indexed() || l.howOf(t.Agent.ID) != HowCopy && !skipsLinks(t.Agent.ID) {
 			continue
 		}
 		for _, s := range l.Skills {

@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -208,39 +207,5 @@ func TestCountTokensSkipsTheSharedFallback(t *testing.T) {
 		`{"model":"plan/m","messages":[{"role":"user","content":"hi"}]}`)))
 	if !strings.Contains(strings.Join(asked, ","), "kp") || strings.Contains(strings.Join(asked, ","), "ko") {
 		t.Fatalf("count asked %v (%d %s): the shared fallback counted", asked, rec.Code, rec.Body.String())
-	}
-}
-
-// The routing groups the user built around Codex's own model come before
-// the shared fallback when its account is past the cap: the group is the
-// user's choice for that model, the shared one is for when nothing else is
-// left.
-func TestCappedCodexGroupBeforeTheSharedFallback(t *testing.T) {
-	for _, stream := range []bool{true, false} {
-		t.Run(fmt.Sprint(stream), func(t *testing.T) {
-			codexSignedIn(t)
-			b := newResetBackend(t)
-			capUsage(t, map[string]float64{"me@example.com": 75})
-			if err := provider.SetAccountCap("codex", "me@example.com", 70); err != nil {
-				t.Fatal(err)
-			}
-			a := &scripted{replies: []reply{{200, "", chatSSEReply("OK")}}}
-			c := &scripted{replies: []reply{{200, "", chatSSEReply("OK")}}}
-			scriptedOn(t, "a", provider.Chat, a)
-			scriptedOn(t, "c", provider.Chat, c)
-			if err := provider.SaveGroup(provider.Group{Name: "G", Members: []string{"codex/gpt-5.5", "a/m"}}); err != nil {
-				t.Fatal(err)
-			}
-			everyFallsBackTo(t, "c/m")
-			rec := httptest.NewRecorder()
-			req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(fmt.Sprintf(`{"model":"gpt-5.5","stream":%v,"input":"hi"}`, stream)))
-			req.Header.Set("Authorization", "Bearer chatgpt-token")
-			req.Header.Set("chatgpt-account-id", "acct-1")
-			New().Handler().ServeHTTP(rec, req)
-			tried, _ := b.seen()
-			if rec.Code != 200 || tried != "" || a.n != 1 || c.n != 0 {
-				t.Fatalf("%d %s (codex %q, group's a %d, shared c %d)", rec.Code, rec.Body.String(), tried, a.n, c.n)
-			}
-		})
 	}
 }

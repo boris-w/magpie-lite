@@ -83,8 +83,7 @@ func webSearchOf(e provider.Entry, magpie bool) string {
 	// one that acts only when asked (agy-cli) is never another magpie's
 	// to pick by itself (searchRank)
 	if e.Group == "" && !askedOnlySearcher(p) {
-		if p.IsRemoteMagpie() && remoteSearch(p, e.Model) == searchNative || codeAssistSearches(p, provider.CodeAssist, e.Model) ||
-			claudeAccount(p) || pluginSearches(p, e.Model) {
+		if p.IsRemoteMagpie() && remoteSearch(p, e.Model) == searchNative {
 			return searchNative
 		}
 		for _, proto := range p.Speaks() {
@@ -96,16 +95,12 @@ func webSearchOf(e provider.Entry, magpie bool) string {
 				}
 				continue
 			}
-			if proto == provider.Chat && chatPluginSearches(p) {
-				// never another magpie's searcher for other models
-				continue
-			}
 			if searchesItself(p, proto) || modelSearches(p, proto, e.Model) {
 				return searchNative
 			}
 		}
 	}
-	if magpie || searchesOwn(p) || chatPluginSearches(p) {
+	if magpie || searchesOwn(p) {
 		return searchMagpie
 	}
 	return ""
@@ -115,7 +110,7 @@ func webSearchOf(e provider.Entry, magpie bool) string {
 // a search offered to it with its own WebSearch (claudeCLIArgs): the
 // searcher magpie picks first (searchRank).
 func claudeAccount(p provider.Provider) bool {
-	return p.Account != nil && p.Account.Agent == "claude"
+	return false
 }
 
 // markSearching marks a request to a remote magpie made for a search.

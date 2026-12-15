@@ -91,22 +91,6 @@ func (f wrapperFixture) asks(t *testing.T) string {
 	return string(b)
 }
 
-// The wrapper is run as the program mise says it stands for, which runs
-// Claude Code, rather than as itself, which runs itself for ever.
-func TestFindToolUnwrapsMiseWrapper(t *testing.T) {
-	f := newWrapperFixture(t, miseWrapperScript, fakeMise)
-	if got := FindTool("claude"); got != f.real {
-		t.Fatalf("FindTool(claude) = %q, want mise's %q", got, f.real)
-	}
-	if got, err := LookPath("claude"); err != nil || got != f.real {
-		t.Fatalf("LookPath(claude) = %q, %v, want %q", got, err, f.real)
-	}
-	// asked once; the answer is kept while the wrapper is unchanged
-	if a := f.asks(t); a != "which claude\n" {
-		t.Fatalf("mise was asked %q", a)
-	}
-}
-
 // Without mise to ask, the wrapper is what it was before.
 func TestFindToolKeepsWrapperWithoutMise(t *testing.T) {
 	f := newWrapperFixture(t, miseWrapperScript, "")

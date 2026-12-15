@@ -252,40 +252,6 @@ func TestRefLoopsGeminiModelOnARelay(t *testing.T) {
 	}
 }
 
-// Code Assist, Vertex AI and a Gemini API are each built the request with
-// the loop broken; Antigravity's plainSchema inlines every $ref, so it
-// has none.
-func TestRefLoopsBrokenInBuiltRequests(t *testing.T) {
-	r := &Request{
-		Messages: []Message{{Role: "user", Parts: []Part{{Kind: Text, Text: "set up the environment"}}}},
-		Tools:    []Tool{{Name: "request_environment_input", Schema: json.RawMessage(zodJSONTool)}},
-	}
-	vertex, err := buildVertex(r, "gemini-3.8-flash")
-	if err != nil {
-		t.Fatal(err)
-	}
-	gemini, err := buildGemini(r, "gemini-3.8-flash")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, at := range map[string]gjson.Result{
-		"code assist": gjson.GetBytes(buildCodeAssist(r, "gemini-3-pro", "gemini"), "request.tools.0.functionDeclarations.0.parametersJsonSchema"),
-		"vertex":      gjson.GetBytes(vertex, "tools.0.functionDeclarations.0.parametersJsonSchema"),
-		"gemini api":  gjson.GetBytes(gemini, "tools.0.functionDeclarations.0.parametersJsonSchema"),
-	} {
-		if !at.Exists() || loopAt(at) {
-			t.Errorf("%s was sent %s", name, at.Raw)
-		}
-	}
-	if string(r.Tools[0].Schema) != zodJSONTool {
-		t.Errorf("the request's own schema was written: %s", r.Tools[0].Schema)
-	}
-	ag := gjson.GetBytes(buildCodeAssist(r, "gemini-3-pro", "antigravity"), "request.tools.0.functionDeclarations.0.parameters")
-	if !ag.Exists() || strings.Contains(ag.Raw, `"$ref"`) {
-		t.Errorf("antigravity was sent %s", ag.Raw)
-	}
-}
-
 // googleToolRefLoops writes only the schemas it breaks, and gives every
 // other body back as it came.
 func TestGoogleToolRefLoopsBody(t *testing.T) {

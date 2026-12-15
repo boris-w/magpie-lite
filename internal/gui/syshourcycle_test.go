@@ -72,7 +72,7 @@ func TestGnomeHourCycle(t *testing.T) {
 // boot.js tells the app's page the clock the system shows, before it
 // paints, and a browser tab nothing: the browser formats its own times.
 func TestBootSaysHourCycle(t *testing.T) {
-	builtinHome(t)
+	uiTestHome(t)
 	prev := systemHourCycle
 	t.Cleanup(func() { systemHourCycle = prev })
 	boot := func(h http.Handler) string {

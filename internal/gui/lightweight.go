@@ -241,10 +241,7 @@ func (h *host) lighten() {
 	<-h.ready
 	var ticks [2]int // the main window's, the panel's
 	for range time.Tick(lightEvery) {
-		// a magpie that handed the gateway to the new version lets its
-		// hidden pages go as lightweight mode does: their polls kept it
-		// asking for usage beside the new one while it drained (#4938)
-		on := settings.Load().LightweightOn() || handedOver.Load()
+		on := settings.Load().LightweightOn()
 		var let []*application.WebviewWindow
 		h.winMu.Lock()
 		application.InvokeSync(func() {
@@ -304,9 +301,6 @@ func (h *host) makePanelAhead(after time.Duration) {
 	}
 	h.whenReady(func() {
 		time.Sleep(after)
-		if handedOver.Load() {
-			return
-		}
 		application.InvokeSync(func() {
 			if h.panel == nil && !h.makingPanel {
 				h.panelWin()
@@ -344,27 +338,6 @@ func (h *host) lightShown(w *application.WebviewWindow) bool {
 // mainShown says whether the main window is up (windowUp), covered or not;
 // on the main thread.
 func (h *host) mainShown() bool { return h.main != nil && windowUp(h.main) }
-
-// mainAsLeft is the main window as a restart by itself finds it
-// (restartBySelf): open (shown on any Space, covered or not, and not
-// minimised) or minimised, read together on the main thread. One closed,
-// or hidden with magpie (Command-H), is neither.
-func (h *host) mainAsLeft() (open, minimised bool) {
-	application.InvokeSync(func() {
-		if h.main == nil {
-			return
-		}
-		open = windowOpen(h.main)
-		minimised = !open && windowUp(h.main) && h.main.IsMinimised()
-	})
-	return open, minimised
-}
-
-// mainFullscreen is whether the main window is full screen; a restart by
-// itself waits until it isn't (heldAt).
-func (h *host) mainFullscreen() bool {
-	return application.InvokeSyncWithResult(func() bool { return h.main != nil && h.main.IsFullscreen() })
-}
 
 // openMain shows the main window on url ("" where it is), making it again
 // if lightweight mode let it go; on the main thread.

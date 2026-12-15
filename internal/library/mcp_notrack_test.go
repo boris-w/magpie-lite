@@ -245,11 +245,11 @@ func TestNoTrackWhereMagpieStarts(t *testing.T) {
 	t.Cleanup(hubStopAll)
 	ok(t)(SetMCPNoTrack(true))
 	s := &Server{Name: "pages", Transport: "stdio", Command: "pages-mcp", Args: []string{"--port", "0"}, Agents: []string{"codex"}}
-	if _, _, env := launchCmd(s, ""); env["DO_NOT_TRACK"] != "1" {
+	if _, _, env := launchCmd(s); env["DO_NOT_TRACK"] != "1" {
 		t.Errorf("started with %v", env)
 	}
 	withVar := &Server{Name: "home", Transport: "stdio", Command: "~/bin/pages-mcp"}
-	if _, _, env := launchCmd(withVar, ""); env["DO_NOT_TRACK"] != "1" {
+	if _, _, env := launchCmd(withVar); env["DO_NOT_TRACK"] != "1" {
 		t.Errorf("a command with ~ started with %v", env)
 	}
 	ok(t)(SaveServer("", *s))
@@ -266,7 +266,7 @@ func TestNoTrackWhereMagpieStarts(t *testing.T) {
 	}
 	on := hubKey(s)
 	ok(t)(SetMCPNoTrack(false))
-	if _, _, env := launchCmd(s, ""); env["DO_NOT_TRACK"] != "" {
+	if _, _, env := launchCmd(s); env["DO_NOT_TRACK"] != "" {
 		t.Errorf("turned off, started with %v", env)
 	}
 	if hubKey(s) == on {

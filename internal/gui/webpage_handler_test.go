@@ -22,7 +22,6 @@ func webPageHandler(t *testing.T, w Windows, gw *gateway.Server) http.Handler {
 	was := webPage.Load()
 	t.Cleanup(func() {
 		webPage.Store(was)
-		ownWas.Store(0)
 	})
 	return Handler(w, gw)
 }

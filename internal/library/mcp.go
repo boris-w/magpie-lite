@@ -26,15 +26,12 @@ import (
 	"github.com/yetone/magpie/internal/claudelock"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/filememo"
-	"github.com/yetone/magpie/internal/imagemcp"
-	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // Server is one MCP server: a command magpie's agents start, or a URL they
 // reach.
 type Server struct {
-	Name   string `json:"name"`
-	Bundle string `json:"bundle,omitempty"` // the Claude Code plugin it came with (plugin.go)
+	Name string `json:"name"`
 	// Transport is stdio for a command, http (streamable) or sse for a URL.
 	Transport string            `json:"transport"`
 	Command   string            `json:"command,omitempty"`
@@ -78,20 +75,7 @@ type Server struct {
 	// runs that server.
 	IdleTimeout int  `json:"idleTimeout,omitempty"`
 	KeepAlive   bool `json:"keepAlive,omitempty"`
-	// Local keeps the server to this computer (huhuy72219405 on X: a
-	// server of a program or folder only this computer has). A backup or
-	// a sync never carries it, and one coming in neither takes it away nor
-	// puts another computer's of that name in its place (carry.go).
-	Local bool `json:"local,omitempty"`
-	// Plugin is the plugin (plugin.Name) whose tools the server is: the
-	// gateway serves them at its URL, and the hub calls the plugin itself
-	// (plugin_tools.go)
-	Plugin string `json:"plugin,omitempty"`
-	// Hidden is a server turned off in the Library (ServerOn), or a
-	// plugin's whose tools were hidden from every agent on the Plugins
-	// page (PluginServerOn, chengming0v0 on Discord): no agent is given
-	// it, nor a project, nor an app at the MCP router's address. Paused are the agents it had, given back when it is shown
-	// again. Both go once the server has an agent again (save).
+	// Hidden servers are disabled everywhere. Paused remembers the clients to restore.
 	Hidden bool     `json:"hidden,omitempty"`
 	Paused []string `json:"paused,omitempty"`
 	// Bridge is the Remote magpie (its provider id) whose MCP router the
@@ -104,19 +88,11 @@ type Server struct {
 	// started in, or keeps a session's state (#4382, cuipengcx90).
 	Hub string `json:"hub,omitempty"`
 	// Note is the user's own word on what the server is for (youyo.p on
-	// Discord: with many of them, which is which). Only the library keeps
-	// it, and a sync carries it; no agent is given it (TestNoteNeverGiven).
+	// Discord). The note stays in the library.
 	Note string `json:"note,omitempty"`
 	// OwnIcon is the picture the user gave the server as its icon, by
-	// its name in ServerIconDir (server_icon.go). This computer's own: a
-	// sync or a backup never carries it, and no agent is given it.
+	// its name in ServerIconDir (server_icon.go).
 	OwnIcon string `json:"ownIcon,omitempty"`
-	// Shared is set when this computer starts the server its own way
-	// (#3836, #6426; jinpwng on X: one server on a Mac and in WSL, each
-	// with its own path): Command, Args and Env are then this computer's,
-	// and Shared is what a sync carries and brings for them. Never carried
-	// itself (mcp_here.go).
-	Shared *Start `json:"shared,omitempty"`
 
 	// about is the hub entry's description, for an agent that shows a
 	// server by one before it has connected (Pi, hubServerFor)
@@ -187,16 +163,6 @@ func (s *Server) check() error {
 		s.Command, s.Args, s.Env = "", nil, nil
 	default:
 		return fmt.Errorf("%s: unknown transport %q", s.Name, s.Transport)
-	}
-	// only a synced command server has a start of its own here
-	if s.Transport != "stdio" || s.Local {
-		s.Shared = nil
-	} else if s.Shared != nil {
-		s.Shared.Command = strings.TrimSpace(s.Shared.Command)
-		if s.Shared.Command == "" {
-			return fmt.Errorf("%s: the synced command is empty", s.Name)
-		}
-		s.Shared.Command, s.Shared.Args = spacedProgram(s.Shared.Command, s.Shared.Args)
 	}
 	switch s.Hub {
 	case "", "shared":
@@ -298,29 +264,8 @@ func piDirect(s *Server) []string {
 	if s.Name == HubEntry {
 		return s.direct
 	}
-	return ownDirect(s)
-}
-
-// ownDirect are the tools of magpie's own server s that are declared
-// whole, never behind an agent's tool search: Artifacts' (artifactsDirect)
-// and memory_search, which agents with their tools deferred never called
-// (af3g453f on X: 304 memories in a week, no search).
-func ownDirect(s *Server) []string {
-	switch serverKey(s) {
-	case artifactsKey:
-		return artifactsDirect
-	case memoryKey:
-		return memoryDirect
-	}
 	return nil
 }
-
-// memoryKey is Magpie Memory's server as serverKey gives it, and
-// memoryDirect its tools Pi declares to its model whole (the gateway's
-// memorySearchTool, whose _meta marks it always loaded).
-const memoryKey = "magpie mcp memory"
-
-var memoryDirect = []string{"memory_search"}
 
 // piDirectBefore is whether old's toolExposure is one magpie wrote
 // before piDirect(s) grew: some of its tools, each "direct", and nothing
@@ -464,8 +409,6 @@ type mcpFile struct {
 	// WSL: the agent runs in a WSL distro, where a Windows program isn't
 	// one it can start, but for magpie's own (side); Distro is its name and
 	// Home its $HOME as the distro spells it
-	WSL          bool
-	Distro, Home string
 	// Literal: what reads the file reads no reference to a variable
 	// (pi-mcp-extension), whatever its format's syntax (refsOf)
 	Literal bool
@@ -565,16 +508,8 @@ func (f *mcpFile) supports(s *Server) error {
 			return errPIDesktopCommand
 		}
 	}
-	if err := f.refsProblem(s); err != nil {
-		return err
-	}
-	_, err := f.side(s)
-	return err
+	return f.refsProblem(s)
 }
-
-// windowsPath is a program named as Windows names one: C:/…, a path with a
-// backslash in it, or …/npx.cmd.
-var windowsPath = lazyre.New(`^[A-Za-z]:[\\/]|\\|(?i)\.(?:exe|cmd|bat|ps1)$`)
 
 // foreign says why an entry by the server's name that magpie can't read as
 // a server is one it mustn't write over, or nil: Zed's server from an
@@ -663,25 +598,6 @@ func (o ordered) MarshalYAML() (any, error) {
 	return n, nil
 }
 
-// selfTimeout is the seconds an agent waits for a tool of s: what
-// magpie-image's video tool needs, at least two minutes for
-// magpie-browser's, magpie-web-search's and magpie-vision's, else def.
-func selfTimeout(s *Server, def int) int {
-	if s.Name == selfServerName && s.Command != "" {
-		return int(imagemcp.ToolTimeout().Seconds())
-	}
-	if (s.Name == searchServerName || s.Name == visionServerName) && s.Command != "" {
-		// a search a searcher model answers, a slow page, or a look at a
-		// big image takes a while
-		return max(def, 120)
-	}
-	if s.Name == browserServerName && s.Command != "" {
-		// a browser_wait waits up to a minute, and the page settles after
-		return max(def, 120)
-	}
-	return def
-}
-
 // callWait is how long the MCP hub waits for a call of one of s's tools:
 // its callSecs, 0 for the hub's own.
 func (s *Server) callWait() time.Duration {
@@ -691,9 +607,6 @@ func (s *Server) callWait() time.Duration {
 // callSecs is s's call timeout in seconds: its CallTimeout, else a plugin
 // tools server's pluginCallWait; 0 for none.
 func (s *Server) callSecs() int {
-	if s.CallTimeout == 0 && s.Plugin != "" {
-		return pluginCallWait()
-	}
 	return s.CallTimeout
 }
 
@@ -861,8 +774,6 @@ func (f *mcpFile) behind(s *Server, old map[string]any) bool {
 type callKey struct {
 	key       string
 	per, most int
-	def       int
-	self      bool
 	// start: the key bounds the start and tools/list too, and the
 	// agent's own bound for them is under the hub's tools/list wait, so
 	// the hub's entry is given one past it (hubServerFor)
@@ -880,14 +791,14 @@ type callKey struct {
 // timeoutMs bounds the start and a call alike and is the user's.
 var callKeys = map[mcpFormat]callKey{
 	// codex-rs/config/src/mcp_types.rs: tool_timeout_sec, 60s unless set
-	fmtCodex: {key: "tool_timeout_sec", per: 1, self: true},
+	fmtCodex: {key: "tool_timeout_sec", per: 1},
 	// Goose's extension config: timeout in seconds, for every request
 	// but initialize (agents/extension_manager resolve_timeout; 300 its
 	// own)
-	fmtGoose: {key: "timeout", per: 1, def: gooseOldTimeout, self: true},
+	fmtGoose: {key: "timeout", per: 1},
 	// mcp-transport-config: requestTimeoutMs, DEFAULT_REQUEST_TIMEOUT_MS
 	// a minute
-	fmtOpenClaw: {key: "requestTimeoutMs", per: 1000, self: true},
+	fmtOpenClaw: {key: "requestTimeoutMs", per: 1000},
 	// hermes-agent tools/mcp_tool_common.py: a server's timeout, in
 	// seconds, bounds each tool call (300 unless set)
 	fmtHermes: {key: "timeout", per: 1},
@@ -954,18 +865,8 @@ var callKeys = map[mcpFormat]callKey{
 	// handshake, MCP_CONNECT_TIMEOUT_MS), and a call's where it is over
 	// the 100 seconds a call has unless set (user-mcp.ts createEntry;
 	// mcp_servers.rs validate_config)
-	fmtPIDesktop: {key: "timeoutSeconds", per: 1, most: 600, self: true, start: true},
+	fmtPIDesktop: {key: "timeoutSeconds", per: 1, most: 600, start: true},
 }
-
-// OmO's mcp.json takes requestTimeoutMs, in milliseconds, for a call
-// (senpi docs/mcp.md, config-normalize.js; 30000 unless set), and refuses
-// a key it doesn't know, Pi's timeout too.
-var omoCallKey = callKey{key: "requestTimeoutMs", per: 1000}
-
-// AtomCode's mcp.json takes timeout_ms, in milliseconds, for every
-// request (crates/atomcode-capabilities/src/mcp/config.rs, 30000 unless
-// set), not omp's timeout.
-var atomCallKey = callKey{key: "timeout_ms", per: 1000, start: true}
 
 // callKey is the agent's callKey, if it reads one.
 func (f *mcpFile) callKey() (callKey, bool) {
@@ -985,17 +886,13 @@ func (f *mcpFile) callKeyName() string {
 }
 
 // callFor is the tool timeout magpie gives s in an entry of the agent's,
-// in the entry's unit: s's callSecs, else selfTimeout's where the agent
-// is given those; 0 for none, and for an agent with no such key.
+// in the entry's unit: s's callSecs; 0 for none, and for an agent with no such key.
 func (f *mcpFile) callFor(s *Server) int {
 	k, ok := f.callKey()
 	if !ok {
 		return 0
 	}
 	sec := s.callSecs()
-	if sec == 0 && k.self {
-		sec = selfTimeout(s, k.def)
-	}
 	if k.most > 0 {
 		sec = min(sec, k.most)
 	}
@@ -1004,7 +901,7 @@ func (f *mcpFile) callFor(s *Server) int {
 
 // callTheirs says whether old, an entry of s's, has a tool timeout magpie
 // didn't write: one other than the one magpie wrote last (callWrote), and
-// than the selfTimeout magpie wrote for s before it kept that, or Goose's
+// than Goose's
 // gooseOldTimeout. That one is the user's, and magpie's value never goes
 // over it.
 func (f *mcpFile) callTheirs(s *Server, old map[string]any) bool {
@@ -1017,9 +914,6 @@ func (f *mcpFile) callTheirs(s *Server, old map[string]any) bool {
 		return false
 	}
 	if s.callWrote > 0 && isNumber(v, s.callWrote) {
-		return false
-	}
-	if t := selfTimeout(s, k.def) * k.per; k.self && t > 0 && isNumber(v, float64(t)) {
 		return false
 	}
 	return !(f.Format == fmtGoose && isNumber(v, gooseOldTimeout))
@@ -2629,4 +2523,36 @@ func foundServersOf(l *Library, targets []*Target) []Found {
 		out = append(out, *byName[n])
 	}
 	return out
+}
+
+// OmO's mcp.json takes requestTimeoutMs, in milliseconds, for a call
+// (senpi docs/mcp.md, config-normalize.js; 30000 unless set), and refuses
+// a key it doesn't know, Pi's timeout too.
+var omoCallKey = callKey{key: "requestTimeoutMs", per: 1000}
+
+// AtomCode's mcp.json takes timeout_ms, in milliseconds, for every
+// request (crates/atomcode-capabilities/src/mcp/config.rs, 30000 unless
+// set), not omp's timeout.
+var atomCallKey = callKey{key: "timeout_ms", per: 1000, start: true}
+
+// oiMCPKey is the object magpie keeps oi's servers under in path: "" for
+// the format's servers, or mcpServers in a file that has those and no
+// servers, which oi would read in their place.
+func oiMCPKey(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(b, &top) != nil {
+		return ""
+	}
+	if _, ok := top["servers"]; ok {
+		return ""
+	}
+	var m map[string]json.RawMessage
+	if raw, ok := top["mcpServers"]; ok && json.Unmarshal(raw, &m) == nil && m != nil {
+		return "mcpServers"
+	}
+	return ""
 }

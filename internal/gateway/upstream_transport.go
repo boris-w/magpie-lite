@@ -39,10 +39,10 @@ func upstreamTransport() http.RoundTripper {
 	openAIImages := plainVendorTransport(0)
 	netproxy.CalmHTTP2WithPingInterval(openAIImages, openAIImagePingInterval)
 	return drawsApart{
-		any:          codexSocket{replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(vendorTransport(upstreamHeaderWait))})}},
+		any:          replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(vendorTransport(upstreamHeaderWait))})},
 		draws:        replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(vendorTransport(0))})},
 		openAIImages: replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(openAIImages)})},
-		uploads:      codexSocket{replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(uploadTransport(upstreamHeaderWait))})}},
+		uploads:      replayable{freshAfterRegion(stallGuard{netproxy.Dispatch(uploadTransport(upstreamHeaderWait))})},
 		slow:         new(atomic.Int64),
 	}
 }

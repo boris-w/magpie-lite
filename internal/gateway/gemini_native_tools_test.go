@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/tidwall/gjson"
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // A Gemini client's own Google tools — googleSearch, urlContext,
@@ -60,47 +59,6 @@ func TestChatGoogleTools(t *testing.T) {
 	}
 	if strings.Join(names, ",") != "bash" {
 		t.Errorf("tools %q", names)
-	}
-}
-
-// Code Assist (Gemini CLI, Antigravity) sends a Gemini model the client's
-// Google tools with googleSearch, never a Claude model on the same
-// account, and never beside function declarations, which Google refuses.
-func TestCodeAssistSendsGoogleTools(t *testing.T) {
-	r := &Request{WebSearch: true, GoogleTools: []json.RawMessage{json.RawMessage(`{"urlContext":{}}`), json.RawMessage(`{"codeExecution":{}}`)},
-		Messages: []Message{{Role: "user", Parts: []Part{{Kind: Text, Text: "hi"}}}}}
-	tools := func(model string, r *Request) string {
-		return gjson.GetBytes(buildCodeAssist(r, model, "antigravity"), "request.tools").Raw
-	}
-	if got := tools("gemini-3.8-flash", r); got != `[{"googleSearch":{}},{"urlContext":{}},{"codeExecution":{}}]` {
-		t.Errorf("gemini: %s", got)
-	}
-	noSearch := *r
-	noSearch.WebSearch = false
-	if got := tools("gemini-3.8-flash", &noSearch); got != `[{"urlContext":{}},{"codeExecution":{}}]` {
-		t.Errorf("gemini without search: %s", got)
-	}
-	if got := tools("claude-sonnet-4-6", &noSearch); got != "" {
-		t.Errorf("claude: %s", got)
-	}
-	fns := *r
-	fns.Tools = []Tool{{Name: "bash"}}
-	if got := tools("gemini-3.8-flash", &fns); strings.Contains(got, "urlContext") || !strings.Contains(got, "functionDeclarations") {
-		t.Errorf("beside functions: %s", got)
-	}
-}
-
-// A plugin speaking to Google's Code Assist (Antigravity's) searches with
-// googleSearch as a Google sign-in does; one at another host doesn't.
-func TestGooglePluginSearchesItself(t *testing.T) {
-	plain := &Request{WebSearch: true, Messages: []Message{{Role: "user", Parts: []Part{{Kind: Text, Text: "news?"}}}}}
-	ag := provider.PluginAtForTest("antigravity-plugin", "antigravity", "https://daily-cloudcode-pa.googleapis.com/v1beta")
-	if !searchesFor(ag, provider.CodeAssist, "gemini-3.8-flash", plain) {
-		t.Error("Antigravity's plugin doesn't search by googleSearch")
-	}
-	other := provider.PluginAtForTest("other", "other", "https://googleapis.com.evil.invalid/v1beta")
-	if codeAssistSearches(other, provider.CodeAssist, "gemini-3.8-flash") {
-		t.Error("a plugin at another host searches by googleSearch")
 	}
 }
 

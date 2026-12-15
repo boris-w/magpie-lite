@@ -36,10 +36,6 @@ func BareOnly() bool {
 	return s.BareModelIDs && s.BareModelIDsOnly
 }
 
-// SetBareModelIDs turns settings.BareModelIDs on, beside the provider/model
-// ids, or off.
-func SetBareModelIDs(on bool) error { return SetBareIDs(on, false) }
-
 // SetBareIDs sets settings.BareModelIDs to on and BareModelIDsOnly to only
 // (which off clears). The list is built for each request, so the next one
 // has the bare ids, or goes without them; no agent's file names a model by

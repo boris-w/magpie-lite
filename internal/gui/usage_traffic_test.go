@@ -13,7 +13,7 @@ import (
 // flows now; {} when this process serves no gateway, so the page shows no
 // rate rather than a made-up zero.
 func TestUsageTrafficSaysWhatTheGatewayCounted(t *testing.T) {
-	h := builtinHome(t)
+	h := uiTestHome(t)
 	get := func() string {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/usage/traffic", nil))

@@ -3,7 +3,6 @@ package gui
 import (
 	"time"
 
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -20,32 +19,6 @@ import (
 // (settings.QuitNoAsk). A quit magpie makes itself (a restart to
 // update, Uninstall) and the system's own (logging out, shutting down,
 // the Dock's Quit) don't ask.
-
-// quitAgentJSON is an agent a quit would cut off, for the question.
-type quitAgentJSON struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Icon string `json:"icon"`
-}
-
-// quitAgents lists the agents connected to the gateway this process
-// serves: none when another magpie serves it, which goes on serving them.
-// A var so tests can say.
-var quitAgents = func() []quitAgentJSON {
-	if served.Load() == nil {
-		return nil
-	}
-	return wiredAgents(agent.Detected())
-}
-
-// wiredAgents is the agents of as with magpie in their config.
-func wiredAgents(as []*agent.Agent) []quitAgentJSON {
-	out := []quitAgentJSON{}
-	for _, a := range wiredOf(as) {
-		out = append(out, quitAgentJSON{ID: a.ID, Name: a.Name, Icon: a.Icon})
-	}
-	return out
-}
 
 // quitAsker is a host that asks before a quit the user chose (the app's);
 // a browser's page (magpie web) quits at once.
@@ -72,8 +45,8 @@ func quitNow(asked int64, now time.Time, wired int) bool {
 // user said not to ask (settings.QuitNoAsk, the question's "Don't ask
 // again"), or quitNow. A settings file that can't be read asks.
 func quitAtOnce(asked int64, now time.Time) bool {
-	if s, err := settings.LoadChecked(); err == nil && (s.QuitNoAsk || s.RestoreOnQuit) {
+	if s, err := settings.LoadChecked(); err == nil && s.QuitNoAsk {
 		return true
 	}
-	return quitNow(asked, now, len(quitAgents()))
+	return quitNow(asked, now, 0)
 }

@@ -37,7 +37,6 @@ function server(lang, posts, over) {
       s.localKey = body.on;
       return json(body.on && over.rekeyed ? { ...s, rekeyed: over.rekeyed } : s);
     }
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
     if (url.pathname.startsWith("/api/")) return json({});

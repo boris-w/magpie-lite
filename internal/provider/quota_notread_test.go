@@ -73,31 +73,3 @@ func TestKeptWindowResetSinceItsReadingIsNotFull(t *testing.T) {
 		t.Error("an unread window is drawn in the history")
 	}
 }
-
-// A Claude account's kept /usage reading (claudeUsageEntry.windows) is
-// marked the same way; a fresh /usage read whose reset lags the clock
-// is not.
-func TestElapsedMarksOnlyResetsSinceTheRead(t *testing.T) {
-	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
-	reset := now.Add(-10 * time.Minute)
-	ws := []QuotaWindow{{Name: "5 hours", Used: 70, ResetsAt: &reset}}
-	if got := elapsed(ws, now.Add(-time.Hour), now)[0]; got.NotReadSince == nil || !got.NotReadSince.Equal(reset) || got.Used != 0 || got.ResetsAt != nil {
-		t.Errorf("read before the reset: %+v", got)
-	}
-	if got := elapsed(ws, now, now)[0]; got.NotReadSince != nil || got.Used != 0 {
-		t.Errorf("read after the reset: %+v", got)
-	}
-	if got := elapsed(ws, time.Time{}, now)[0]; got.NotReadSince == nil {
-		t.Errorf("no read time: %+v", got)
-	}
-	if got := elapsed(ws, now.Add(-time.Hour), reset.Add(-time.Second))[0]; got.NotReadSince != nil || got.Used != 70 {
-		t.Errorf("before the reset: %+v", got)
-	}
-	if ws[0].Used != 70 || ws[0].NotReadSince != nil {
-		t.Errorf("elapsed changed its input: %+v", ws[0])
-	}
-	e := claudeUsageEntry{at: now.Add(-time.Hour), ws: ws}
-	if got := e.windows(now)[0]; got.NotReadSince == nil {
-		t.Errorf("kept Claude window: %+v", got)
-	}
-}

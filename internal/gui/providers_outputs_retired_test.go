@@ -48,7 +48,7 @@ func TestProviderSaveKeepsRetiredModelOutput(t *testing.T) {
 	if provider.ServesModel(*p, "space-bunny-free") {
 		t.Fatal("space-bunny-free is still served; the test needs it gone")
 	}
-	info := providerInfo(*p, nil)
+	info := providerInfo(*p)
 	if info.Outputs["space-bunny-free"] != 65536 || info.Compacts["space-bunny-free"] != 200000 {
 		t.Fatalf("the editor is given %v and %v", info.Outputs, info.Compacts)
 	}

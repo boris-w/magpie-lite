@@ -177,34 +177,6 @@ func MarkYAMLLines(lines []string, orig string) []string {
 	return out
 }
 
-// markEnv puts Mark's notes over a dotenv file's keys. Dotenv readers end
-// a value at an unquoted #, but some don't, so a note never shares the
-// value's line.
-func markEnv(lines []string, orig string) []string {
-	if Mark == nil {
-		return lines
-	}
-	bare := withoutNotes(lines)
-	note := map[int]string{}
-	for i, l := range bare {
-		m := envLine.FindStringSubmatch(l)
-		if m == nil {
-			continue
-		}
-		v, ok := unquote(m[2])
-		if !ok {
-			v = m[2]
-			if j := strings.IndexByte(v, '#'); j >= 0 {
-				v = strings.TrimSpace(v[:j])
-			}
-		}
-		if n := noteOf("", m[1], v); n != "" {
-			note[i] = n
-		}
-	}
-	return withNotes(bare, orig, note)
-}
-
 func joinPath(table, key string) string {
 	if table == "" {
 		return key

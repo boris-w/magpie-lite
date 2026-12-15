@@ -10,10 +10,9 @@ COPY . .
 
 ARG VERSION=dev
 # grpcnotrace: as LEAN in the Makefile.
-RUN go run -tags gatewayonly ./build/assetpack internal/gui/assets internal/gui/assets.zip \
+RUN go run ./build/assetpack internal/gui/assets internal/gui/assets.zip \
     && go run ./build/datapack \
-    && go run ./build/chatpack internal/gateway/chatpage/chat-demo-v0.1.1.zip internal/gateway/chatpage/chat-demo.packed.zip \
-    && CGO_ENABLED=0 go build -tags nogui,grpcnotrace,gatewayonly,packedassets -trimpath \
+    && CGO_ENABLED=0 go build -tags nogui,grpcnotrace,packedassets -trimpath \
       -ldflags "-s -w -X main.version=${VERSION}" -o /out/magpie . \
     && mkdir -p /config/home /config/cache /config/data /config/state
 

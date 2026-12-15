@@ -54,7 +54,7 @@ func HistoricalWindowHolds(cards []provider.SubscriptionQuota, hist []provider.Q
 	snapshots = withRecordedWindowStarts(snapshots, hist, to)
 	since, ok := holdsSince(snapshots, to)
 	if !ok { // none can be reckoned: each one only says why, as a live card does
-		return windowHolds(snapshots, to, time.Time{}, nil, provider.Renames{}, nil, nil, func(func(Record)) {})
+		return windowHolds(snapshots, to, time.Time{}, nil, provider.Renames{}, nil, func(func(Record)) {})
 	}
 	// No later reading or call can change what this historical range held.
 	past := make([]provider.QuotaHistory, 0, len(hist))
@@ -72,7 +72,7 @@ func HistoricalWindowHolds(cards []provider.SubscriptionQuota, hist []provider.Q
 		past = append(past, a)
 	}
 	s := readLogSnapshot()
-	return windowHolds(snapshots, to, s.firstOwn, apiPricer(), provider.UsageRenames(), provider.SamePlanAccounts(), dryRuns(snapshots, past, to), func(fn func(Record)) {
+	return windowHolds(snapshots, to, s.firstOwn, apiPricer(), provider.UsageRenames(), dryRuns(snapshots, past, to), func(fn func(Record)) {
 		s.visit(since, func(r Record) {
 			if r.Time.Before(to) {
 				fn(r)

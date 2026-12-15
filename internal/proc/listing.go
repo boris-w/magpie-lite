@@ -178,10 +178,3 @@ func lookPath(name string) (string, error) {
 	}
 	return p, err
 }
-
-// forgetListings drops the folders read.
-func forgetListings() {
-	listings.Lock()
-	listings.m = nil
-	listings.Unlock()
-}

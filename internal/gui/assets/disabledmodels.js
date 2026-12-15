@@ -26,7 +26,7 @@ window.renderDisabledModels = function renderDisabledModels(s) {
     const own = (id) => ({ value: id, label: id, group: "" });
     const options = models.map(modelOpt);
     for (const p of [...have].reverse()) if (!options.some((o) => o.value.toLowerCase() === p.toLowerCase())) options.unshift(own(p));
-    openPicker({ id: "", name: "", fields: [] }, { key: "disabledModels", label: "model", value: "", multi: true,
+    openPicker({ key: "disabledModels", label: "model", value: "", multi: true,
       options, picked: (id) => at(id) >= 0,
       onPick: (id) => {
         id = String(id || "").trim();

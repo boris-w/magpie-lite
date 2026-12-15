@@ -34,16 +34,7 @@ import (
 // the agent's sign-ins that magpie serves. Plugins sign in as "plugin",
 // never an agent's id.
 func ownAgent(p Provider, agent string) bool {
-	return agent != "" && agent != "plugin" && p.Account != nil && p.Account.Agent == agent
-}
-
-// IsOwn reports whether the provider pid is agent's own subscription.
-func IsOwn(pid, agent string) bool {
-	if agent == "" || agent == "plugin" {
-		return false
-	}
-	p, err := findIn(sharedAll(), pid)
-	return err == nil && ownAgent(*p, agent)
+	return false
 }
 
 // bareModelID is id without Claude Code's [1m] mark, and whether it is a model's

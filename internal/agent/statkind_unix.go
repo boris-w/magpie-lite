@@ -16,13 +16,6 @@ func statKind(p string) (dir, ok bool) {
 	return uint32(st.Mode)&syscall.S_IFMT == syscall.S_IFDIR, true
 }
 
-// statFile is whether p, links followed, is a regular file, as os.Stat's
-// Mode().IsRegular() would say.
-func statFile(p string) bool {
-	var st syscall.Stat_t
-	return statInto(p, &st) && uint32(st.Mode)&syscall.S_IFMT == syscall.S_IFREG
-}
-
 // statInto is syscall.Stat of p into st, tried again when a signal cuts
 // it short, as os.Stat is.
 func statInto(p string, st *syscall.Stat_t) bool {

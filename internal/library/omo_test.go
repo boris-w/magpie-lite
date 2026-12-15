@@ -17,7 +17,7 @@ func TestOmoTarget(t *testing.T) {
 	holdCLI(t, h, "omo") // the folder alone is gone (#2177)
 	tg := targetByID("omo")
 	if tg == nil || tg.MCP == nil || tg.MCP.Path != filepath.Join(d, "mcp.json") || tg.MCP.Format != fmtPiNative ||
-		tg.Instructions != filepath.Join(d, "AGENTS.md") || tg.Skills != filepath.Join(d, "skills") {
+		tg.Skills != filepath.Join(d, "skills") {
 		t.Fatalf("%+v", tg)
 	}
 	native := tg.MCP.Path

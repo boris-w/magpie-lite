@@ -132,9 +132,7 @@ func (p Provider) Detect(ctx context.Context, base, model string, picked ...stri
 // detecting is p with the URL it would be asked at for each API: its own,
 // else base as that API takes it.
 func (p Provider) detecting(base string) (Provider, error) {
-	if p.Account != nil {
-		return p, errors.New("a sign-in is asked on its agent's own API; there is nothing to detect")
-	}
+
 	q := p
 	for _, proto := range detectProtocols {
 		u := strings.TrimSpace(p.Base(proto))

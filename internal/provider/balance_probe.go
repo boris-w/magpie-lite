@@ -108,11 +108,6 @@ func ForgetBalanceProbe(p Provider) {
 	ForgetBalances()
 }
 
-// errBalanceUndetected is the card of a relay looked at, with neither
-// query telling a balance. It is not a balance of 0, and the editor has
-// the Balance URL for one of its own.
-const errBalanceUndetected = "no balance query found at this address: give its Balance URL in the provider's settings"
-
 // balanceUndetected says p was looked at and no query told a balance.
 func balanceUndetected(p Provider) bool {
 	if !probesBalance(p) {
@@ -135,7 +130,7 @@ func balanceProbeKey(origins []string, key string) string {
 // knows the query of, and at a relay's address, never a model vendor's own
 // or this computer's.
 func probesBalance(p Provider) bool {
-	if p.NoBalanceProbe || p.Account != nil || p.Key == "" || strings.TrimSpace(p.BalanceURL) != "" || !relayPreset(p.Preset) {
+	if p.NoBalanceProbe || p.Key == "" || strings.TrimSpace(p.BalanceURL) != "" || !relayPreset(p.Preset) {
 		return false
 	}
 	if _, ok := balanceSourceOf(p); ok || clineKeyCard(p) || openCodeZen(p) {
@@ -156,11 +151,8 @@ func relayPreset(id string) bool {
 	}
 	for _, d := range presets {
 		if d.ID == id {
-			return d.Kind == KindRelay || d.Kind == KindPartner
+			return d.Kind == KindRelay
 		}
-	}
-	if d := partnerPreset(id); d != nil {
-		return d.Kind == KindPartner
 	}
 	return false
 }
@@ -173,7 +165,7 @@ func relayPreset(id string) bool {
 // the CLI only). A relay magpie reads some way of its own (OpenRouter,
 // AiHubMix) has none.
 func TakesBalanceQuery(p Provider) bool {
-	if p.Account != nil || p.Preset == "" || !relayPreset(p.Preset) {
+	if p.Preset == "" || !relayPreset(p.Preset) {
 		return false
 	}
 	if strings.TrimSpace(p.BalanceURL) != "" {
@@ -416,3 +408,5 @@ func askProbe(ctx context.Context, p Provider, raw string) (ok bool, code int, r
 	amount, err := readBalancePath(b, balancePathOf(q))
 	return err == nil && amount != "", res.StatusCode, nil
 }
+
+func hostOf(raw string) string { return hostParts(raw).host }

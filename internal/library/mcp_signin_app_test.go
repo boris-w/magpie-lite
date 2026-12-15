@@ -95,24 +95,3 @@ func TestOAuthAppChecked(t *testing.T) {
 		}
 	}
 }
-
-// A backup without keys leaves the app's secret out, as it does a header's
-// key, and putting it back keeps the secret this computer has for the same
-// app (not for another).
-func TestOAuthAppSecretCarried(t *testing.T) {
-	secret := func(k string) bool { return k == "Authorization" }
-	app := func(id, s string) *OAuthApp { return &OAuthApp{ClientID: id, ClientSecret: s, CallbackPort: 3118} }
-	b := &Bundle{MCP: []*Server{{Name: "github", Transport: "http", URL: "https://api.githubcopilot.com/mcp/", OAuth: app("Ov23li1", "kept")}}}
-	b.WithoutSecrets(secret)
-	if a := b.MCP[0].OAuth; *a != *app("Ov23li1", "") {
-		t.Fatalf("without secrets: %+v", a)
-	}
-	have := &Bundle{MCP: []*Server{{Name: "github", OAuth: app("Ov23li1", "here")}}}
-	if a := b.WithSecrets(have, secret).MCP[0].OAuth; *a != *app("Ov23li1", "here") {
-		t.Fatalf("with secrets: %+v", a)
-	}
-	other := &Bundle{MCP: []*Server{{Name: "github", OAuth: app("Ov23li2", "another app's")}}}
-	if a := b.WithSecrets(other, secret).MCP[0].OAuth; a.ClientSecret != "" {
-		t.Fatalf("another app's secret: %+v", a)
-	}
-}

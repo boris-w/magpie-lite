@@ -112,47 +112,6 @@ func TestHasTools(t *testing.T) {
 	}
 }
 
-// before any turn, a title goes to the model the agent is set to stand in
-// for it if there is one, else to the first model listed to Desktop; a
-// request for that first model itself, or a real Claude model asked for
-// with tools, is as asked
-func TestClaudeDesktopDefault(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	desktopPicked.Lock()
-	desktopPicked.model, desktopPicked.from = "", ""
-	desktopPicked.Unlock()
-	if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "k", Anthropic: "http://127.0.0.1:1",
-		Models: []string{"m1", "claude-opus-4-8"}}); err != nil {
-		t.Fatal(err)
-	}
-	title := []byte(`{"max_tokens":200,"messages":[{"role":"user","content":"hi"}]}`)
-	turn := []byte(`{"max_tokens":32000,"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":"hi"}]}`)
-	if got := desktopDefault("claude-sonnet-5"); got != "fake/m1" {
-		t.Fatalf("default = %q", got)
-	}
-	if got := desktopDefault("fake/m1"); got != "" {
-		t.Fatalf("default for the first model itself = %q", got)
-	}
-	if got := desktopTurn("claude-haiku-4-5", title, false, false); got != "fake/m1" {
-		t.Fatalf("title = %q", got)
-	}
-	StandIn = func(agent, model string) string {
-		if agent == "claude-desktop" {
-			return "fake/claude-opus-4-8"
-		}
-		return ""
-	}
-	t.Cleanup(func() { StandIn = nil })
-	if got := desktopTurn("claude-haiku-4-5", title, false, false); got != "fake/claude-opus-4-8" {
-		t.Fatalf("title with a stand-in = %q", got)
-	}
-	// a session on a real Claude model magpie serves keeps it
-	if got := desktopTurn("fake/claude-opus-4-8", turn, false, false); got != "fake/claude-opus-4-8" {
-		t.Fatalf("turn = %q", got)
-	}
-}
-
 // Claude Code in Claude Desktop names the model of its own background
 // requests on purpose: its auto mode's safety classifier asks for its sonnet
 // with no tools and a small max_tokens, and goes to that model, not to the
@@ -228,36 +187,6 @@ func TestDesktopTitle(t *testing.T) {
 		if desktopTitle([]byte(body)) != want {
 			t.Errorf("desktopTitle(%s) = %v", body, !want)
 		}
-	}
-}
-
-// A subagent on another served model must not replace the lead's pick,
-// even when no subagent model is set. A later lead turn still records.
-func TestDesktopSubagentTurnKeepsSessionPick(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	if err := provider.Save(provider.Provider{ID: "fake", Name: "Fake", Key: "k", Anthropic: "http://127.0.0.1:1", Models: []string{"m1", "m2"}}); err != nil {
-		t.Fatal(err)
-	}
-	body := []byte(`{"tools":[{"name":"Bash"}],"messages":[{"role":"user","content":"hi"}]}`)
-	for _, turn := range []struct {
-		model  string
-		sub    bool
-		picked string
-	}{
-		{"fake/m1", false, "fake/m1"},
-		{"fake/m2", true, "fake/m1"},
-		{"fake/m2", false, "fake/m2"},
-	} {
-		if got := desktopTurn(turn.model, body, true, turn.sub); got != turn.model {
-			t.Fatalf("turn sent %q, want %q", got, turn.model)
-		}
-		if b, err := os.ReadFile(desktopPickedPath()); err != nil || strings.TrimSpace(string(b)) != turn.picked {
-			t.Fatalf("subagent %v: picked %q, want %q (%v)", turn.sub, b, turn.picked, err)
-		}
-	}
-	if got := desktopTurn("claude-haiku-unserved", body, true, true); got != "fake/m2" {
-		t.Fatalf("unserved subagent sent %q, want the session's model", got)
 	}
 }
 
@@ -342,90 +271,5 @@ func TestDesktopSearchCall(t *testing.T) {
 				t.Fatalf("desktopSearchCall = %v, want %v", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestDesktopWebSearchHaiku(t *testing.T) {
-	for _, sub := range []bool{false, true} {
-		t.Run(map[bool]string{false: "lead", true: "subagent"}[sub], func(t *testing.T) {
-			desktopSubagentSetup(t)
-			if err := SetDesktopTier("haiku", "fake/m2"); err != nil {
-				t.Fatal(err)
-			}
-			desktopTurn("fake/m1", []byte(`{"tools":[{"name":"Bash"}]}`), true, false)
-			if to, why := desktopMove("fake/m1", []byte(desktopWebSearchBody), true, sub); to != "fake/m2" || why != "desktop-search" {
-				t.Fatalf("WebSearch: %q by %q, want fake/m2 by desktop-search", to, why)
-			}
-		})
-	}
-}
-
-func TestDesktopWebSearchScope(t *testing.T) {
-	for _, tc := range []struct {
-		name, haiku string
-		code        bool
-	}{
-		{"unset haiku", "", true},
-		{"not Claude Code", "fake/m2", false},
-		{"same model", "fake/m1", true},
-		{"unserved haiku", "gone/m2", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			desktopSubagentSetup(t)
-			if err := SetDesktopTier("haiku", tc.haiku); err != nil {
-				t.Fatal(err)
-			}
-			desktopTurn("fake/m1", []byte(`{"tools":[{"name":"Bash"}]}`), true, false)
-			if to, why := desktopMove("fake/m1", []byte(desktopWebSearchBody), tc.code, false); to != "fake/m1" || why != "" {
-				t.Fatalf("WebSearch: %q by %q, want fake/m1 unchanged", to, why)
-			}
-		})
-	}
-}
-
-func TestDesktopWebSearchLeavesToolTurns(t *testing.T) {
-	for _, tc := range []struct{ name, body string }{
-		{"multiple tools", strings.ReplaceAll(desktopWebSearchBody, `"tools":[`, `"tools":[{"name":"Bash"},`)},
-		{"none", strings.Replace(desktopWebSearchBody, `"tool_choice":{"type":"auto"}`, `"tool_choice":{"type":"none"}`, 1)},
-		{"ordinary turn", `{"tools":[{"name":"Bash"}],"tool_choice":{"type":"auto"}}`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			desktopSubagentSetup(t)
-			if err := SetDesktopTier("haiku", "fake/m2"); err != nil {
-				t.Fatal(err)
-			}
-			desktopTurn("fake/m1", []byte(`{"tools":[{"name":"Bash"}]}`), true, false)
-			if to, why := desktopMove("fake/m3", []byte(tc.body), true, false); to != "fake/m3" || why != "" {
-				t.Fatalf("tool turn: %q by %q, want fake/m3 unchanged", to, why)
-			}
-			if b, err := os.ReadFile(desktopPickedPath()); err != nil || strings.TrimSpace(string(b)) != "fake/m3" {
-				t.Fatalf("tool turn picked %q, want fake/m3 (%v)", b, err)
-			}
-		})
-	}
-}
-
-func TestDesktopWebSearchKeepsSessionPick(t *testing.T) {
-	desktopSubagentSetup(t)
-	if err := SetDesktopTier("haiku", "fake/m2"); err != nil {
-		t.Fatal(err)
-	}
-	desktopTurn("fake/m1", []byte(`{"tools":[{"name":"Bash"}]}`), true, false)
-	desktopPicked.Lock()
-	picked, at := desktopPicked.model, desktopPicked.at
-	desktopPicked.Unlock()
-	for _, asked := range []string{"fake/m1", "fake/m3"} {
-		if to, why := desktopMove(asked, []byte(desktopWebSearchBody), true, false); to != "fake/m2" || why != "desktop-search" {
-			t.Fatalf("WebSearch on %s: %q by %q", asked, to, why)
-		}
-		desktopPicked.Lock()
-		got, when := desktopPicked.model, desktopPicked.at
-		desktopPicked.Unlock()
-		if got != picked || !when.Equal(at) {
-			t.Fatalf("WebSearch replaced session pick %q at %v with %q at %v", picked, at, got, when)
-		}
-		if b, err := os.ReadFile(desktopPickedPath()); err != nil || strings.TrimSpace(string(b)) != picked {
-			t.Fatalf("WebSearch wrote session pick %q, want %q (%v)", b, picked, err)
-		}
 	}
 }

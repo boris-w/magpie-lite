@@ -193,35 +193,6 @@ func TestReasoningIncludedLearnedFromReply(t *testing.T) {
 	}
 }
 
-// A ChatGPT account's turns are as they were: magpie says nothing of
-// their reasoning, whatever the backend's reply names.
-func TestReasoningIncludedNotOnChatGPT(t *testing.T) {
-	fresh(t)
-	chatgpt(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		item := `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}`
-		io.WriteString(w, sse(
-			`data: {"type":"response.created","response":{"id":"resp_c1"}}`,
-			`data: {"type":"response.output_item.done","output_index":0,"item":`+item+`}`,
-			`data: {"type":"response.completed","response":{"id":"resp_c1","reasoning":{"context":"all_turns"},"usage":{"input_tokens":9,"output_tokens":2}}}`))
-	})
-	for i := range 3 {
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"store":false,"input":[`+userHi+`]}`))
-		req.Header.Set("Authorization", "Bearer chatgpt-token")
-		req.Header.Set("chatgpt-account-id", "acct-1")
-		req.Header.Set("User-Agent", "codex_cli_rs/0.177.1")
-		req.Header.Set("thread-id", "thread-c")
-		New().Handler().ServeHTTP(rec, req)
-		if rec.Code != 200 {
-			t.Fatalf("%d %s", rec.Code, rec.Body.String())
-		}
-		if rec.Result().Header.Get("X-Reasoning-Included") != "" {
-			t.Fatalf("turn %d on a ChatGPT account was told x-reasoning-included by magpie", i)
-		}
-	}
-}
-
 // Over Codex's socket the header is read on the upgrade's reply alone:
 // the upgrade says it for a thread whose last turn went to a model that
 // counts every turn's reasoning, and a turn that finds magpie now says

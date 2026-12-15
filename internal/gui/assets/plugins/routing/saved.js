@@ -338,7 +338,7 @@
   let strip = null, stripBox = null;
   function drawPanel() {
     if (mode !== "panel") return;
-    const v = $("#view-agents");
+    const v = $("#view-panel");
     if (!v) return;
     const s = got[period];
     const was = stripBox && !stripBox.hidden;
@@ -682,7 +682,7 @@
     sync();
     // with the small cards away, only the Routing groups page shows it,
     // and with its panel away too, nothing does
-    if (!seen() || off() || (cardOff() && (panelOff() || !groupsShown())) || (typeof featuresOff !== "undefined" && (featuresOff.has("routing") || featuresOff.has("groups")))) return;
+    if (!seen() || off() || (cardOff() && (panelOff() || !groupsShown()))) return;
     read(period, force).catch(() => {});
   }
   // sync: Routing savings as the settings this view last read say

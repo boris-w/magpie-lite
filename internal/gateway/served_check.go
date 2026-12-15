@@ -3,8 +3,6 @@ package gateway
 import (
 	"cmp"
 	"context"
-	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,21 +37,6 @@ import (
 // accounts"), never as a verdict, and they say nothing when every
 // account is served the same lesser model.
 
-// servedModelHeaders are the headers the ChatGPT backend names the model
-// that ran a turn in, as Codex reads them.
-var servedModelHeaders = [...]string{"Openai-Model", "X-Openai-Model"}
-
-// servedHeader is the model h names as the one that ran the turn, "" for
-// none.
-func servedHeader(h http.Header) string {
-	for _, k := range servedModelHeaders {
-		if v := strings.TrimSpace(h.Get(k)); v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 // servedInEvent is the model a Responses stream event names in its
 // response's headers or, past that, its own, as Codex reads them
 // (response_model: the response's win); "" for none.
@@ -71,46 +54,6 @@ func servedInEvent(b []byte) string {
 		}
 	}
 	return ""
-}
-
-// chatGPTServed is the model the ChatGPT backend said it ran the call
-// ctx is for on: the header of the last try answered, when that try went
-// to the ChatGPT backend; "" otherwise.
-func chatGPTServed(ctx context.Context) string {
-	l := headerLogOf(ctx)
-	if l == nil {
-		return ""
-	}
-	base, err := url.Parse(provider.CodexBase)
-	if err != nil || base.Host == "" {
-		return ""
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for i := len(l.tries) - 1; i >= 0; i-- {
-		t := l.tries[i]
-		if t.status < 200 || t.status >= 300 || t.url == nil {
-			continue
-		}
-		if !strings.EqualFold(t.url.Host, base.Host) || !strings.HasPrefix(t.url.Path, base.Path) {
-			return "" // answered elsewhere
-		}
-		return servedHeader(t.got)
-	}
-	return ""
-}
-
-// servedFromHeader sets rec's Served to the model the ChatGPT backend's
-// header named, when that is another model than the one asked for and
-// the record doesn't name another already (the reply's own word on a
-// swap is never hidden).
-func servedFromHeader(ctx context.Context, rec *usage.Record) {
-	if rec.Model == "" || rec.Served != "" && usage.Swapped(rec.Model, rec.Served) {
-		return
-	}
-	if m := chatGPTServed(ctx); m != "" && usage.Swapped(rec.Model, m) {
-		rec.Served = m
-	}
 }
 
 // What the account rows say, read from the calls already made: no call

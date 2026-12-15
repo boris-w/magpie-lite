@@ -10,13 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,15 +45,7 @@ type Record struct {
 	// CallerIssuerID is the key CallerKeyID was issued under (an issued,
 	// short-lived key: access.IssueKey), whose limits count this call too.
 	CallerIssuerID string `json:"callerIssuerId,omitempty"`
-	// SessionProvider is the provider ID recorded by the agent. SessionAccount
-	// identifies the session's creator, not the account used for an API request.
-	// Neither field establishes an upstream route from today's configuration.
-	SessionProvider string `json:"session_provider,omitempty"`
-	SessionAccount  string `json:"session_account,omitempty"`
-	// SessionOfficialLogin marks a matched account's explicit official login
-	// metadata, not this call's endpoint or billing authentication.
-	SessionOfficialLogin bool   `json:"session_official_login,omitempty"`
-	Model                string `json:"model"` // the provider's model id
+	Model          string `json:"model"` // the provider's model id
 	// Requested is the model id the agent asked for (a magpie alias, a
 	// routing group, provider/model…), and Served the model the vendor's
 	// reply says answered, when it named one: a ledger to set beside the
@@ -252,10 +242,6 @@ type Record struct {
 	// Remote magpie provider there), Agent being the agent's on it; "" when
 	// no other magpie forwarded it (including direct LAN/container clients).
 	Via string `json:"via,omitempty"`
-	// Archive is where the request archive keeps the call, "<date>/<id>"
-	// (gateway/archive.go), when it was on: the Usage page reads it back
-	// by it long after Recent calls has let the call go (#447)
-	Archive string `json:"archive,omitempty"`
 	// Computer is the other computer the call was made on, by its id, for
 	// a call brought here by sync (#542); "" for one made here, as every
 	// call in usage.jsonl is
@@ -327,10 +313,6 @@ func (r Record) priceID() string {
 func Path() string { return filepath.Join(filepath.Dir(provider.Path()), "usage.jsonl") }
 
 var mu sync.Mutex
-
-// loads counts Load's reads of the whole log, for the tests: the ledger
-// reads the gateway's calls from its index instead.
-var loads int
 
 // Append writes one record. Errors are swallowed: accounting must never
 // break a call.
@@ -423,32 +405,6 @@ func (r Record) IsRejected() bool { return r.Rejected || r.Provider == "" && r.S
 // calls long past and none of them were magpie's to route.
 func (r Record) IsReported() bool { return r.Source == SourceReported }
 
-// Load streams complete records from the log. Historical request bodies are
-// not retained by a global cache after the caller finishes with this snapshot.
-func Load(since time.Time) []Record {
-	mu.Lock()
-	loads++
-	f, err := os.Open(Path())
-	mu.Unlock()
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	var out []Record
-	reader := bufio.NewReaderSize(f, 64<<10)
-	for {
-		b, err := reader.ReadBytes('\n')
-		if err != nil {
-			break
-		} // an unfinished line is left for the next read
-		var r Record
-		if json.Unmarshal(b, &r) == nil && !r.IsProbe() && (since.IsZero() || !r.Time.Before(since)) {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
 // Known is an agent as its requests name it.
 type Known struct {
 	ID    string
@@ -461,31 +417,14 @@ type Known struct {
 // agent's own description, so they are listed in one place only.
 var Agents func() []Known
 
-// PluginAgents lists the agents plugins add, which come and go as
-// plugins do; package agent sets it.
-var PluginAgents func() []Known
-
-var builtinAgents = sync.OnceValue(func() []Known {
+func knownAgents() []Known {
 	if Agents == nil {
 		return nil
 	}
 	return Agents()
-})
-
-// knownAgents are magpie's own agents, then those plugins add.
-func knownAgents() []Known {
-	own := builtinAgents()
-	if PluginAgents == nil {
-		return own
-	}
-	more := PluginAgents()
-	if len(more) == 0 {
-		return own
-	}
-	return append(slices.Clip(own), more...)
 }
 
-// IsAgent says whether id is an agent magpie knows, its own or a plugin's,
+// IsAgent says whether id is an agent magpie knows,
 // rather than the product name of some other client (Python-urllib).
 func IsAgent(id string) bool {
 	return slices.ContainsFunc(knownAgents(), func(k Known) bool { return k.ID == id || slices.Contains(k.Names, id) })
@@ -608,9 +547,6 @@ const (
 	All   Period = "all"
 )
 
-// Periods lists the windows in order.
-var Periods = []Period{Today, Week, Month, All}
-
 // CostAt is what the call costs at a price: at the tier its input reaches,
 // its 1-hour cache writes at theirs, and at the hour it was made (an
 // off-peak price doubles at peak, Price.In). A reported call that said
@@ -668,18 +604,8 @@ type Totals struct {
 	// DecodeN is how many replies DecodeMs and DecodeOut are of: the ones
 	// whose speed was measured, which a speed is shown with, so a group of
 	// 260 calls whose speed is one reply's says so (Fallmonkey on Discord)
-	DecodeN int `json:"decode_n,omitempty"`
-	// FloorOut tokens over FloorMs are the least FloorN replies read from a
-	// session file wrote at, those whose speed wasn't measured (Row.Floor):
-	// what a group shows, as "≥", beside how many it is of, after its
-	// measured speed when it has one. They are never in Speed.
-	FloorOut int   `json:"floor_out,omitempty"`
-	FloorMs  int64 `json:"floor_ms,omitempty"`
-	FloorN   int   `json:"floor_n,omitempty"`
-	// Rates are the DecodeN replies' speeds and the FloorN floors one by
-	// one, what Speed and Floor take the median of; nil for none
-	// (speed_rank.go)
-	Rates *Rates `json:"rates,omitempty"`
+	DecodeN int    `json:"decode_n,omitempty"`
+	Rates   *Rates `json:"rates,omitempty"`
 	// UpBytes, DownBytes and ImageFilesSaved are the rows' own summed
 	// (Record.UpBytes …): what went up to the vendors and came back, of
 	// the rows that kept it; none when no row did
@@ -762,19 +688,6 @@ func (t Totals) Speed() float64 {
 		return 0
 	}
 	return t.Rates.Speed.median()
-}
-
-// Floor is the least the replies whose speed wasn't measured wrote at, in
-// tokens a second (Row.Floor): the median of the replies' own floors, as
-// Speed is, 0 for none.
-func (t Totals) Floor() float64 {
-	switch {
-	case t.FloorN == 1 && t.FloorMs > 0:
-		return float64(t.FloorOut) / (float64(t.FloorMs) / 1000)
-	case t.Rates == nil:
-		return 0
-	}
-	return t.Rates.Floor.median()
 }
 
 // A reply's speed is its output tokens over its decode window, the ms
@@ -985,36 +898,6 @@ func (r Record) cacheUnknownIn() int {
 	return r.Input + r.CacheRead + r.CacheWrite
 }
 
-// HitRate is the share of the prompt read from the cache, of the calls
-// whose vendor counted it; false when none did (#3464).
-func (t Totals) HitRate() (float64, bool) {
-	p := t.Input + t.CacheRead + t.CacheWrite - t.CacheUnknown
-	if p <= 0 {
-		return 0, false
-	}
-	return float64(t.CacheRead) / float64(p), true
-}
-
-// HitPct is a hit rate (0 to 1) as a percent, whole unless rounding would
-// say 100% or 0% of a prompt not all or none cached, then to one or two
-// decimals (ZhangXiaof48473 on X); the GUI's hitPct says it the same way.
-func HitPct(h float64) string {
-	s, v := "", 0.0
-	for d := 0; d <= 2; d++ {
-		s = strconv.FormatFloat(100*h, 'f', d, 64)
-		if v, _ = strconv.ParseFloat(s, 64); h <= 0 || h >= 1 || (v > 0 && v < 100) {
-			break
-		}
-	}
-	switch {
-	case h < 1 && v >= 100:
-		s = "99.99"
-	case h > 0 && v <= 0:
-		s = "0.01"
-	}
-	return s + "%"
-}
-
 func (t *Totals) add(r Record, price *catalog.Price) { t.addFrom(Row{Record: r}, price) }
 
 // addFrom is add for a ledger row, whose speed is told as Row.Decode tells
@@ -1080,18 +963,6 @@ func (t *Totals) count(r Record) {
 		t.Retried++
 	}
 }
-
-// TriedOnly is whether r is a try that failed and handed its request on
-// with nothing billed: a row of its own on the Requests page, with its
-// status and the vendor's words (Dazzle_sys on X), but no call, no model
-// a session went through and nothing spent.
-func (r Record) TriedOnly() bool {
-	return r.HandedOn && r.Input+r.Output+r.CacheRead+r.CacheWrite == 0
-}
-
-// LostRequest is whether r ends a request the agent got an error for: a
-// failed row that no later try took over from.
-func (r Record) LostRequest() bool { return r.Failed() && !r.HandedOn }
 
 // FailedTry is whether a try of r's request failed: r failed (whether the
 // agent got the error or a later try took over), or r answered after a
@@ -1227,24 +1098,6 @@ func Summarize(p Period) Summary {
 	return indexedSummary(p, localNow())
 }
 
-func summarize(p Period, now time.Time, recs []Record) Summary {
-	var first time.Time
-	keys := map[string]bool{}
-	for _, r := range recs {
-		if !r.IsRejected() && (first.IsZero() || r.Time.Before(first)) {
-			first = r.Time
-		}
-		if r.ProviderKeyID != "" {
-			keys[r.Provider] = true
-		}
-	}
-	return summarizeFrom(p, now, first, keys, func(fn func(Record)) {
-		for _, r := range recs {
-			fn(r)
-		}
-	})
-}
-
 func summarizeFrom(p Period, now time.Time, first time.Time, historicalKeys map[string]bool, read func(func(Record))) Summary {
 	u := newSummaryRun(p, now, first, historicalKeys)
 	hosts := newSummaryHosts()
@@ -1261,137 +1114,44 @@ func summarizeFrom(p Period, now time.Time, first time.Time, historicalKeys map[
 // process — at its start, where a record is written only once it is answered.
 var seen sync.Map // agent id → time.Time
 
-// Via is where the gateway sent a session's calls: one model at one
-// reasoning effort, how often and how much.
-type Via struct {
-	Provider string    `json:"provider"`
-	Model    string    `json:"model"`
-	Effort   string    `json:"effort,omitempty"`
-	Calls    int       `json:"calls"`
-	Tokens   int       `json:"tokens"` // in and out, as Totals counts them
-	Last     time.Time `json:"last"`
-	// Credits are what Credited of the calls cost in the plan's own
-	// credits, as their replies said (Record.Credits)
-	Credits  float64 `json:"credits,omitempty"`
-	Credited int     `json:"credited,omitempty"`
-}
-
-// Vias is what the gateway sent each session's calls to since a time, by
-// agent id and the session's id ("codex|<id>"), the most calls first.
-func Vias(since time.Time) ViaIndex {
-	return cachedVias(since)
-}
-
 // LogVersion is a number for the log as it stands, which changes when a
 // call is written to it, and whether there is one: a synthetic log
 // (LogCalls), or one not read to its end, has none; no log yet is one. The Sessions page
 // keys an unchanged list on it.
 func LogVersion() (uint64, bool) {
-	if LogCalls != nil {
-		return 0, false
-	}
 	s := readLogSnapshot()
 	return s.version, s.info == nil || s.complete()
-}
-
-// A provider renamed since is listed by the id it has now (renames): the
-// Sessions tab named a renamed one by its old id (cybercaius).
-func buildVias(snapshot *logSnapshot, since time.Time, renames provider.Renames) *viaLists {
-	counted := map[string]viaAcc{}
-	countVias(snapshot.blocks, since, renames, nil, counted, keptStrings{})
-	return listedVias(&viaLists{m: map[string][]Via{}, first: map[string]time.Time{}}, counted)
-}
-
-// viaAcc is one session's lists as counted, in the order its calls first
-// named each, and when its first call was.
-type viaAcc struct {
-	vs    []Via
-	first time.Time
-}
-
-// countVias counts blocks' calls into own, a session's counts begun from
-// a copy of base's: base is never written.
-func countVias(blocks []*rowChunk, since time.Time, renames provider.Renames, base, own map[string]viaAcc, keep keptStrings) {
-	visitBlocks(blocks, since, func(r Record) {
-		if r.IsRejected() || r.IsReported() || r.Session == "" || r.Model == "" {
-			return
-		}
-		if r.TriedOnly() {
-			return
-		}
-		r.Provider, r.Model, r.Effort = keep.of(renames.Of(r.Provider, r.Time)), keep.of(r.Model), keep.of(r.Effort)
-		k := ReportedAs(r.Agent) + "|" + r.Session
-		a, seen := own[k]
-		if !seen {
-			if b, ok := base[k]; ok {
-				a, seen = viaAcc{vs: slices.Clone(b.vs), first: b.first}, true
-			}
-		}
-		if !seen || r.Time.Before(a.first) {
-			a.first = r.Time
-		}
-		vs := a.vs
-		i := slices.IndexFunc(vs, func(v Via) bool { return v.Provider == r.Provider && v.Model == r.Model && v.Effort == r.Effort })
-		if i < 0 {
-			vs, i = append(vs, Via{Provider: r.Provider, Model: r.Model, Effort: r.Effort}), len(vs)
-		}
-		vs[i].Calls++
-		vs[i].Tokens += r.Input + r.Output
-		if r.Credits != nil {
-			vs[i].Credits += *r.Credits
-			vs[i].Credited++
-		}
-		if r.Time.After(vs[i].Last) {
-			vs[i].Last = r.Time
-		}
-		a.vs = vs
-		own[k] = a
-	})
-}
-
-// listedVias is lists with each session counted in counted listed in
-// place of its own, the most calls first; lists itself is not written.
-func listedVias(lists *viaLists, counted map[string]viaAcc) *viaLists {
-	if len(counted) == 0 {
-		return lists
-	}
-	out := &viaLists{m: maps.Clone(lists.m), first: maps.Clone(lists.first)}
-	for k, a := range counted {
-		vs := slices.Clone(a.vs)
-		sort.SliceStable(vs, func(i, j int) bool { return vs[i].Calls > vs[j].Calls })
-		out.m[k], out.first[k] = vs, a.first
-	}
-	return out
 }
 
 // Saw notes a request from an agent arriving now.
 func Saw(agent string) { seen.Store(agent, time.Now()) }
 
-// LastSeen is when a request from the agent last reached the gateway: this
-// process's own, else the newest in the log's last stretch. Zero if none.
-func LastSeen(agent string) time.Time {
-	var last time.Time
-	if t, ok := seen.Load(agent); ok {
-		last = t.(time.Time)
-	}
+// loads counts Load's reads of the whole log, for the tests: the ledger
+// reads the gateway's calls from its index instead.
+var loads int
+
+// Load streams complete records from the log. Historical request bodies are
+// not retained by a global cache after the caller finishes with this snapshot.
+func Load(since time.Time) []Record {
 	mu.Lock()
-	defer mu.Unlock()
+	loads++
 	f, err := os.Open(Path())
+	mu.Unlock()
 	if err != nil {
-		return last
+		return nil
 	}
 	defer f.Close()
-	const tail = 256 << 10
-	if st, err := f.Stat(); err == nil && st.Size() > tail {
-		f.Seek(st.Size()-tail, 0)
-	}
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	for sc.Scan() {
+	var out []Record
+	reader := bufio.NewReaderSize(f, 64<<10)
+	for {
+		b, err := reader.ReadBytes('\n')
+		if err != nil {
+			break
+		} // an unfinished line is left for the next read
 		var r Record
-		if json.Unmarshal(sc.Bytes(), &r) == nil && r.Agent == agent && r.Via == "" && !r.IsProbe() && r.Time.After(last) {
-			last = r.Time
+		if json.Unmarshal(b, &r) == nil && !r.IsProbe() && (since.IsZero() || !r.Time.Before(since)) {
+			out = append(out, r)
 		}
 	}
-	return last
+	return out
 }

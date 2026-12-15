@@ -7,12 +7,8 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -242,66 +238,5 @@ func TestHEICUnconvertedGoesAsItCame(t *testing.T) {
 	out := heicAsJPEG(provider.Chat, body(opaque))
 	if _, mime := sentImage(t, "", gjson.GetBytes(out, "messages.0.content.0.image_url").Str); mime != "image/jpeg" {
 		t.Fatalf("the next turn sent %s", mime)
-	}
-}
-
-// The HEIC reaches a plugin's fetch as JPEG (WorkBuddy's DeepSeek is
-// served by its plugin): through serve, whether the client's API is the
-// plugin's or is translated to it.
-func TestHEICReachesPluginAsJPEG(t *testing.T) {
-	t.Setenv("FAKE_SEES", "1")
-	var mu sync.Mutex
-	var seen [][]byte
-	pid := besideFake(t, "fakeco", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		seen = append(seen, b)
-		mu.Unlock()
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, `data: {"id":"c1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"a bridge"},"finish_reason":null}]}`+"\n\n")
-		io.WriteString(w, `data: {"id":"c1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
-	}))
-	opaque := heicFixture(t, "opaque.heic")
-	h := New().Handler()
-	for _, c := range []struct{ path, body string }{
-		{"/v1/chat/completions", `{"model":"` + pid + `/fake-sees","stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"what is it"},{"type":"image_url","image_url":{"url":"data:image/heic;base64,` + opaque + `"}}]}]}`},
-		{"/v1/messages", `{"model":"` + pid + `/fake-sees","max_tokens":100,"messages":[{"role":"user","content":[{"type":"text","text":"what is it"},{"type":"image","source":{"type":"base64","media_type":"image/heic","data":"` + opaque + `"}}]}]}`},
-	} {
-		mu.Lock()
-		seen = nil
-		mu.Unlock()
-		req := httptest.NewRequest("POST", c.path, strings.NewReader(c.body))
-		req.Header.Set("Authorization", "Bearer magpie")
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		if rec.Code != 200 {
-			t.Fatalf("%s: %d %s", c.path, rec.Code, rec.Body.String())
-		}
-		mu.Lock()
-		if len(seen) != 1 {
-			mu.Unlock()
-			t.Fatalf("%s: the plugin's fetch was asked %d times", c.path, len(seen))
-		}
-		sent := seen[0]
-		mu.Unlock()
-		if mayHoldHEIC(sent) {
-			t.Fatalf("%s: the plugin was sent the HEIC", c.path)
-		}
-		url := ""
-		gjson.GetBytes(sent, "messages").ForEach(func(_, m gjson.Result) bool {
-			m.Get("content").ForEach(func(_, part gjson.Result) bool {
-				if u := part.Get("image_url.url"); u.Exists() {
-					url = u.Str
-				}
-				return true
-			})
-			return true
-		})
-		if url == "" {
-			t.Fatalf("%s: no image reached the plugin: %.300s", c.path, sent)
-		}
-		if _, mime := sentImage(t, "", url); mime != "image/jpeg" {
-			t.Fatalf("%s: the plugin got %s", c.path, mime)
-		}
 	}
 }

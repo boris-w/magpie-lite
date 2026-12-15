@@ -3,15 +3,11 @@
 // computer at /mcp/magpie/hub/dsh, and the Library had no dsh to tick a
 // server for. An agent on another computer that connected to the router
 // (remote_agents.go, AgentView.remote) is a chip on each server row, in
-// gateway mode and with no agent here alike, its tip saying where it is;
+// with no clients installed here. Its tooltip says where it is.
 // a click posts servers/agents with it, a server kept direct is blocked
-// for it, and By agent lists it. This computer's own agents stay unshown
-// in gateway mode, in By agent too, and the tabs stay Instructions, MCP
-// and Skills. 五斤二十一 on Discord: a client that tried every agent's
+// for it, and By agent lists it.
 // address left a chip of each for good; By agent's Remove on its row
 // posts servers/forget-remote, and its row and chips go. In every
-// language, both engines, at 1100px (no agents here) and 420px (gateway
-// mode): no sideways scroll.
 // No backend: the API is faked here.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
@@ -26,13 +22,12 @@ const DSH = { id: "dsh", name: "DeepSeek Harness", icon: "deepseek-color", mcp: 
 const fixture = (st) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
   mcpHub: true, hubPath: "/mcp/magpie/hub/",
-  // in gateway mode this computer's agents are there, and not shown
-  agents: [...(st.gateway ? [{ id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude.json`, hub: "on" }] : []), ...(st.removed ? [] : [DSH])],
-  instructions: { agents: [], sets: [] }, foundSkills: [], skills: [], problems: [], foundServers: [], projects: [],
+  agents: st.removed ? [] : [DSH],
+  foundSkills: [], skills: [], problems: [], foundServers: [], projects: [],
   servers: [
     { name: "notes", transport: "stdio", command: "uvx", args: ["notes-mcp"], agents: st.removed ? [] : st.notes },
     { name: "web", transport: "http", url: "https://mcp.example.net/web", agents: st.removed ? [] : st.web },
-    { name: "kept", transport: "stdio", command: "kept-mcp", hub: "direct", agents: st.gateway ? ["claude"] : [] },
+    { name: "kept", transport: "stdio", command: "kept-mcp", hub: "direct", agents: [] },
   ],
 });
 
@@ -69,7 +64,6 @@ function server(lang, st) {
       const names = req.postDataJSON().names;
       return json({ servers: Object.fromEntries(names.map((n) => [n, { state: "ok", tools: 2 }])) });
     }
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
@@ -107,7 +101,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await t.test(`${lang} ${width}px`, async () => {
         const w = (key, vars) => tr(lang, key, vars);
         const gateway = width < 800;
-        const where = gateway ? "gateway mode" : "no agents here";
+        const where = gateway ? "narrow" : "wide";
         const st = { gateway, notes: ["dsh"], web: [], sent: [], forgot: [] };
         const errors = [];
         const ctx = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
@@ -123,7 +117,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await v.locator(".lib-server").first().waitFor();
 
         // still the page of a magpie with no agent of its own
-        assert.deepEqual((await v.locator(".lib-tabs .opt").allTextContents()).map((x) => x.trim().replace(/ · \d+$/, "")), [w("Instructions"), w("Memory"), w("MCP servers"), w("Skills")], `${where}: the tabs`);
+        assert.deepEqual((await v.locator(".lib-tabs .opt").allTextContents()).map((x) => x.trim().replace(/ · \d+$/, "")), [w("MCP servers"), w("Skills")], `${where}: the tabs`);
         assert.equal(await v.locator('.lib-ag[data-agent="claude"]').count(), 0, `${where}: this computer's agent is shown`);
 
         // its chip on each row, lit where it has the server

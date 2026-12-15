@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -120,65 +119,6 @@ func TestFoundGroupListedByItsModelsID(t *testing.T) {
 		if g.ID == "mine" && !slices.Equal(g.Members, []string{"a/x", "group/auto-claude-opus-5-5"}) {
 			t.Errorf("stored members: %v", g.Members)
 		}
-	}
-}
-
-// "auto" is no new provider's id: auto/<model> names found groups. One
-// the user saved before keeps its models: while it is there, auto/<x> is
-// its model x, and found groups are listed by their old ids.
-func TestProviderNamedAuto(t *testing.T) {
-	autoRefHome(t)
-	if err := Save(Provider{ID: "auto", Name: "Auto", Key: "k", Chat: "http://127.0.0.1:1/v1", Models: []string{"y"}}); !errors.Is(err, errAutoID) {
-		t.Fatalf("a new provider named auto: %v", err)
-	}
-	if err := Rename("a", "auto"); !errors.Is(err, errAutoID) {
-		t.Fatalf("renaming a provider to auto: %v", err)
-	}
-	if PluginID("auto") != "auto-plugin" || PluginID("group") != "group-plugin" {
-		t.Errorf("plugin ids: %q %q", PluginID("auto"), PluginID("group"))
-	}
-
-	// one in providers.json from before
-	raw, err := os.ReadFile(Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := strings.Replace(string(raw), `"providers": [`, `"providers": [{"id": "auto", "name": "Auto", "key": "k", "chat": "http://127.0.0.1:1/v1", "models": ["claude-opus-5.5", "y"]},`, 1)
-	if s == string(raw) {
-		t.Fatalf("providers.json: %s", raw)
-	}
-	if err := os.WriteFile(Path(), []byte(s), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Find("auto"); err != nil {
-		t.Fatal(err)
-	}
-	if AutoRefsOn() {
-		t.Fatal("auto/<model> still names found groups beside a provider called auto")
-	}
-	for _, id := range []string{"auto/y", "auto/claude-opus-5.5"} {
-		p, m, ok := Resolve(id)
-		if !ok || p.ID != "auto" || m != strings.TrimPrefix(id, "auto/") {
-			t.Errorf("Resolve(%q) = %q %q %v: not the auto provider's model", id, p.ID, m, ok)
-		}
-		if CanonicalRef(id) != id {
-			t.Errorf("CanonicalRef(%q) = %q", id, CanonicalRef(id))
-		}
-	}
-	var listed []string
-	for _, e := range Catalog() {
-		if e.Group != "" {
-			listed = append(listed, e.ID)
-		}
-	}
-	if !slices.Contains(listed, "group/auto-claude-opus-5-5") || slices.ContainsFunc(listed, func(id string) bool { return strings.HasPrefix(id, AutoPrefix) }) {
-		t.Errorf("groups listed beside the auto provider: %v", listed)
-	}
-	// still the user's to save
-	p, _ := Find("auto")
-	p.Name = "Mine"
-	if err := Save(*p); err != nil {
-		t.Errorf("saving the stored auto provider: %v", err)
 	}
 }
 

@@ -131,30 +131,3 @@ func labKinEfforts(all map[string]mdProvider) {
 		}
 	}
 }
-
-// Describe is a model a vendor or an account lists by id, described as
-// models.dev knows it on any host — most providers' word, else its lab's —
-// for a list that has it where the provider's own catalog doesn't: its
-// window, reply limit, thinking, levels, images and release. name is the
-// list's own, kept when it gives one. It has no price: a lab gives none,
-// and another host's isn't this one's.
-func Describe(id, name string) Model {
-	load()
-	m := Model{ID: id, Name: strings.TrimSpace(name)}
-	if m.Name == "" || m.Name == id {
-		m.Name = id
-		if n := NameFor(id); n != "" {
-			m.Name = n
-		}
-	}
-	m.Context, m.Output = ContextOf(id), OutputOf(id)
-	m.Efforts = EffortsOf(id)
-	m.Reasoning = Thinks(id) || len(m.Efforts) > 0
-	m.Images = SeesImages(id)
-	if x, ok := lookup(id, labs); ok {
-		m.ImageInput = imageInput(x.Modalities.Input)
-		m.Released, m.Temperature = x.ReleaseDate, x.Temperature
-		m.InputModalities, m.OutputModalities = Kinds(x.Modalities.Input), Kinds(x.Modalities.Output)
-	}
-	return m
-}

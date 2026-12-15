@@ -109,7 +109,7 @@ func TestProviderDetect(t *testing.T) {
 		t.Fatalf("kept %q", got)
 	}
 	p, _ := provider.Find("relay")
-	info := providerInfo(*p, nil)
+	info := providerInfo(*p)
 	for _, m := range info.Models {
 		if want := map[string]string{"m": "anthropic"}[m.ID]; m.API != want {
 			t.Fatalf("%s told api %q", m.ID, m.API)

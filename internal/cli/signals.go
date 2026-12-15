@@ -1,22 +1,17 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/signal"
-	"sync"
 	"sync/atomic"
 	"syscall"
-	"time"
 
 	"github.com/yetone/magpie/internal/applog"
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/redact"
-	"github.com/yetone/magpie/internal/sessions"
 )
 
 // endProbesOnSignal: the probes magpie asks a CLI with lead a session of
@@ -64,32 +59,7 @@ func finishSignalGateway(s os.Signal) {
 	provider.FlushServed() // a gateway's last answers, noted and not yet written
 	gateway.FlushSticks()  // and who answered which conversation
 	redact.FlushSent()     // and how each text it sent was masked
-	// and the session index, or the next start reads every
-	// file a scan read since the last save again
-	savedWithin(sessionsSaved, saveOnSignal)
 	die(s)
-}
-
-// saveOnSignal bounds how long a signal waits for the session index to be
-// written: a long history's takes a second or two, and a signal is asked to
-// end magpie now.
-var saveOnSignal = 5 * time.Second
-
-// hostsOnSignal bounds how long a signal waits for the plugin hosts to
-// end: past the 15s EndHosts lets a host renewing a sign-in finish.
-var hostsOnSignal = 20 * time.Second
-
-// sessionsSaved is sessions.Saved; a var so tests can hold it.
-var sessionsSaved = sessions.Saved
-
-// savedWithin runs save and waits for it up to d.
-func savedWithin(save func(), d time.Duration) {
-	done := make(chan struct{})
-	go func() { save(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(d):
-	}
 }
 
 // caught are the signals endProbesOnSignal asked for; onSignal is where
@@ -108,7 +78,6 @@ var die = func(s os.Signal) {
 	// the plugin hosts it started end with it, as at any exit (#7146):
 	// one renewing a sign-in is given the time EndHosts gives it, and
 	// one past that is killed with what it started
-	savedWithin(plugin.EndHosts, hostsOnSignal)
 	applog.Ended(fmt.Sprintf("signal %v", s)) // the app's run, when this is one
 	raise(s)
 	code := 1
@@ -137,25 +106,5 @@ func ownSignals() {
 	}
 }
 
-// leaveSignals hands every signal endProbesOnSignal asked for back, for a
-// command that starts no probe and ends on each its own way.
-func leaveSignals() {
-	if onSignal != nil {
-		signal.Stop(onSignal)
-	}
-}
-
 // interrupts counts the commands ending themselves on Ctrl+C.
 var interrupts atomic.Int32
-
-// interruptContext is signal.NotifyContext(…, os.Interrupt), for a command
-// that ends itself on Ctrl+C rather than being ended by it.
-func interruptContext() (context.Context, context.CancelFunc) {
-	interrupts.Add(1)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	var once sync.Once
-	return ctx, func() {
-		stop()
-		once.Do(func() { interrupts.Add(-1) })
-	}
-}

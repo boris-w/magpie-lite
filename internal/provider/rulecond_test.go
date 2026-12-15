@@ -232,34 +232,6 @@ func TestParseCond(t *testing.T) {
 	}
 }
 
-// when= reads as ParseRule's other words do, and Line writes it back.
-func TestParseRuleWhen(t *testing.T) {
-	g := Group{ID: "g:r", Members: []string{"a/m", "b/big"}}
-	r, _, _, err := ParseRule(g, RuleWords(`use=big when="effort is not off" when="message contains run the tests" when=subagent tokens=10k`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []Cond{{"effort", "not", "off"}, {"message", "contains", "run the tests"}, {"subagent", "is", ""}}
-	if r.Use != "b/big" || r.Tokens != 10000 || !slices.Equal(r.Where, want) {
-		t.Fatalf("%+v", r)
-	}
-	line := r.Line()
-	if line != `use=b/big tokens=10000 when="effort is not off" when="message contains run the tests" when=subagent` {
-		t.Errorf("line %q", line)
-	}
-	back, _, _, err := ParseRule(g, RuleWords(line))
-	if err != nil || !slices.Equal(back.Where, want) {
-		t.Errorf("read back: %+v %v", back.Where, err)
-	}
-	if _, _, _, err := ParseRule(g, RuleWords(`pause=m when="message contains x"`)); err == nil {
-		t.Error("a pause on a message")
-	}
-	p, _, _, err := ParseRule(g, RuleWords(`pause=m when="agent is not codex"`))
-	if err != nil || !p.Pause || len(p.Where) != 1 {
-		t.Errorf("a pause on agents: %+v %v", p, err)
-	}
-}
-
 // Conditions shows each as a list and a trace do.
 func TestWhereConditions(t *testing.T) {
 	r := Rule{Use: "a/m", Where: []Cond{{"tokens", "lt", "20000"}, {"effort", "not", "off"}, {"agent", "not", "codex,opencode"}, {"subagent", "not", ""}, {"message", "excludes", "x"}, {"system", "matches", "^你是"}, {"last", "starts", "正在"}}}

@@ -8,10 +8,8 @@
 // always shown. app.js imports this when Settings draws, so it weighs
 // nothing on the core.
 import "./navorder.js";
-import "./guideback.js";
 const navPagesOf = (nav) => [...nav.querySelectorAll(":scope > button[data-view]")]
-  .filter((b) => !gatewayHides(b.dataset.view) && !featureHides(b))
-  .map((b) => ({ v: b.dataset.view, name: (b.querySelector("span[data-t]") || b.querySelector("span"))?.textContent || b.textContent.trim(), plugin: "pluginPage" in b.dataset }));
+  .map((b) => ({ v: b.dataset.view, name: (b.querySelector("span[data-t]") || b.querySelector("span"))?.textContent || b.textContent.trim() }));
 
 function navPagesSave(k, list) {
   try {
@@ -19,8 +17,7 @@ function navPagesSave(k, list) {
     else localStorage.removeItem("magpie.nav" + k);
   } catch { /* not kept */ }
   navHides();
-  if (offView(view) !== view) show(offView(view));
-  else if (!sideNav()) slide($("#nav"), "nav");
+  if (!sideNav()) slide($("#nav"), "nav");
   navSubsAt = "";
   navSubs();
   window.renderNavPages();
@@ -75,13 +72,10 @@ function navPagesMenu(anchor) {
       focus(p.v);
     };
     hoverFocus(r);
-    // a plugin's page keeps its place in the Plugins group (pluginpages.js)
-    if (!p.plugin) {
       r.dataset.moves = "";
       r.append(el("span", "grip"));
       r.setAttribute("aria-description", t("Drag to reorder · Alt+↑/↓ to move"));
       r.onpointerdown = (e) => dragRows(e, r, r, list, movable(), (to) => move(p.v, to));
-    }
     return r;
   };
   const draw = () => {
@@ -109,8 +103,6 @@ function navPagesMenu(anchor) {
 }
 
 window.renderNavPages = function () {
-  window.guideBack(); // Get started, beside these (guideback.js)
-  window.panelArtBack?.(); // the panel's artifacts, by the tray's options (plugins/library/panelart.js)
   const row = $("#navPagesRow"), nav = $("#nav");
   if (!row) return;
   // only a window has a sidebar: the panel has no #nav (#6139)

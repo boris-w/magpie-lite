@@ -46,59 +46,6 @@ const spellingCatalog = `{
   }}
 }`
 
-// A model models.dev lists under another spelling alone has its window,
-// reply limit and levels: the one its spelling (SameModel) folds into, as
-// most entries spell it. A different model (-pro-max, -mini, another
-// version, a four-digit release) folds into nothing it lists.
-func TestOtherSpellingLimits(t *testing.T) {
-	writeCatalog(t, spellingCatalog)
-	for _, c := range []struct {
-		id          string
-		window, out int
-	}{
-		// the report: Ark's id for kimi-k3.1-pro
-		{"kimi-k3-1-pro-261024", 1048576, 1048576},
-		{"volcengine/kimi-k3-1-pro-261024", 1048576, 1048576},
-		{"Kimi-K3.1-Pro-20261024", 1048576, 1048576},
-		// listed as given: Venice's own word, not the other spelling's
-		{"kimi-k3-1-pro", 1000000, 131072},
-		{"kimi-k3.1-pro", 1048576, 1048576},
-		// near misses keep their own, or none
-		{"kimi-k3-1-pro-max-261024", 524288, 65536},
-		{"kimi-k3-1-mini-261024", 262144, 32768},
-		{"kimi-k3-1-pro-mini-261024", 0, 0},
-		{"kimi-k3-2-pro-261024", 2097152, 262144},
-		{"kimi-k3-3-pro-261024", 0, 0},
-		{"kimi-k3-pro-261024", 0, 0},
-		{"kimi-k3-1-261024", 0, 0},
-		{"kimi-k3-1-pro-highspeed-261024", 1048576, 1048576},
-		{"kimi-k3-1-pro-2610", 0, 0},   // a four-digit release is a model of its own
-		{"kimi-k3-1-pro-261324", 0, 0}, // no month 13: not a date
-		{"kimi-k3-1-pro-fast-261024", 0, 0},
-	} {
-		if got := ContextOf(c.id); got != c.window {
-			t.Errorf("ContextOf(%q) = %d, want %d", c.id, got, c.window)
-		}
-		if got := OutputOf(c.id); got != c.out {
-			t.Errorf("OutputOf(%q) = %d, want %d", c.id, got, c.out)
-		}
-	}
-	if got := strings.Join(EffortsOf("kimi-k3-1-pro-261024"), ","); got != "low,high" {
-		t.Errorf("EffortsOf = %q, want low,high", got)
-	}
-	if !Knows("kimi-k3-1-pro-261024") {
-		t.Error("Knows: the other spelling is a model models.dev knows")
-	}
-	// the usage report sends only an id models.dev knows as written
-	if KnowsAsWritten("kimi-k3-1-pro-261024") || !KnowsAsWritten("kimi-k3.1-pro") || !KnowsAsWritten("kimi-k3-1-pro") {
-		t.Error("KnowsAsWritten took another spelling")
-	}
-	// the id itself is kept: only what is known of it is borrowed
-	if got := NameOf("kimi-k3-1-pro-261024"); got != "" {
-		t.Errorf("NameOf = %q: the other spelling's name stands for a dated id", got)
-	}
-}
-
 // A price is never borrowed by another spelling: neither the maker's nor
 // another host's prices Ark's dated id.
 func TestOtherSpellingIsNotPriced(t *testing.T) {

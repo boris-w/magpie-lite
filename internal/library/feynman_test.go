@@ -21,7 +21,6 @@ func TestFeynmanTarget(t *testing.T) {
 	write(t, filepath.Join(h, "bin", "feynman.cmd"), "@exit /b 0\r\n")
 	tg := targetByID("feynman")
 	if tg == nil || tg.MCP == nil || tg.MCP.Path != filepath.Join(d, "mcp.json") || tg.MCP.Format != fmtPiNative ||
-		tg.Instructions != filepath.Join(d, "AGENTS.md") || tg.Override != filepath.Join(d, "AGENTS.override.md") ||
 		tg.Skills != filepath.Join(d, "skills") || !tg.readsSharedDir() {
 		t.Fatalf("%+v", tg)
 	}

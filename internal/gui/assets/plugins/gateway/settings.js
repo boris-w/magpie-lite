@@ -212,7 +212,7 @@ function corsSays(m) {
 }
 function renderCORS(s) {
   renderWebPage(); // Browser access, the section under this one
-  if (!gatewayOnly) renderRemote(); // Another magpie, under that
+   // Another magpie, under that
   const box = $("#corsList");
   box.replaceChildren();
   const origins = s.corsOrigins || [];
@@ -649,34 +649,12 @@ function mcpFar(s) {
 function mcpLan() {
   try { return (localStorage.getItem("magpie.mcpWhere") || (web ? "lan" : "this")) === "lan"; } catch { return web; }
 }
-// mcpBase: the gateway's address for Settings' MCP servers; "" when there
+// mcpBase: the gateway's address for the MCP router; "" when there
 // is no far address, and mcpAddress goes on as before
 function mcpBase(s) {
   const far = mcpFar(s);
   return far && (mcpLan() ? far.url : s.gateway || providers?.gateway?.url || `http://127.0.0.1:${s.port || 3425}`);
 }
-// mcpWhere: the This computer / far address switch beside an MCP server's
-// address, none while there is only one; redo draws the page again
-function mcpWhere(s, redo) {
-  const far = mcpFar(s);
-  return far ? [segs([["this", t("This computer")], ["lan", far.who]], mcpLan() ? "lan" : "this", (v) => { keepPick("magpie.mcpWhere", v); redo(); })] : [];
-}
-// mcpRows: Image recognition's and Image generation's MCP servers, each with
-// its address (mcpWhere's pick); Settings › Models, under the image rows
-function mcpRows(s, box) {
-  // both as the gateway's MCP servers, for an agent with no Library (JonahFu on X)
-  const mcpRow = (id, path, name, sub) => {
-    const url = mcpAddress(s, path), r = el("div", "row pref"), who = el("div", "who"), val = el("div", "val");
-    who.append(el("div", "name", name), el("div", "sub", sub));
-    val.append(...mcpWhere(s, renderSettings), el("code", "", url), copyBtn(url, t("Address")));
-    r.append(who, val);
-    r.id = id;
-    box.append(r);
-  };
-  mcpRow("visionMcpRow", "/mcp/magpie/vision", t("Image recognition MCP server"), t("Agents can add image recognition as an MCP server (Streamable HTTP) with one analyze_image tool, which reads an image with the Image recognition model from a file path, a URL or a data URL. From another computer, send a gateway key as Authorization: Bearer <key> and the image as a URL or data URL."));
-  mcpRow("imageMcpRow", "/mcp/magpie/image", t("Image generation MCP server"), t("Agents can add image generation as an MCP server (Streamable HTTP) with generate_image, generate_video and generation_result tools, which draw with the Image generation model. An image comes back in the answer and at a URL kept for an hour, a video at a URL; nothing is saved in the agent's project. From another computer, send a gateway key as Authorization: Bearer <key>."));
-}
-// the line was drawn from boot.js before this script came
 if (sideGwAt) renderSideGw();
 // sideGwRead: the line read from /api/providers, while there is a sidebar
 // and it has only boot.js's address (moved here from app.js for the core's
@@ -969,76 +947,4 @@ function renderWebPage(asked) {
     }
   }
   box.replaceChildren(...rows);
-}
-
-// renderRemote: Another magpie, a magpie on a server (magpie daemon install
-// --web, magpie web, or an app's Browser access) opened in a window of the
-// app's own (xuanwo on X: its routing and usage, read from the desktop).
-// The window is that magpie's web page, signed in with the key in its link
-// as a browser is; the app checks the key before opening it and keeps the
-// address and key on this computer alone (remote.go). The key is never
-// read back into the page. The app's windows alone draw it.
-let remoteState = null, remoteDraft = { url: null, key: "" };
-function remoteSays(m) {
-  let x;
-  if (/^type the other magpie's address/.test(m)) return t("Type the other magpie’s address");
-  if (/^type that magpie's key/.test(m)) return t("Type that magpie’s key: the k= in the link it printed, or its MAGPIE_WEB_KEY");
-  if (/turned the key away/.test(m)) return t("That magpie turned the key away: use the key in the link it printed");
-  if (/doesn't let this computer in/.test(m)) return t("That magpie doesn’t let this computer in: add this computer’s address to its allowed addresses");
-  if ((x = /^(\S+) is a name on the internet/.exec(m))) return t("{host} is a name on the internet: open it over https://, or the key crosses the network unencrypted", { host: x[1] });
-  if ((x = /^(\S+) isn't reached through Tailscale/.exec(m))) return t("{host} isn’t reached through Tailscale from this computer: turn Tailscale on, or open it over https://", { host: x[1] });
-  if ((x = /^(\S+) is a Tailscale address, which a Mac opens over https:\/\/ only/.exec(m))) return t("{host} is a Tailscale address, which a Mac opens over https:// only: type the machine’s .ts.net name, or open it over https://", { host: x[1] });
-  if ((x = /^(\S+)'s certificate isn't trusted/.exec(m))) return t("{host}’s certificate isn’t trusted by this computer", { host: x[1] });
-  if ((x = /^(\S+) doesn't answer/.exec(m))) return t("{host} doesn’t answer", { host: x[1] });
-  if ((x = /^(\S+) answered .*not as a magpie page/.exec(m))) return t("{host} doesn’t answer as a magpie page: check the address and port (magpie web’s is 3430)", { host: x[1] });
-  if (/^the key is \d+ characters/.test(m)) return t("The key is too short");
-  if (/^the key takes letters/.test(m)) return t("The key takes letters, digits and - . _ ~ only");
-  return t(m);
-}
-function renderRemote(asked) {
-  const head = $("#remoteHead"), box = $("#remoteList");
-  if (!box) return;
-  head.hidden = box.hidden = web;
-  if (web) return;
-  if (!asked) api("remote").then((r) => { remoteState = r; renderRemote(true); }).catch(() => {});
-  const s = remoteState;
-  if (!s) return;
-  const row = (name, ...tools) => {
-    const r = el("div", "row pref");
-    const who = el("div", "who");
-    who.append(el("div", "name", name));
-    const val = el("div", "val");
-    val.append(...tools);
-    r.append(who, val);
-    return r;
-  };
-  const addr = input(remoteDraft.url ?? s.url, "https://magpie.example.com");
-  addr.className = "words remote-url";
-  addr.setAttribute("aria-label", t("Address"));
-  addr.oninput = () => { remoteDraft.url = addr.value; };
-  const key = input(remoteDraft.key, s.hasKey ? t("Kept") : t("The k= in its link"), "password");
-  key.className = "words remote-key";
-  key.setAttribute("aria-label", t("Key"));
-  key.oninput = () => { remoteDraft.key = key.value; };
-  const open = el("button", "text", t("Open"));
-  open.onclick = () => {
-    open.disabled = true;
-    api("remote", { url: addr.value, key: key.value })
-      .then((r) => {
-        remoteState = r; remoteDraft = { url: null, key: "" }; renderRemote(true);
-        // plain http over Tailscale (@baysonfox on X): its WireGuard encrypts the way
-        if (r.tailnet) status(t("Over Tailscale, which encrypts the connection"), "ok");
-      })
-      .catch((e) => { open.disabled = false; status(remoteSays(e.message), "err"); });
-  };
-  for (const f of [addr, key]) f.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") open.onclick(); };
-  const tools = [key, open];
-  if (s.url) {
-    const forget = el("button", "text", t("Forget"));
-    forget.onclick = () => api("remote/forget", {})
-      .then((r) => { remoteState = r; remoteDraft = { url: null, key: "" }; renderRemote(true); })
-      .catch(statusTErr);
-    tools.push(forget);
-  }
-  box.replaceChildren(row(t("Address"), addr), row(t("Key"), ...tools));
 }

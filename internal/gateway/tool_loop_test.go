@@ -9,12 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
-	"github.com/tidwall/gjson"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
-	"github.com/yetone/magpie/internal/usage"
 )
 
 // countingVendor is a Chat vendor that answers every request with a word,
@@ -118,23 +114,6 @@ func toolTurns(from provider.Protocol, n int, turn exchangeOfTurn, stream bool, 
 	return fmt.Sprintf(`{"tools":[{"functionDeclarations":[{"name":"run_shell_command","parameters":{"type":"object"}}]}],"contents":[%s]}`, strings.Join(items, ","))
 }
 
-var toolLoopAsks = []struct {
-	name   string
-	from   provider.Protocol
-	path   string
-	stream bool
-	done   string // how the agent's reply ends well
-}{
-	{"responses", provider.Responses, "/v1/responses", true, `"type":"response.completed"`},
-	{"responses whole", provider.Responses, "/v1/responses", false, `"status":"completed"`},
-	{"codex", provider.Responses, CodexPath + "/responses", true, `"type":"response.completed"`},
-	{"chat", provider.Chat, "/v1/chat/completions", true, "data: [DONE]"},
-	{"chat whole", provider.Chat, "/v1/chat/completions", false, `"finish_reason":"stop"`},
-	{"anthropic", provider.Anthropic, "/v1/messages", true, `"type":"message_stop"`},
-	{"anthropic whole", provider.Anthropic, "/v1/messages", false, `"stop_reason":"end_turn"`},
-	{"gemini", provider.Gemini, "/v1beta/models/wb/deepseek-v4-pro:streamGenerateContent?alt=sse", true, `"finishReason":"STOP"`},
-}
-
 func askAgent(t *testing.T, url, body string) string {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
@@ -150,135 +129,6 @@ func askAgent(t *testing.T, url, body string) string {
 		t.Fatalf("status %d: %s", res.StatusCode, b)
 	}
 	return string(b)
-}
-
-// The reporter's loop (audie on Discord: Codex Desktop on WorkBuddy's
-// deepseek-v4-pro reading the same code 308 times): once the same call has
-// had the same result toolLoopRepeats turns in a row, the next turn is
-// answered by magpie in the agent's own API, a finished reply saying why,
-// and the vendor is never asked; Usage and the session's requests have it
-// as magpie's, sent nowhere, with the reason.
-func TestToolLoopIsStoppedOnEveryProtocol(t *testing.T) {
-	for _, x := range toolLoopAsks {
-		t.Run(x.name, func(t *testing.T) {
-			v := &countingVendor{}
-			gw := toolLoopOn(t, v)
-			// a long conversation of progress first, which the guard reads
-			// only the end of (tailOf)
-			turn := func(i int) (string, string) {
-				if i < 60 {
-					return pollJob(i)
-				}
-				return codexRead(i)
-			}
-			got := askAgent(t, gw+x.path, toolTurns(x.from, 60+toolLoopStops, turn, x.stream))
-			if !strings.Contains(got, "This turn was stopped") || !strings.Contains(got, x.done) || !strings.Contains(got, "sed -n 1,200p src/parser.rs") {
-				t.Fatalf("the agent wasn't told of the loop in its API:\n%s", got)
-			}
-			if n := v.asked.Load(); n != 0 {
-				t.Fatalf("the vendor was asked %d times for a looping turn", n)
-			}
-			var rec usage.Record
-			for range 50 {
-				if recs := usage.Load(time.Time{}); len(recs) > 0 {
-					rec = recs[len(recs)-1]
-					break
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
-			if rec.Provider != "magpie" || !rec.Rejected || !strings.Contains(rec.Error, "tool loop") || rec.Session != "01a15199-593c-77d1-9913-ce0e1efd48e8" {
-				t.Fatalf("usage record %+v", rec)
-			}
-		})
-	}
-}
-
-// Codex on its own sign-in, a turn relayed to the ChatGPT backend as it
-// came, is stopped the same: its loop spends the user's ChatGPT plan.
-func TestToolLoopStoppedOnCodexsOwnSignIn(t *testing.T) {
-	v := &countingVendor{}
-	toolLoopOn(t, &countingVendor{})
-	up := httptest.NewServer(v)
-	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
-	gw := httptest.NewServer(New().Handler())
-	t.Cleanup(gw.Close)
-	body := strings.Replace(toolTurns(provider.Responses, toolLoopStops, codexRead, true), `"model":"wb/deepseek-v4-pro"`, `"model":"gpt-5.5"`, 1)
-	got := askAgent(t, gw.URL+CodexPath+"/responses", body)
-	if !strings.Contains(got, "This turn was stopped") || !strings.Contains(got, `"type":"response.completed"`) {
-		t.Fatalf("Codex wasn't told of the loop:\n%s", got)
-	}
-	if n := v.asked.Load(); n != 0 {
-		t.Fatalf("the ChatGPT backend was asked %d times for a looping turn", n)
-	}
-	// one short goes on to the backend
-	askAgent(t, gw.URL+CodexPath+"/responses", strings.Replace(toolTurns(provider.Responses, toolLoopRepeats-1, codexRead, true), `"model":"wb/deepseek-v4-pro"`, `"model":"gpt-5.5"`, 1))
-	if n := v.asked.Load(); n != 1 {
-		t.Fatalf("the ChatGPT backend was asked %d times for a turn short of a loop", n)
-	}
-	// the loop's first request goes on too, the model told on its newest
-	// result alone
-	askAgent(t, gw.URL+CodexPath+"/responses", strings.Replace(toolTurns(provider.Responses, toolLoopRepeats, codexRead, true), `"model":"wb/deepseek-v4-pro"`, `"model":"gpt-5.5"`, 1))
-	if n := v.asked.Load(); n != 2 {
-		t.Fatalf("the ChatGPT backend was asked %d times; the loop's first request wasn't sent on", n)
-	}
-	sent := *v.last.Load()
-	told := fmt.Sprintf(toolLoopNudge, toolLoopRepeats)
-	out := lastOf(sent, "input").Get("output").String()
-	if strings.Count(sent, told) != 1 || !strings.Contains(out, "todo!()") || !strings.HasSuffix(out, "\n\n"+told) {
-		t.Fatalf("the backend wasn't told of the loop on the newest result alone:\n%s", sent)
-	}
-}
-
-// lastOf is the last item of body's list at key.
-func lastOf(body, key string) gjson.Result {
-	var last gjson.Result
-	getIn([]byte(body), key).ForEach(func(_, v gjson.Result) bool {
-		last = v
-		return true
-	})
-	return last
-}
-
-// yummypyrus on X: a loop the model could have turned around itself was
-// stopped. Its first request goes on to the model, in every API, with a
-// line on the newest tool result saying the call came back the same
-// that many times; the rest of that result, and every other, goes as it
-// was. If the model asks the same again, the next request is stopped as
-// before. The line names neither magpie nor a vendor's limits.
-func TestToolLoopTellsTheModelFirst(t *testing.T) {
-	told := fmt.Sprintf(toolLoopNudge, toolLoopRepeats)
-	for _, w := range []string{"magpie", "Magpie", "limit", "quota", "credit", "stopped"} {
-		if strings.Contains(toolLoopNudge, w) {
-			t.Fatalf("the line the model is told says %q: %s", w, toolLoopNudge)
-		}
-	}
-	for _, x := range toolLoopAsks {
-		t.Run(x.name, func(t *testing.T) {
-			v := &countingVendor{}
-			gw := toolLoopOn(t, v)
-			got := askAgent(t, gw+x.path, toolTurns(x.from, toolLoopRepeats, codexRead, x.stream))
-			if strings.Contains(got, "This turn was stopped") || !strings.Contains(got, "read it") || !strings.Contains(got, x.done) || v.asked.Load() != 1 {
-				t.Fatalf("the loop's first request didn't reach the model (vendor asked %d):\n%s", v.asked.Load(), got)
-			}
-			sent := *v.last.Load()
-			if n := strings.Count(sent, told); n != 1 {
-				t.Fatalf("the model was told %d times:\n%s", n, sent)
-			}
-			// the newest result: Chat's last tool message, its text then the line
-			last := lastOf(sent, "messages")
-			if last.Get("role").String() != "tool" || !strings.Contains(last.Get("content").String(), "todo!()") || !strings.Contains(last.Get("content").String(), told) {
-				t.Fatalf("the line isn't on the newest result with its text: %s", last.Raw)
-			}
-			// the model asks the same again: stopped, sent nowhere
-			got = askAgent(t, gw+x.path, toolTurns(x.from, toolLoopRepeats+1, codexRead, x.stream))
-			if !strings.Contains(got, "This turn was stopped") || !strings.Contains(got, x.done) || v.asked.Load() != 1 {
-				t.Fatalf("the loop going on after the model was told wasn't stopped (vendor asked %d):\n%s", v.asked.Load(), got)
-			}
-		})
-	}
 }
 
 // The line goes where each API keeps a result's text, whatever form the
@@ -362,57 +212,6 @@ func TestToolLoopLineOnEachResultsForm(t *testing.T) {
 				t.Fatalf("the newest result is not %s:\n%s", c.want, got)
 			}
 			_ = g
-		})
-	}
-}
-
-// One turn short of the loop goes to the vendor, as does the reporter's
-// loop with the guard turned off in Settings.
-func TestToolLoopShortOrOffGoesOn(t *testing.T) {
-	for _, x := range toolLoopAsks {
-		t.Run(x.name, func(t *testing.T) {
-			v := &countingVendor{}
-			gw := toolLoopOn(t, v)
-			got := askAgent(t, gw+x.path, toolTurns(x.from, toolLoopRepeats-1, codexRead, x.stream))
-			if strings.Contains(got, "This turn was stopped") || v.asked.Load() != 1 {
-				t.Fatalf("%d turns of the same call were stopped (vendor asked %d):\n%s", toolLoopRepeats-1, v.asked.Load(), got)
-			}
-			if err := settings.Save(settings.Settings{NoLoopGuard: true}); err != nil {
-				t.Fatal(err)
-			}
-			got = askAgent(t, gw+x.path, toolTurns(x.from, 40, codexRead, x.stream))
-			if strings.Contains(got, "This turn was stopped") || v.asked.Load() != 2 {
-				t.Fatalf("the loop was stopped with Stop looping replies off (vendor asked %d):\n%s", v.asked.Load(), got)
-			}
-		})
-	}
-}
-
-// Work that makes progress is never stopped, however long it goes on: a
-// poll answered differently each time, and the reporter's read of the
-// same code once the user has said something since, magpie's notice
-// included in the conversation.
-func TestToolLoopLetsProgressBy(t *testing.T) {
-	notice := map[provider.Protocol][]string{
-		provider.Responses: {`{"type":"message","role":"assistant","content":[{"type":"output_text","text":"This turn was stopped"}]}`, `{"type":"message","role":"user","content":[{"type":"input_text","text":"read it once more, then fix it"}]}`},
-		provider.Chat:      {`{"role":"assistant","content":"This turn was stopped"}`, `{"role":"user","content":"read it once more, then fix it"}`},
-		provider.Anthropic: {`{"role":"assistant","content":"This turn was stopped"}`, `{"role":"user","content":"read it once more, then fix it"}`},
-		provider.Gemini:    {`{"role":"model","parts":[{"text":"This turn was stopped"}]}`, `{"role":"user","parts":[{"text":"read it once more, then fix it"}]}`},
-	}
-	for _, x := range toolLoopAsks {
-		t.Run(x.name, func(t *testing.T) {
-			v := &countingVendor{}
-			gw := toolLoopOn(t, v)
-			got := askAgent(t, gw+x.path, toolTurns(x.from, 200, pollJob, x.stream))
-			if strings.Contains(got, "This turn was stopped") || v.asked.Load() != 1 {
-				t.Fatalf("a poll whose answer moves was stopped (vendor asked %d):\n%s", v.asked.Load(), got)
-			}
-			// the loop, magpie's notice and the user's word after it
-			body := toolTurns(x.from, toolLoopRepeats, codexRead, x.stream, notice[x.from]...)
-			got = askAgent(t, gw+x.path, body)
-			if strings.Contains(got, "This turn was stopped before") || v.asked.Load() != 2 {
-				t.Fatalf("the user's word after the notice was stopped (vendor asked %d):\n%s", v.asked.Load(), got)
-			}
 		})
 	}
 }

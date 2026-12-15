@@ -19,7 +19,7 @@ func TestCcHahaTwinOfClaudeCode(t *testing.T) {
 		t.Fatalf("not both targets: %v", ids(Targets()))
 	}
 	d := filepath.Join(h, ".claude")
-	if tg.Instructions != filepath.Join(d, "CLAUDE.md") || tg.Skills != filepath.Join(d, "skills") ||
+	if tg.Skills != filepath.Join(d, "skills") ||
 		tg.MCP == nil || tg.MCP.Path != filepath.Join(h, ".claude.json") || tg.Settings != "" {
 		t.Fatalf("cc-haha's target: %+v", tg)
 	}

@@ -77,7 +77,7 @@ func (s *Server) compactsUnary(p provider.Provider, model string) bool {
 // /responses with Codex's compaction_trigger rather than relayed to
 // /responses/compact: an account's, whose backend has no such route.
 func compactsByTrigger(p provider.Provider) bool {
-	return p.Account != nil
+	return false
 }
 
 // compactInput is a Responses body's input as items: a string input is

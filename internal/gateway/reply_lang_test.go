@@ -69,48 +69,6 @@ func TestConversationLangReadsTheUsersWords(t *testing.T) {
 	}
 }
 
-// tenacious_eagle_96548 on Discord: a Chinese conversation's loop is told
-// in Chinese, and every other language in its own, on every protocol;
-// the notice names neither magpie nor a quota, since it goes upstream with
-// the next turn.
-func TestToolLoopNoticeInTheConversationsLanguage(t *testing.T) {
-	asks := map[string]struct{ ask, says string }{
-		langEN:   {"why does parse panic?", "This turn was stopped"},
-		langZH:   {"parse 为什么会 panic？帮我看看", "这一轮在发给模型之前已被停止"},
-		langZHTW: {"parse 為什麼會 panic？幫我看看這個", "這一輪在送給模型之前已被停止"},
-		langJA:   {"parse がパニックするのはなぜ？", "このターンはモデルに送る前に止めました"},
-		langKO:   {"parse가 왜 패닉하나요?", "이 턴은 모델에 보내기 전에 중단되었습니다"},
-		langDE:   {"Warum stürzt parse ab? Kannst du das prüfen?", "Dieser Zug wurde angehalten"},
-	}
-	for lang, a := range asks {
-		f := toolLoopNotices[lang]
-		if strings.Contains(strings.ToLower(f), "magpie") || strings.Contains(strings.ToLower(f), "quota") || strings.Count(f, "%d") != 1 || strings.Count(f, "%s") != 1 {
-			t.Fatalf("%s notice: %q", lang, f)
-		}
-		for _, x := range toolLoopAsks {
-			t.Run(lang+"/"+x.name, func(t *testing.T) {
-				v := &countingVendor{}
-				gw := toolLoopOn(t, v)
-				// the ask far back, past the turns the guard reads
-				turn := func(i int) (string, string) {
-					if i < 60 {
-						return pollJob(i)
-					}
-					return codexRead(i)
-				}
-				body := strings.Replace(toolTurns(x.from, 60+toolLoopStops, turn, x.stream), "why does parse panic?", a.ask, 1)
-				got := askAgent(t, gw+x.path, body)
-				if !strings.Contains(got, a.says) || !strings.Contains(got, "sed -n 1,200p src/parser.rs") || v.asked.Load() != 0 {
-					t.Fatalf("not told in %s (vendor asked %d):\n%s", lang, v.asked.Load(), got)
-				}
-			})
-		}
-	}
-	if len(asks) != len(toolLoopNotices) {
-		t.Fatalf("%d notices, %d tested", len(toolLoopNotices), len(asks))
-	}
-}
-
 // The sample is the first langSample runes of the user's newest words,
 // cut where they lie: a pasted text was turned into runes whole to keep
 // 4000 of them, four times its size on every streamed try (precis1onz on

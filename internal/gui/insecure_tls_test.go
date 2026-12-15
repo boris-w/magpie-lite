@@ -32,7 +32,7 @@ func TestProviderSaveInsecureTLS(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		info := providerInfo(*p, nil)
+		info := providerInfo(*p)
 		if info.InsecureTLS != p.InsecureTLS {
 			t.Fatalf("the editor is shown %v, saved %v", info.InsecureTLS, p.InsecureTLS)
 		}
@@ -46,7 +46,7 @@ func TestProviderSaveInsecureTLS(t *testing.T) {
 		t.Fatal("added unchecked, saved checked")
 	}
 	p, _ := provider.Find("vllm")
-	if !providerInfo(*p, nil).TakesInsecureTLS {
+	if !providerInfo(*p).TakesInsecureTLS {
 		t.Fatal("a provider of the user's shown as not taking it")
 	}
 	if code, out := post(`{"id":"vllm","from":"vllm","name":"vLLM","chat":"https://192.168.1.20:8443/v1","icon":"generic","models":[],"headers":{}}`); code != 200 {
@@ -77,7 +77,7 @@ func TestProviderSaveInsecureTLS(t *testing.T) {
 		t.Error("a preset's provider unchecked")
 	}
 	d, _ := provider.Find("deepseek")
-	if providerInfo(*d, nil).TakesInsecureTLS {
+	if providerInfo(*d).TakesInsecureTLS {
 		t.Error("a preset's provider shown as taking it")
 	}
 }

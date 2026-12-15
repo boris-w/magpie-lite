@@ -1,10 +1,8 @@
 package gateway
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -156,45 +154,5 @@ func TestPromptAddedUpstreamCarriedAlong(t *testing.T) {
 	done := live.calibrated(counted, 1_048_576)
 	if done.Tokens != counted || sumParts(done) != counted || done.Upstream() < added || done.Upstream() > added*103/100 {
 		t.Fatalf("counted %d: %+v", counted, done)
-	}
-}
-
-// Through the gateway: the route's card has Pi's parts at their size and
-// what the vendor counted over them apart, and the text a part opens to
-// lists its items at the sizes the card shows, not scaled by the part
-// added upstream.
-func TestRouteShowsWhatWasAddedUpstream(t *testing.T) {
-	body := piFirstBody(t, "fake/m1")
-	est := promptOf(provider.Anthropic, body)
-	counted := est.Tokens * 113 / 15
-	f := &fake{ctype: "application/json", reply: fmt.Sprintf(`{"id":"msg_1","type":"message","role":"assistant","model":"m1","content":[{"type":"text","text":"你好！"}],"stop_reason":"end_turn","usage":{"input_tokens":%d,"cache_read_input_tokens":%d,"output_tokens":4}}`, counted-4096, 4096)}
-	setup(t, provider.Anthropic, f)
-	s := New()
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(string(body))))
-	if rec.Code != 200 {
-		t.Fatalf("%d %s", rec.Code, rec.Body)
-	}
-	rs := s.Trace(context.Background(), 0, 0).Routes
-	if len(rs) != 1 || rs[0].Prompt == nil {
-		t.Fatalf("%+v", rs)
-	}
-	p := rs[0].Prompt
-	if p.Tokens != counted || p.Upstream() != counted-est.Tokens || partsOf(p)[PartSystem] != partsOf(est)[PartSystem] {
-		t.Fatalf("route prompt %+v, want %d counted, %d of them added upstream, the system prompt at %d", p, counted, counted-est.Tokens, partsOf(est)[PartSystem])
-	}
-	pt, ok := s.PromptText(rs[0].ID, PartTools, false)
-	if !ok {
-		t.Fatal("tools not kept")
-	}
-	n := 0
-	for _, it := range pt.Items {
-		n += it.Tokens
-	}
-	if want := partsOf(est)[PartTools]; n < want-len(pt.Items) || n > want+len(pt.Items) {
-		t.Fatalf("the tools' text lists %d tokens, the card %d", n, want)
-	}
-	if _, ok := s.PromptText(rs[0].ID, PartUpstream, false); ok {
-		t.Fatal("the part added upstream has text")
 	}
 }

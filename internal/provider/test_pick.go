@@ -43,21 +43,17 @@ type TestPick struct {
 // and it on.
 func (p Provider) TestPicks() []TestPick {
 	var out []TestPick
-	if p.Account != nil {
-		for _, a := range p.testAccounts() {
-			out = append(out, TestPick{ID: a.Account.User, Name: p.AccountShown(a.Account.User), Off: a.Off})
+
+	for _, k := range p.KeyList() {
+		name := k.Name
+		if name == "" {
+			name = k.Masked
 		}
-	} else {
-		for _, k := range p.KeyList() {
-			name := k.Name
-			if name == "" {
-				name = k.Masked
-			}
-			out = append(out, TestPick{ID: k.ID, Name: name, Off: !k.On})
-		}
-		// those on first, as routing asks them
-		slices.SortStableFunc(out, func(a, b TestPick) int { return cmpBool(a.Off, b.Off) })
+		out = append(out, TestPick{ID: k.ID, Name: name, Off: !k.On})
 	}
+	// those on first, as routing asks them
+	slices.SortStableFunc(out, func(a, b TestPick) int { return cmpBool(a.Off, b.Off) })
+
 	if len(out) < 2 && !slices.ContainsFunc(out, func(k TestPick) bool { return k.Off }) {
 		return nil
 	}
@@ -77,57 +73,6 @@ func cmpBool(a, b bool) int {
 		return 1
 	}
 	return -1
-}
-
-// testAccount is one of a signed-in provider's accounts a test can be
-// sent to: Off when the user turned it off (or paused the agent's own).
-type testAccount struct {
-	Provider
-	Off bool
-}
-
-// testAccounts are every account of p (signed in: p.Account), those on
-// in routing's order (AccountsOn), then those off. One that is off is
-// built here for its test alone: routing reads AlsoOn, which leaves it
-// out, so it takes no request, and nothing is written of it.
-func (p Provider) testAccounts() []testAccount {
-	all := p.alsoOn(true)
-	var on []Provider
-	for i, q := range all {
-		all[i] = withPicks(q, p)
-		if !q.Account.off {
-			on = append(on, all[i])
-		}
-	}
-	var out []testAccount
-	for _, a := range p.accountsOrdered(on) {
-		out = append(out, testAccount{Provider: a.Provider})
-	}
-	listed := func(user string) bool {
-		return slices.ContainsFunc(out, func(a testAccount) bool { return strings.EqualFold(a.Account.User, user) })
-	}
-	if !listed(p.Account.User) {
-		// the agent's own, paused while others are on (#263)
-		out = append(out, testAccount{Provider: p, Off: true})
-	}
-	for _, q := range all {
-		if q.Account.off && !listed(q.Account.User) {
-			out = append(out, testAccount{Provider: q, Off: true})
-		}
-	}
-	return out
-}
-
-// accountNamed is p as its account named ref (a pool's user, or its
-// stable id, which a routing group's member keeps: memberAccountKept), on
-// or off, served by the user's say-so: the user asked for this one.
-func (p Provider) accountNamed(ref string) (Provider, bool) {
-	for _, a := range p.testAccounts() {
-		if strings.EqualFold(a.Account.User, ref) || strings.EqualFold(a.AccountID(), ref) {
-			return a.Provider, true
-		}
-	}
-	return p, false
 }
 
 // keyNamed is p using its key with id ref, on or off, alone and
@@ -155,32 +100,17 @@ func (p Provider) keyNamed(ref string) (Provider, bool) {
 type OffPick struct {
 	// Provider is the provider as that account, or on that key alone
 	Provider
-	// Own is the agent's own sign-in, paused while others are on (#263)
-	Own bool
 	// KeyID is the key's fingerprint (KeyInfo.ID); "" for an account
 	KeyID string
 }
 
-// OffNamed is p's account or key named ref that the user turned off: an
-// account by its user, a key by its fingerprint or its name. It is built
-// for one request a caller pins to it (X-Magpie-Account), as a test is
-// (testAccounts, keyNamed): tmr11235 on X wanted a plugin to send with an
-// account before turning it on, as Test on account… does. Routing still
-// leaves it out (AlsoOn, KeysOn). ok is false for one that is on, or none
-// so named.
+// OffNamed returns the disabled provider key pinned to one request.
 func (p Provider) OffNamed(ref string) (OffPick, bool) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return OffPick{}, false
 	}
-	if p.Account != nil {
-		for _, a := range p.testAccounts() {
-			if a.Off && strings.EqualFold(a.Account.User, ref) {
-				return OffPick{Provider: a.Provider, Own: !a.Account.off}, true
-			}
-		}
-		return OffPick{}, false
-	}
+
 	for _, k := range p.Keys {
 		if !k.Off || k.Key == "" || k.Key == p.Key {
 			continue
@@ -197,9 +127,7 @@ func (p Provider) OffNamed(ref string) (OffPick, bool) {
 // testedAccount is who a request sent with p goes as, for a result to
 // name: a pool's account, or the key of a provider that has several.
 func (p Provider) testedAccount() string {
-	if p.Account != nil {
-		return p.Account.User
-	}
+
 	if len(p.Keys) == 0 || p.Key == "" {
 		return ""
 	}

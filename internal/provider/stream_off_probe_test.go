@@ -129,11 +129,7 @@ func TestProviderTestAsClientFollowsStreamOff(t *testing.T) {
 	}
 }
 
-// A key provider whose id is also a subscription's (a Gemini key saved
-// as "gemini") has no Streaming switch, and the gateway passes the
-// agent's stream through. Tested as Codex it asks streamed, as Codex
-// does, not whole.
-func TestProviderTestAsClientStreamsWithoutSwitch(t *testing.T) {
+func TestProviderTestAsClientStreamsByDefault(t *testing.T) {
 	sandboxHome(t)
 	srv, asked := streamingProbeRelay(t, false)
 	p := Provider{
@@ -142,9 +138,6 @@ func TestProviderTestAsClientStreamsWithoutSwitch(t *testing.T) {
 		Chat:   srv.URL + "/v1",
 		Key:    "sk-gemini",
 		Models: []string{"gemini-4-pro"},
-	}
-	if p.TakesStreamOff() {
-		t.Fatal("a subscription's id takes the Streaming switch; this test is about one that doesn't")
 	}
 	rs := p.Test(TestAs(context.Background(), ClientCodex))
 	if len(rs) != 1 || !rs[0].OK {

@@ -69,10 +69,7 @@ var keySlotRoutes = map[string]keySlotKind{
 	"POST /api/generate":            keySlotLazy,
 	"POST /v1beta/models/{call...}": keySlotLazy,
 	"POST " + interactionsPath:      keySlotLazy,
-	CodexPath + "/":                 keySlotLazy,
 	"POST /v1/systemone":            keySlotEager,
-	"POST /v1" + AlphaSearchPath:    keySlotEager,
-	"POST " + AlphaSearchPath:       keySlotEager,
 	"POST /v1/images/generations":   keySlotEager,
 	"POST /images/generations":      keySlotEager,
 	"POST /v1/images/edits":         keySlotEager,
@@ -96,13 +93,10 @@ var keySlotRoutes = map[string]keySlotKind{
 	// DeepSeek's chat page: a turn's rounds go through the Messages
 	// route's tries inside it (chatInner keeps the hold), and its speech
 	// asks a model before its handler begins (chatpage.go)
-	"POST " + ChatPagePath + "/anthropic/v1/messages": keySlotLazy,
-	"POST " + ChatPagePath + "/v1/tools/asr":          keySlotEager,
-	"POST " + ChatPagePath + "/v1/tools/tts":          keySlotEager,
-	"POST " + NativePath + "{provider}/{path...}":     keySlotEager,
-	"PUT " + NativePath + "{provider}/{path...}":      keySlotEager,
-	"PATCH " + NativePath + "{provider}/{path...}":    keySlotEager,
-	"DELETE " + NativePath + "{provider}/{path...}":   keySlotEager,
+	"POST " + NativePath + "{provider}/{path...}":   keySlotEager,
+	"PUT " + NativePath + "{provider}/{path...}":    keySlotEager,
+	"PATCH " + NativePath + "{provider}/{path...}":  keySlotEager,
+	"DELETE " + NativePath + "{provider}/{path...}": keySlotEager,
 }
 
 // keyCapped says whether who's key, or the one it was issued under, has a

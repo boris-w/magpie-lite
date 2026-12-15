@@ -88,7 +88,6 @@ type Route struct {
 	AgentHost     string       `json:"agentHost,omitempty"`     // the app that ran this Codex turn (codexHostOf): t3code, claude
 	ParentSession string       `json:"parentSession,omitempty"` // title helper's explicit originating chat; does not affect routing
 	Session       string       `json:"session,omitempty"`       // the client's session id, never inferred from its model or account
-	TitleLink     *TitleLink   `json:"titleLink,omitempty"`     // digests only; display evidence, never account affinity
 	ParentMatched bool         `json:"parentMatched,omitempty"` // parent inferred for this view, not supplied by Codex
 	Usage         []RouteUsage `json:"usage,omitempty"`         // token tiers of billable tries; priced when read
 	Kind          string       `json:"kind,omitempty"`          // what the call is for, as Call's
@@ -232,10 +231,6 @@ type Route struct {
 	// in (shortFolder), never the whole path; a request that says none
 	// takes its session's, as said last (#1068)
 	Folder string `json:"folder,omitempty"`
-	// Archive: "<date>/<id>", where the request archive keeps the call,
-	// when it was on (Call.Archive), for the page to read its bodies back
-	// once the recent calls have let them go
-	Archive string `json:"archive,omitempty"`
 }
 
 // RouteUsage is one billable attempt's pricing inputs, kept in routing history.
@@ -706,7 +701,6 @@ type Try struct {
 	Credits bool `json:"credits,omitempty"`
 	// Auto: the models Copilot's Auto picked for it, in turn — where each
 	// pick came from and Copilot's refusal of it — Model being "auto"
-	Auto []provider.AutoPick `json:"auto,omitempty"`
 }
 
 // AutoReset is a Codex reset spent by itself, on Who's account. (Claude's
@@ -758,20 +752,14 @@ func weighed(c candidate, p provider.Provider, wg weighing, fallback bool, from 
 	w := Weighed{ID: c.rest, Provider: p.ID, Name: p.Name, Icon: p.Icon, Preset: p.Preset, Model: c.model, Fixed: c.effort, Fast: c.fast, Ultra: c.fast && c.ultra,
 		Routing: p.Routing, Fallback: fallback, Shared: c.rest != p.ID, Rank: c.rank, NoURL: c.noURL, Reserve: c.reserve, UseFirst: c.p.UseFirst, PastCap: c.pastCap}
 	switch {
-	case c.p.Account != nil:
-		w.Kind, w.Who, w.Agent, w.Plan = "account", c.p.Account.User, c.p.Account.Agent, c.p.Account.Plan
-		if w.Agent == "plugin" {
-			// a plugin's account is told as its provider's: a moved Grok's
-			// plan reads as the built-in's did
-			w.Agent = c.p.ID
-		}
+
 	case c.rest != p.ID:
 		w.Kind, w.Who = "key", provider.KeyShown(c.p.KeyName, c.p.Key)
 		w.Fit, w.Speaks = keyFit(c.p, c.model, from), c.p.KeyProtocol
 	default:
 		w.Kind = "provider"
 	}
-	if c.p.Account != nil || c.p.Key != "" {
+	if c.p.Key != "" {
 		w.AccountID = c.p.AccountID()
 	}
 	if l, ok := wg.lefts[c.allowanceKey()]; ok {
@@ -811,7 +799,6 @@ func weighed(c candidate, p provider.Provider, wg weighing, fallback bool, from 
 			w.Restarts = &rs
 		}
 	} else if wg.lefts != nil {
-		w.Learns = learns(c, wg.lefts)
 	}
 	if wg.tokens != nil {
 		w.Tokens = wg.tokens[c.rest]

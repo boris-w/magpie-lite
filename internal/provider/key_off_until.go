@@ -61,31 +61,3 @@ func wakeKeysDue(ps []Provider, now time.Time) bool {
 	}
 	return woke
 }
-
-// wakeTimedOffKeys writes the keys whose timed stop is over as on, and
-// says whether there was one.
-func wakeTimedOffKeys() bool {
-	own := ownStored()
-	if !own.timed {
-		return false
-	}
-	now := offClock()
-	woke := false
-	for _, q := range own.own {
-		if !slices.ContainsFunc(q.Keys, func(k KeyAccount) bool { return offDueAt(k.OffUntil, now) }) {
-			continue
-		}
-		p, err := Find(q.ID)
-		if err != nil {
-			continue
-		}
-		// Find's build has it on already; a list held from before the
-		// time came may not
-		ps := []Provider{*p}
-		wakeKeysDue(ps, now)
-		if saveKept(ps[0]) == nil { // its time came: no edit of the user's
-			woke = true
-		}
-	}
-	return woke
-}

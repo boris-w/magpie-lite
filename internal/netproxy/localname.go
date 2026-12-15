@@ -66,21 +66,3 @@ func allLocal(addrs []net.IPAddr) bool {
 	}
 	return len(addrs) > 0
 }
-
-// SetLookup has names resolved by f, for a test that must not reach the
-// network, and forgets what earlier lookups found; restore puts the
-// system's resolver back.
-func SetLookup(f func(ctx context.Context, host string) ([]net.IPAddr, error)) (restore func()) {
-	old := lanLookup
-	lanLookup = f
-	forget := func() {
-		lanCache.Lock()
-		clear(lanCache.m)
-		lanCache.Unlock()
-		localCache.Lock()
-		clear(localCache.m)
-		localCache.Unlock()
-	}
-	forget()
-	return func() { lanLookup = old; forget() }
-}

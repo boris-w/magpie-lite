@@ -91,7 +91,7 @@ func geminiBound(to provider.Protocol, model string) bool {
 // its body is not what its vendor gets.
 func noteWireLevel(ctx context.Context, p provider.Provider, to provider.Protocol, body []byte) {
 	w, _ := ctx.Value(wireAtKey{}).(*wireAt)
-	if w == nil || !w.gemini || p.IsPlugin() {
+	if w == nil || !w.gemini {
 		return
 	}
 	if e, ok := geminiWireLevel(to, body); ok {
@@ -165,16 +165,9 @@ func wireEffort(to provider.Protocol, req *Request) (string, bool) {
 // (provider.SentModelHeader). Only a plugin is taken at its word: a vendor
 // or a relay naming one is not what magpie sent.
 func noteWireModel(ctx context.Context, p provider.Provider, res *http.Response) {
-	if res == nil || !p.IsPlugin() {
-		return
-	}
-	m := strings.TrimSpace(res.Header.Get(provider.SentModelHeader))
-	res.Header.Del(provider.SentModelHeader)
-	w, _ := ctx.Value(wireAtKey{}).(*wireAt)
-	if w == nil || m == "" || len(m) > 200 {
-		return
-	}
-	w.model = m
+
+	return
+
 }
 
 // wireName is the model id a try went out under, when it is another than

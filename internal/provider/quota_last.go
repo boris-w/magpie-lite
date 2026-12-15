@@ -103,7 +103,6 @@ func keepLast(q SubscriptionQuota, user string) SubscriptionQuota {
 		e.Q.ReadError = ""
 		// a stand-in for a failed reading shows no plugin card actions:
 		// the plugin names them again on its next reading
-		e.Q.Actions = nil
 		if c.m == nil {
 			c.m = map[string]lastQuota{}
 		}
@@ -114,17 +113,10 @@ func keepLast(q SubscriptionQuota, user string) SubscriptionQuota {
 		}
 		return q
 	}
-	if q.Provider == "claude" && claudeDenied(q.Error) {
-		return q
-	}
-	claudeUnavailable := q.Provider == "claude" && claudeUsageUnknown.MatchString(q.Error)
-	if !claudeUnavailable && !passing.MatchString(q.Error) {
+	if !passing.MatchString(q.Error) {
 		return q
 	}
 	read := c.reading
-	if claudeUnavailable {
-		read = c.reported // keep the reported values, even after their reset
-	}
 	out, ok := read(key)
 	if !ok {
 		return q
@@ -161,12 +153,7 @@ func hadReading(provider, user string) bool {
 // holdUnasked fails inside the vendor's HTTP call, so its error carries
 // errNotAsked wrapped: "Get \"https://…\": not read yet: …".
 func readDeferred(err string) bool {
-	for _, e := range []error{errNotAsked, errClaudeNotAsked, errClaudeSaved, errLeftAlone, errAgyNotAsked, errAgyTUINotAsked} {
-		if strings.Contains(err, e.Error()) {
-			return true
-		}
-	}
-	return false
+	return strings.Contains(err, errNotAsked.Error())
 }
 
 // load reads the last readings from disk, the first time. Called with c
@@ -224,33 +211,4 @@ func (c *lastQuotasT) reported(key string) (SubscriptionQuota, bool) {
 	at := e.At
 	out.AsOf = &at
 	return out, true
-}
-
-// lastAllowances is each of an agent's accounts' allowance as it last
-// read, kept on disk: what routing goes by while the first reading since
-// magpie started is still out, rather than by none — with none, every
-// account counts as unused and the first in order went first, until the
-// reading came back and put another first, taking conversations off the
-// account that had them cached (vincentzhang on Discord).
-func lastAllowances(agent string) map[string]Allowance {
-	logins, ok := usageLogins(agent)
-	if !ok {
-		return nil
-	}
-	now := time.Now()
-	out := map[string]Allowance{}
-	c := &lastQuotas
-	c.Lock()
-	defer c.Unlock()
-	c.load()
-	for _, l := range logins {
-		q, ok := c.reading(loginProvider(l) + "/" + strings.ToLower(l.User))
-		if !ok || len(q.Windows) == 0 {
-			continue
-		}
-		if a, ok := routedAllowance(agent, l.User, q, now); ok {
-			out[l.User] = a
-		}
-	}
-	return out
 }

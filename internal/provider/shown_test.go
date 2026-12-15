@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -238,41 +237,5 @@ func TestKeyCardKeptByItsKey(t *testing.T) {
 	}
 	if q == nil || q.User != "B" || q.Balance != "$0.50" {
 		t.Fatalf("kept cards %+v", balances)
-	}
-}
-
-// Every card served names its account as the user named it, the cards
-// read outside the Usage page's (LoginUsage's, check-ins') too.
-func TestNamedCards(t *testing.T) {
-	keyHome(t)
-	// as the editor's name field keeps it, Codex signed in or not here
-	if err := os.MkdirAll(filepath.Dir(Path()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(Path(), []byte(`{"providers":[{"id":"codex","accountNames":{"dee@example.com":"work"}}]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	qs := Named([]SubscriptionQuota{{Provider: "codex", User: "dee@example.com"}, {Provider: "codex", User: "other@example.com"}, {Provider: "codex", User: "dee@example.com", From: "remote"}})
-	if qs[0].Alias != "work" || !qs[0].Named || qs[0].Shown() != "work" {
-		t.Fatalf("named card %+v", qs[0])
-	}
-	if qs[1].Alias != "" || qs[1].Shown() != "other@example.com" {
-		t.Fatalf("unnamed card %+v", qs[1])
-	}
-	if qs[2].Alias != "" {
-		t.Fatalf("a remote magpie's card named here: %+v", qs[2])
-	}
-	m := NamedBy(map[string]SubscriptionQuota{"dee@example.com": {Provider: "codex", User: "dee@example.com"}})
-	if m["dee@example.com"].Alias != "work" {
-		t.Fatalf("LoginUsage's card %+v", m["dee@example.com"])
-	}
-	if got := checkinName("codex", "dee@example.com"); got != "work" {
-		t.Fatalf("check-in name %q", got)
-	}
-	if got := checkinName("codex", "other@example.com"); got != "" {
-		t.Fatalf("an unnamed account's check-in name %q", got)
-	}
-	if got := AccountAlias("codex", "other@example.com", "seat"); got != "seat" {
-		t.Fatalf("a seat's alias %q", got)
 	}
 }

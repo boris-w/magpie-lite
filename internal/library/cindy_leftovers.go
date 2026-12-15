@@ -106,3 +106,12 @@ func leftEmpty(f *mcpFile) bool {
 	}
 	return true
 }
+
+func samePath(a, b string) bool {
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ra, err1 := filepath.EvalSymlinks(filepath.Dir(a))
+	rb, err2 := filepath.EvalSymlinks(filepath.Dir(b))
+	return err1 == nil && err2 == nil && filepath.Base(a) == filepath.Base(b) && ra == rb
+}

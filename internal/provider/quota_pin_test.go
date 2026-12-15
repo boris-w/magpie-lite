@@ -5,10 +5,6 @@ import "testing"
 // #9883: a card names its account by the pin GET /v1/magpie/accounts
 // lists, only when exactly one account or key of this computer's is it.
 func TestCardAccountIn(t *testing.T) {
-	sub := Provider{ID: "codex", Account: &Account{Agent: "codex"}}
-	one := []AccountRef{{ID: "id-a", User: "a@example.com"}}
-	two := []AccountRef{{ID: "id-a", User: "a@example.com"}, {ID: "id-b", User: "b@example.com"}}
-	same := []AccountRef{{ID: "id-a", User: "a@example.com"}, {ID: "id-a2", User: "A@example.com "}}
 	keys := Provider{ID: "relay", Key: "k-one", Keys: []KeyAccount{{Name: "Same", Key: "k-two"}}}
 	lone := Provider{ID: "relay", Key: "k-one", Keys: []KeyAccount{{Name: "Off", Key: "k-off", Off: true}}}
 	keyRefs := func(p Provider) []AccountRef { return p.AccountIDs() }
@@ -19,11 +15,6 @@ func TestCardAccountIn(t *testing.T) {
 		q    SubscriptionQuota
 		want string
 	}{
-		{"an account by its email, in other case", sub, two, SubscriptionQuota{User: " B@Example.com"}, "id-b"},
-		{"a card naming no account, of the only one", sub, one, SubscriptionQuota{}, "id-a"},
-		{"a card naming no account, of one of two", sub, two, SubscriptionQuota{}, ""},
-		{"an email no account goes by", sub, two, SubscriptionQuota{User: "c@example.com"}, ""},
-		{"an email two accounts go by", sub, same, SubscriptionQuota{User: "a@example.com"}, ""},
 		{"a key by its fingerprint", keys, keyRefs(keys), SubscriptionQuota{User: "Same", Key: keyID("k-two")}, keyID("k-two")},
 		{"a key no longer the provider's", keys, keyRefs(keys), SubscriptionQuota{User: "Same", Key: keyID("k-gone")}, ""},
 		{"a key by its name alone, two of it", keys, keyRefs(keys), SubscriptionQuota{User: "Same"}, ""},

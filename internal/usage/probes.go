@@ -1,14 +1,11 @@
 package usage
 
 import (
-	"maps"
-	"slices"
+	"github.com/yetone/magpie/internal/provider"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/probelog"
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // SourceProbe is Record.Source for a request magpie sent a provider on its
@@ -155,101 +152,6 @@ func clipProbeError(s string) string {
 		cut--
 	}
 	return s[:cut] + "…"
-}
-
-// probeChunk is the probes made since since as one chunk of the request
-// log's rows, each in the order its line has in the log as a gateway
-// row's is; nil for none.
-// A provider renamed since is listed by the id it has now (Renames): the
-// Requests page's provider list named a renamed one twice (cybercaius).
-// One asked while a provider was being added, under its host, is listed
-// by the id of the provider on that host (Renames.ProbeOf), and once no
-// provider is on it, a deleted one's, by the id the log's calls to that
-// host were made under (hosts, logSnapshot.hosts): cybercaius on Discord,
-// a deleted provider's tests were listed under its host beside its id.
-// A host no provider was on goes by its site (provider.SiteOf) the same
-// way: CyberCaius again, Leee's model list asked at leee.baby before it
-// was saved on another host of that site.
-func probeChunk(probes []*rowChunk, since time.Time, renames provider.Renames, hosts map[string]string) *rowChunk {
-	// the page polls every few seconds and the probes rarely change: the
-	// chunk was made again each time, ~45 MB of two and a half minutes'
-	// allocations with the page open (#2278). A frozen block is never
-	// written again, so the same blocks, since, renames and hosts make
-	// the same chunk, which no reader writes.
-	probeMemo.Lock()
-	m := probeMemo.last
-	probeMemo.Unlock()
-	if m != nil && m.since.Equal(since) && slices.Equal(m.probes, probes) && m.renames.Same(renames) && maps.Equal(m.hosts, hosts) {
-		return m.c
-	}
-	c := makeProbeChunk(probes, since, renames, hosts)
-	probeMemo.Lock()
-	probeMemo.last = &probeMade{probes: slices.Clone(probes), since: since, renames: renames, hosts: maps.Clone(hosts), c: c}
-	probeMemo.Unlock()
-	return c
-}
-
-// probeMemo is the last chunk probeChunk made, and what it was made from.
-var probeMemo struct {
-	sync.Mutex
-	last *probeMade
-}
-
-// releaseProbes lets the probe chunk go once the pages rest, with the
-// rest of the reads' scratch: its rows are unpacked, ~5 MB of a day's
-// probes on a real gateway, and were held for the process's life after
-// the warm-up or a window's last poll. The next page read makes it again.
-func releaseProbes() {
-	probeMemo.Lock()
-	probeMemo.last = nil
-	probeMemo.Unlock()
-}
-
-type probeMade struct {
-	probes  []*rowChunk
-	since   time.Time
-	renames provider.Renames
-	hosts   map[string]string
-	c       *rowChunk
-}
-
-func makeProbeChunk(probes []*rowChunk, since time.Time, renames provider.Renames, hosts map[string]string) *rowChunk {
-	var c *rowChunk
-	sites := sync.OnceValue(func() map[string]string { return sitesOf(hosts) })
-	// made to size from the blocks' counts: grown a row at a time, a quarter
-	// at each copy past the first few, the list was made about five times
-	// over, ~22 MB for each of the warm-up's two reads of a real log's
-	// probes (#2278). Only the first block read can hold rows before since.
-	n := 0
-	for _, b := range probes {
-		if since.IsZero() || !b.Latest.Before(since) {
-			n += b.Count
-		}
-	}
-	eachProbe(probes, since, func(r Record, off int64) {
-		if c == nil {
-			c = &rowChunk{Rows: make([]packedRow, 0, n)}
-		}
-		if r.Source == SourceMCP {
-			// a tool call names the provider its gateway call went to, by id
-			if r.Provider != "" {
-				r.Provider = renames.Of(r.Provider, r.Time)
-			}
-			c.add(Row{Record: r, Source: SourceMCP}, "", off, false)
-			return
-		}
-		if r.Source == SourceSearch { // a search API is no provider
-			c.add(Row{Record: r, Source: SourceSearch}, "", off, false)
-			return
-		}
-		r.Provider = probeProvider(r, renames, hosts, sites)
-		c.add(Row{Record: r, Source: SourceProbe}, "", off, false)
-	})
-	if c == nil {
-		return nil
-	}
-	c.dict, c.shapeIDs = nil, nil
-	return c
 }
 
 // sitesOf is hosts by site (provider.SiteOf): the provider the log's

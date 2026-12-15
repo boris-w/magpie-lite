@@ -1136,7 +1136,7 @@ func Preset(id string) *PresetDef {
 	if pr := builtinPreset(id); pr != nil {
 		return pr
 	}
-	return partnerPreset(id)
+	return nil
 }
 
 // PresetSearches is whether p, a key+URL provider, searches the web by
@@ -1145,7 +1145,7 @@ func Preset(id string) *PresetDef {
 // say. A partner's word holds while it is listed and after, as the
 // provider's other settings from it do (partnerPreset).
 func PresetSearches(p Provider) bool {
-	if p.Account != nil || p.IsPlugin() || p.Preset == "" {
+	if p.Preset == "" {
 		return false
 	}
 	pr := Preset(p.Preset)

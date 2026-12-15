@@ -72,23 +72,6 @@ func TestServerAccountsNotForACommand(t *testing.T) {
 	}
 }
 
-// A backup or a sync carries no account's key, and brings it back from
-// the copy here.
-func TestServerAccountKeysAreSecrets(t *testing.T) {
-	secret := func(k string) bool { return strings.EqualFold(k, "Authorization") }
-	s := Server{Name: "web", Transport: "http", URL: "https://x.example/mcp",
-		Accounts: []Account{{ID: "1", Name: "w", Headers: map[string]string{"Authorization": "Bearer sk-secret-123456"}}}}
-	b := &Bundle{MCP: []*Server{&s}}
-	b.WithoutSecrets(secret)
-	if strings.Contains(mustJSON(t, b), "sk-secret-123456") {
-		t.Errorf("an account's key is carried: %s", mustJSON(t, b))
-	}
-	back := b.WithSecrets(&Bundle{MCP: []*Server{&s}}, secret)
-	if back.MCP[0].Accounts[0].Headers["Authorization"] != "Bearer sk-secret-123456" {
-		t.Errorf("not brought back: %s", mustJSON(t, back))
-	}
-}
-
 func lib(t *testing.T) *Library {
 	t.Helper()
 	l, err := load()

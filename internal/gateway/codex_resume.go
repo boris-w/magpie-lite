@@ -13,7 +13,6 @@ import (
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/steady"
-	"github.com/yetone/magpie/internal/usage"
 )
 
 // A Codex subagent resumed with resume_agent went on its lead's model, not
@@ -62,24 +61,6 @@ func codexSpawnsPath() string {
 	return filepath.Join(filepath.Dir(provider.Path()), "codex-subagents.json")
 }
 
-// codexSubagentThread is the thread a Codex subagent's request is of:
-// thread_id in its turn metadata. Codex's session_id is shared by a root
-// thread and every subagent under it, so it names a subagent only in a
-// Codex from before that, where it differs from the parent thread.
-func codexSubagentThread(h http.Header, meta sessionMetadata) string {
-	if t := strings.TrimSpace(meta.Thread); t != "" && len(t) <= 128 {
-		return t
-	}
-	parent := strings.TrimSpace(meta.Parent)
-	if parent == "" {
-		parent = strings.TrimSpace(h.Get("x-codex-parent-thread-id"))
-	}
-	if s := sessionOf(h); s != "" && parent != "" && s != parent {
-		return s
-	}
-	return ""
-}
-
 // threadOf is the thread a request names apart from its session, for
 // ${threadId} (provider/conversation.go): Codex's thread_id, in its turn
 // metadata or its thread-id header. "" when it names none — no other
@@ -91,31 +72,6 @@ func threadOf(h http.Header, body []byte) string {
 		}
 	}
 	return ""
-}
-
-// codexResumeTo is the model a Codex subagent's request goes on instead
-// of asked: the one its thread was spawned on, when it asks for another.
-// "" leaves the request as it came: not a Codex subagent's, a thread not
-// seen before (noted now), or its own model asked for.
-func (s *Server) codexResumeTo(r *http.Request, agent, kind, asked string, meta sessionMetadata) string {
-	if agent != "codex" && !fromCodex(r.Header) || asked == "" || usage.PurposeOf(kind) != "kind:collab_spawn" {
-		return ""
-	}
-	thread := codexSubagentThread(r.Header, meta)
-	if thread == "" {
-		return ""
-	}
-	to := s.codexSpawns.keep(thread, asked)
-	// a spawn model of magpie's it no longer serves (its provider removed
-	// or switched off) is not gone back to: the subagent was sent there,
-	// to a 404, after the user had removed the provider and moved Codex
-	// to another model (jockyer on X). It goes on as asked, and that is
-	// its model from now on.
-	if strings.Contains(to, "/") && unserved(to) {
-		s.codexSpawns.moved(thread, to, asked)
-		return ""
-	}
-	return to
 }
 
 // moved notes asked as thread's model in place of from, the model it was

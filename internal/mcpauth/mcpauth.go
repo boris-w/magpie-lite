@@ -88,20 +88,6 @@ func clock() time.Time {
 	return clockFn()
 }
 
-// SetClockForTest has mcpauth read the time from fn until the returned
-// function puts the clock back.
-func SetClockForTest(fn func() time.Time) (restore func()) {
-	clockMu.Lock()
-	was := clockFn
-	clockFn = fn
-	clockMu.Unlock()
-	return func() {
-		clockMu.Lock()
-		clockFn = was
-		clockMu.Unlock()
-	}
-}
-
 // signInTimeout is how long a sign-in waits for the browser.
 var signInTimeout = 10 * time.Minute
 
@@ -375,19 +361,6 @@ func Get(name string) (Record, bool) {
 type Server struct {
 	Name string `json:"name"`
 	URL  string `json:"url"`
-}
-
-// Servers are the servers magpie is signed in to, by name.
-func Servers() []Server {
-	m := view()
-	out := make([]Server, 0, len(m))
-	for name, r := range m {
-		if r != nil {
-			out = append(out, Server{Name: name, URL: r.URL})
-		}
-	}
-	slices.SortFunc(out, func(a, b Server) int { return strings.Compare(a.Name, b.Name) })
-	return out
 }
 
 // SignedIn says whether magpie holds a sign-in to the server by that name

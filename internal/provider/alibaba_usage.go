@@ -99,9 +99,7 @@ var aliSites = map[string]aliSite{
 // maas.aliyuncs.com); ok false for another host, a plan of the Qwen AI
 // platform or Qwen Cloud, or an account.
 func aliPlanSite(p Provider) (aliSite, bool) {
-	if p.Account != nil {
-		return aliSite{}, false
-	}
+
 	for _, base := range []string{p.Chat, p.Anthropic, p.Responses} {
 		if !strings.Contains(strings.ToLower(base), "maas.aliyuncs.com") {
 			continue

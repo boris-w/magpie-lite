@@ -3,12 +3,9 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
 	"testing"
 
-	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -257,97 +254,6 @@ func TestOfficialKimiHostReplaysReasoning(t *testing.T) {
 		if got := reasoning(c.host, c.model); !jsonEqual(got, []any{nil, nil}) {
 			t.Errorf("%s %s: reasoning_content %v, want none", c.host, c.model, got)
 		}
-	}
-}
-
-// A Chat request relayed as it came, and one translated from Responses,
-// gives an official Moonshot or Kimi host every tool turn's
-// reasoning_content. The thinking a turn has keeps it, one sent in
-// reasoning goes there instead, and a model whose name contains kimi on
-// another host is sent the messages as they came.
-func TestOfficialKimiHostToolTurnsRelayedAndTranslated(t *testing.T) {
-	noRests()
-	t.Cleanup(noRests)
-	appdir.UseExecutable("")
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	for _, p := range []provider.Provider{
-		{ID: "moon", Name: "Moon", Key: "k", Chat: "https://api.moonshot.cn/v1", Models: []string{"kimi-k2.6"}},
-		{ID: "code", Name: "Code", Key: "k", Chat: "https://api.kimi.com/coding/v1", Models: []string{"kimi-for-coding"}},
-		{ID: "relay", Name: "Relay", Key: "k", Chat: "https://relay.example/v1", Models: []string{"kimi-k2.6"}},
-	} {
-		if err := provider.Save(p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var got []byte
-	var host string
-	s := New()
-	s.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		b, _ := io.ReadAll(r.Body)
-		got, host = append([]byte(nil), b...), r.URL.Host
-		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}},
-			Body: io.NopCloser(strings.NewReader(chatWholeOK))}, nil
-	})}
-	checkToolTurns := func(model, wantHost string, filled bool) {
-		t.Helper()
-		got, host = nil, ""
-		code, body := postTo(t, s, "/v1/chat/completions", strings.Replace(toolTurnsNoReasoning, "%s", model, 1))
-		if code != 200 {
-			t.Fatalf("%s: %d: %s", model, code, body)
-		}
-		if host != wantHost {
-			t.Fatalf("%s went to %s, want %s", model, host, wantHost)
-		}
-		ms := sentMessages(t, got)
-		if filled {
-			sameJSON(t, ms[1], `{"role":"assistant","content":"Hello!"}`)
-			sameJSON(t, ms[3], `{"role":"assistant","content":null,"tool_calls":[`+timeCall+`],"reasoning_content":" "}`)
-			sameJSON(t, ms[5], `{"role":"assistant","content":null,"tool_calls":[{"id":"call_2","type":"function","function":{"name":"get_time","arguments":"{}"}}],"reasoning_content":"Once more."}`)
-			sameJSON(t, ms[7], `{"role":"assistant","content":null,"tool_calls":[{"id":"call_3","type":"function","function":{"name":"get_time","arguments":"{}"}}],"reasoning_content":"OpenRouter's field."}`)
-			return
-		}
-		if strings.Contains(string(got), `"reasoning_content":" "`) || strings.Count(string(got), "reasoning_content") != 1 {
-			t.Errorf("%s was given reasoning: %s", model, got)
-		}
-	}
-	checkToolTurns("moon/kimi-k2.6", "api.moonshot.cn", true)
-	checkToolTurns("code/kimi-for-coding", "api.kimi.com", true)
-	checkToolTurns("relay/kimi-k2.6", "relay.example", false)
-
-	got, host = nil, ""
-	code, body := postTo(t, s, "/v1/responses", `{"model":"moon/kimi-k2.6","stream":false,"tools":[{"type":"function","name":"get_time","parameters":{"type":"object","properties":{}}}],"input":[
-		{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]},
-		{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Hello!"}]},
-		{"type":"message","role":"user","content":[{"type":"input_text","text":"what time is it?"}]},
-		{"type":"function_call","call_id":"call_1","name":"get_time","arguments":"{}"},
-		{"type":"function_call_output","call_id":"call_1","output":"12:00"}]}`)
-	if code != 200 {
-		t.Fatalf("translated: %d: %s", code, body)
-	}
-	if host != "api.moonshot.cn" {
-		t.Fatalf("translated request went to %s", host)
-	}
-	var call, reply map[string]any
-	for _, raw := range sentMessages(t, got) {
-		var m map[string]any
-		json.Unmarshal(raw, &m)
-		if m["role"] != "assistant" {
-			continue
-		}
-		if m["tool_calls"] != nil {
-			call = m
-		} else if m["content"] == "Hello!" {
-			reply = m
-		}
-	}
-	if call == nil || call["reasoning_content"] != " " {
-		t.Errorf("the translated tool call went without reasoning: %s", got)
-	}
-	if reply == nil {
-		t.Errorf("the translated reply was missing: %s", got)
-	} else if _, ok := reply["reasoning_content"]; ok {
-		t.Errorf("the translated reply was given reasoning: %s", got)
 	}
 }
 

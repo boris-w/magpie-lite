@@ -2,12 +2,8 @@ package gateway
 
 import (
 	"context"
-	"net/http"
-	"slices"
 	"testing"
 	"time"
-
-	"github.com/yetone/magpie/internal/provider"
 )
 
 func forgetLifts(t *testing.T) {
@@ -19,54 +15,6 @@ func forgetLifts(t *testing.T) {
 	}
 	clear()
 	t.Cleanup(clear)
-}
-
-// zoecats on Discord: an account rate limited (429) with Sink on, lifted
-// with Try now in the provider's editor, is asked again in its place, not
-// left at the back of the order until magpie restarts.
-func TestTryNowPutsASunkAccountBack(t *testing.T) {
-	forgetSinks(t)
-	forgetLifts(t)
-	old := allowances
-	defer func() { allowances = old }()
-	allowances = func(string) map[string]provider.Allowance {
-		out := map[string]provider.Allowance{}
-		for _, u := range []string{"a@x.com", "b@x.com"} {
-			out[u] = provider.Allowance{{Used: 10, Span: 30 * 24 * time.Hour, Resets: time.Now().Add(24 * time.Hour)}}
-		}
-		return out
-	}
-	s := New()
-	acct := func(user string) candidate {
-		return candidate{p: provider.Provider{ID: "workbuddy", Routing: provider.Ordered, Account: &provider.Account{Agent: "workbuddy", User: user}}, model: "m", rest: "workbuddy@" + user}
-	}
-	cs := []candidate{acct("a@x.com"), acct("b@x.com")}
-	p := provider.Provider{ID: "workbuddy", Routing: provider.Ordered, Sink: true}
-	order := func() []string {
-		out, _ := weigh(p, slices.Clone(cs), "m", "")
-		out, _ = restLast(out, planned{order: make([]Weighed, len(out))})
-		return whoOf(out)
-	}
-	rate := []byte(`{"error":{"message":"Too many requests","type":"rate_limit_error"}}`)
-	if r := s.restAfter(cs[0], 429, http.Header{}, rate); r.Why != failRate {
-		t.Fatalf("a: %s", r.Why)
-	}
-	if got := order(); !slices.Equal(got, []string{"b@x.com", "a@x.com"}) {
-		t.Fatalf("rate limited: order %v", got)
-	}
-	if !s.Unrest(cs[0].restKey()) {
-		t.Fatal("Unrest: a wasn't resting")
-	}
-	if got := order(); !slices.Equal(got, []string{"a@x.com", "b@x.com"}) {
-		t.Fatalf("after Try now: order %v, want a back in its place", got)
-	}
-
-	// the same through UnrestAll (a key's value replaced)
-	s.restAfter(cs[0], 429, http.Header{}, rate)
-	s.UnrestAll(cs[0].restKey())
-	if got := order(); !slices.Equal(got, []string{"a@x.com", "b@x.com"}) {
-		t.Fatalf("after UnrestAll: order %v", got)
-	}
 }
 
 // A rest lifted before its time is told to the Routing page, wherever it

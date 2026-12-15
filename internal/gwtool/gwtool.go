@@ -19,49 +19,10 @@ import "sync"
 // search MCP server and Codex's search when ChatGPT can't answer it.
 const WebSearch = "web_search"
 
-// PluginTools are the tools the user's plugins give (their OpenCode tool
-// hook), served over magpie's plugin tools MCP server.
-const PluginTools = "plugin_tools"
-
 var gate struct {
 	sync.Mutex
 	gated  int            // Gate calls not yet stopped
 	served map[string]int // name → Serve calls not yet removed
-}
-
-// Gate makes every tool wait on Serve until stop: the gateway calls it as
-// it starts serving.
-func Gate() (stop func()) {
-	gate.Lock()
-	gate.gated++
-	gate.Unlock()
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			gate.Lock()
-			gate.gated--
-			gate.Unlock()
-		})
-	}
-}
-
-// Serve serves the tool name until remove: its plugin calls it while it
-// is on.
-func Serve(name string) (remove func()) {
-	gate.Lock()
-	if gate.served == nil {
-		gate.served = map[string]int{}
-	}
-	gate.served[name]++
-	gate.Unlock()
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			gate.Lock()
-			gate.served[name]--
-			gate.Unlock()
-		})
-	}
 }
 
 // Served says whether the tool name is offered and answered here now.

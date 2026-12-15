@@ -36,7 +36,7 @@ window.videoGenFill = function (r, s, keep) {
     if (s.videoGenAuto) b.append(icon(icOf(s.videoGenAuto) || "generic"));
     b.append(el("span", "", s.videoGenAuto ? t("Automatic") + " · " + named(s.videoGenAuto) : t("Automatic") + " · " + t("no model that makes videos")));
   }
-  b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "videoGen", label: "model", value: v, options: [
+  b.onclick = (ev) => openPicker({ key: "videoGen", label: "model", value: v, options: [
     { value: "", label: t("Automatic"), note: s.videoGenAuto ? named(s.videoGenAuto) : t("no model that makes videos"), reset: true },
     ...models.map((x) => ({ value: x.id, label: x.name || x.id, note: x.providerName, icon: x.icon, group: x.providerName, ref: x.id }))],
   onPick: (id) => { if (id !== v) savePrefs({ ...keep, videoGen: id }); } }, b, ev);

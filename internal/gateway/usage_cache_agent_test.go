@@ -200,34 +200,3 @@ func TestMayMendUsageOnlyOtherNames(t *testing.T) {
 		t.Errorf("Moonshot's usage came back %s (changed %v)", out, changed)
 	}
 }
-
-// A plugin's reply reaches a Chat agent with its cache in OpenAI's names
-// too, whatever its model speaks: the agent reads what the vendor read.
-func TestPluginAgentReadsCacheTokens(t *testing.T) {
-	movedFake(t, "factory", cachingVendor{})
-	for _, c := range []struct {
-		model string
-		write int
-	}{
-		{"fake-1", 0},       // @ai-sdk/openai-compatible: Chat
-		{"fake-claude", 40}, // @ai-sdk/anthropic: Messages
-		{"fake-gemini", 0},  // @ai-sdk/google: generateContent
-	} {
-		for _, stream := range []bool{false, true} {
-			body := `{"model":"factory/` + c.model + `","messages":[{"role":"user","content":"hi"}]}`
-			if stream {
-				body = `{"model":"factory/` + c.model + `","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hi"}]}`
-			}
-			rec := httptest.NewRecorder()
-			New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body)))
-			if rec.Code != 200 || !strings.Contains(rec.Body.String(), "hi") {
-				t.Fatalf("%s stream=%v: %d %s", c.model, stream, rec.Code, rec.Body)
-			}
-			prompt, read, write := agentUsage("/v1/chat/completions", rec.Body.String())
-			if read != 300 || write != c.write || prompt != 352 {
-				t.Errorf("%s stream=%v: agent reads prompt %d, cache read %d, cache write %d; want 352, 300, %d\n%s",
-					c.model, stream, prompt, read, write, c.write, rec.Body)
-			}
-		}
-	}
-}

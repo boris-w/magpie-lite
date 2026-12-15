@@ -2,17 +2,10 @@ package gateway
 
 import (
 	"bytes"
-	"encoding/base64"
-	"io"
 	"mime/multipart"
-	"net/http"
-	"net/http/httptest"
 	"net/textproto"
 	"strings"
-	"sync"
 	"testing"
-
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // GPT Image 2.6's complexity and 2.5's quality xhigh and max reach an
@@ -68,39 +61,5 @@ func TestDrawComplexityAndQualityReachTheVendor(t *testing.T) {
 	postImages(t, s, "/v1/images/generations", "application/json", `{"model":"art/gpt-image-1","prompt":"a magpie"}`)
 	if sent := e.got("/v1/images/generations"); len(sent) != 3 || strings.Contains(sent[2], "complexity") {
 		t.Fatalf("vendor was sent %v", sent)
-	}
-}
-
-// A ChatGPT account's image backend ignores complexity (tried with a real
-// account: none, low and a bogus value drew alike), so its request stays
-// the one Codex CLI sends.
-func TestCodexDrawSendsNoComplexity(t *testing.T) {
-	codexSignedIn(t)
-	var mu sync.Mutex
-	var bodies []string
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		bodies = append(bodies, string(b))
-		mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"created":1,"output_format":"png","data":[{"b64_json":"`+base64.StdEncoding.EncodeToString(pngBytes)+`"}]}`)
-	}))
-	defer up.Close()
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	defer func() { provider.CodexBase = was }()
-	s := New()
-	if code, _, raw := postImages(t, s, "/v1/images/generations", "application/json", `{"model":"codex/gpt-image-2","prompt":"a magpie","complexity":"low"}`); code != 200 {
-		t.Fatalf("%d %s", code, raw)
-	}
-	img := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)
-	if code, _, raw := postImages(t, s, "/v1/images/edits", "application/json", `{"model":"codex/gpt-image-2","prompt":"bluer","complexity":"low","images":[{"image_url":"`+img+`"}]}`); code != 200 {
-		t.Fatalf("edit: %d %s", code, raw)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(bodies) != 2 || strings.Contains(bodies[0], "complexity") || strings.Contains(bodies[1], "complexity") {
-		t.Fatalf("sent %v", bodies)
 	}
 }

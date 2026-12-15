@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -30,7 +29,6 @@ func TestCodexOtherItemsNotSentToVendors(t *testing.T) {
 	}
 	for _, p := range []provider.Provider{
 		{Responses: "https://api.openai.com/v1"},
-		{Account: &provider.Account{Agent: "codex"}},
 	} {
 		if got := forVendor(p, []byte(body), false); string(got) != body {
 			t.Errorf("OpenAI received a changed history: %s", got)
@@ -50,35 +48,6 @@ func TestCodexOtherItemsNotSentToVendors(t *testing.T) {
 	}
 }
 
-func TestCopilotInputEnumRefusalIsNarrow(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		status int
-		body   string
-		err    error
-		want   bool
-	}{
-		{"bad request", 400, copilotInputEnumRefusal, nil, true},
-		{"unprocessable", 422, copilotInputEnumRefusal, nil, true},
-		{"remote magpie", 502, "Remote magpie: " + copilotInputEnumRefusal, nil, true},
-		{"stream", 200, copilotInputEnumRefusal, errors.New("stream refused"), true},
-		{"successful text", 200, copilotInputEnumRefusal, nil, false},
-		{"unauthorized", 401, copilotInputEnumRefusal, nil, false},
-		{"forbidden", 403, copilotInputEnumRefusal, nil, false},
-		{"rate limit", 429, copilotInputEnumRefusal, nil, false},
-		{"effort enum", 400, `{"error":{"message":"Invalid value: 'ultra'. Supported values are: 'low', 'medium', 'high'."}}`, nil, false},
-		{"message outside enum", 400, `{"error":{"message":"Invalid value: 'ultra'. Supported values are: 'low', 'high'. The 'message' field is valid."}}`, nil, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rec := &recorder{status: tc.status}
-			rec.body.WriteString(tc.body)
-			if got := inputKindRefused(rec, tc.err); got != tc.want {
-				t.Errorf("input kind refusal = %t, want %t: %s", got, tc.want, tc.body)
-			}
-		})
-	}
-}
-
 func TestCodexOtherHistoryReachesVendorOnFirstTry(t *testing.T) {
 	f := &fake{t: t, reply: wholeSummary(provider.Responses)}
 	f.refuse = func(b []byte) (int, string) {
@@ -91,27 +60,5 @@ func TestCodexOtherHistoryReachesVendorOnFirstTry(t *testing.T) {
 	code, body := post(t, "/v1/responses", `{"model":"fake/m1","stream":true,"input":[{"type":"message","role":"user","content":"hello"},{"type":"other"}]}`)
 	if code != 200 || f.calls != 1 || strings.Contains(string(f.got), `"type":"other"`) {
 		t.Fatalf("status %d, %d calls, sent %s, reply %s", code, f.calls, f.got, body)
-	}
-}
-
-func TestCodexCompactCopilotEnumAsksAgainAsText(t *testing.T) {
-	f := &fake{t: t}
-	f.refuse = func(b []byte) (int, string) {
-		f.reply = wholeSummary(provider.Responses)
-		if !commandCodeTakes(t, b) {
-			return http.StatusBadRequest, copilotInputEnumRefusal
-		}
-		return 0, ""
-	}
-	setup(t, provider.Responses, f)
-	code, body := codexPost(t, compactSubagentRequest)
-	if code != 200 {
-		t.Fatalf("status %d: %s", code, body)
-	}
-	if got := compactedText(t, body); got != "SUMMARY" {
-		t.Errorf("summary %q, want the model's summary", got)
-	}
-	if f.calls != 2 || !strings.Contains(string(f.got), "Compare Vault secret rotation") {
-		t.Errorf("calls %d, summary request %s", f.calls, f.got)
 	}
 }

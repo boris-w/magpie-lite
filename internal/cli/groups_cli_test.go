@@ -29,33 +29,6 @@ func groupsHome(t *testing.T) {
 	}
 }
 
-// storedGroups: the groups as the file keeps them.
-// A group an agent is on carries Claude Code's [1m] mark in the agent's
-// own settings, as a model's does: `magpie group` lists "← agent" beside a
-// group by its id, so the mark has to come off the id before it is looked
-// up. Claude Code on group/auto-gpt-5[1m] was on no row at all.
-func TestGroupUsesTakesTheOneMMarkOff(t *testing.T) {
-	groupsHome(t)
-	if err := provider.SaveGroup(provider.Group{ID: "auto-gpt-5", Name: "GPT 5", Members: []string{"a/gpt-5"}}); err != nil {
-		t.Fatal(err)
-	}
-	// Claude Code's settings.json, as the reporter's reads
-	if err := os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".claude"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(os.Getenv("HOME"), ".claude/settings.json"),
-		[]byte(`{"model":"group/auto-gpt-5[1m]"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	uses := groupUses()
-	if got := uses["auto-gpt-5"]; len(got) != 1 || !strings.Contains(got[0], "Claude") {
-		t.Errorf("the group's agents: %q, all uses %q", got, uses)
-	}
-	if _, marked := uses["auto-gpt-5[1m]"]; marked {
-		t.Errorf("the marked id got its own row: %q", uses)
-	}
-}
-
 // sameGroup compares two values of a field, one of them read back from the
 // agent's own settings where the [1m] mark rides on the group's id: the
 // marked one is the group magpie set, not another group. (internal/agent's
@@ -81,16 +54,10 @@ func TestParseRoutingStays(t *testing.T) {
 			t.Errorf("routing %q: %q %v, want %q", in, got, err, want)
 		}
 	}
-	if _, err := parseRouting("priciest"); err == nil || !strings.Contains(err.Error(), "smart, order, rotate, usage") || !strings.Contains(err.Error(), "fast") || !strings.Contains(err.Error(), "<plugin>/<name>") {
+	if _, err := parseRouting("priciest"); err == nil || !strings.Contains(err.Error(), "smart, order, rotate, usage") || !strings.Contains(err.Error(), "fast") {
 		t.Errorf("unknown routing: %v", err)
 	}
-	// a gateway plugin's routing is taken as it is written, and named so
-	for _, in := range []string{"latency/fastest", "magpie-fastest/byTTFT", "x.y/a_b-1"} {
-		if got, err := parseRouting(" " + in + " "); err != nil || got != in || routingName(got) != in {
-			t.Errorf("plugin routing %q: %q %v %q", in, got, err, routingName(got))
-		}
-	}
-	for _, in := range []string{"/fastest", "latency/", "a/b/c", "a b/c"} {
+	for _, in := range []string{"latency/fastest", "/fastest", "latency/", "a/b/c", "a b/c"} {
 		if _, err := parseRouting(in); err == nil {
 			t.Errorf("routing %q taken", in)
 		}
@@ -428,7 +395,7 @@ func TestGroupsMemberInAnotherCaseIsServed(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the reporter's spelling, as the file kept it
-	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "magpie", "providers.json")
+	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "magpie-lite", "providers.json")
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

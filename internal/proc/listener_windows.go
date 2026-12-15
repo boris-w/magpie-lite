@@ -48,10 +48,6 @@ func executable(pid int) (string, error) {
 	return windows.UTF16ToString(buf[:n]), nil
 }
 
-// terminate ends it at once: a tray app has no console for a Ctrl+Break,
-// and no window a close message would reach.
-func terminate(pid int) error { return kill(pid) }
-
 func kill(pid int) error { return exitWith(pid, 1) }
 
 // end ends pid with exit code 0, which its parent reads as a clean exit:

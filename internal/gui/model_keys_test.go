@@ -33,7 +33,7 @@ func TestModelSaysItsKeysWhenTheyDiffer(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := map[string]modelJSON{}
-	for _, m := range providerInfo(p, nil).Models {
+	for _, m := range providerInfo(p).Models {
 		got[m.ID] = m
 	}
 	want := map[string][]string{"every": nil, "two": {a, d}, "one": {b}, "off-only": nil, "unasked": nil}
@@ -49,7 +49,7 @@ func TestModelSaysItsKeysWhenTheyDiffer(t *testing.T) {
 
 	// one key in use: nothing to tell apart
 	p.Keys = nil
-	for _, m := range providerInfo(p, nil).Models {
+	for _, m := range providerInfo(p).Models {
 		if m.Keys != nil {
 			t.Errorf("single key: %s says keys %v", m.ID, m.Keys)
 		}

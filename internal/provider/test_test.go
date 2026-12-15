@@ -11,8 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/yetone/magpie/internal/catalog"
 )
 
 // Each endpoint is tried with a key made for it, and the Anthropic one
@@ -313,55 +311,6 @@ func TestTestModelsMovesToTheAPIServingIt(t *testing.T) {
 	}
 	if got := took(); len(got) != 2 {
 		t.Fatalf("nowhere: asked %v, want chat and responses", got)
-	}
-}
-
-// The API the user picked for a model, or the only one the vendor's list
-// names, keeps its test there, as usable keeps the gateway's request:
-// chat turning it away is the answer, not a reason to ask Responses
-// (#3766).
-func TestTestModelsKeepsAModelOnItsAPI(t *testing.T) {
-	oneHome(t)
-	const refusal = `{"error":{"message":"模型 gpt-5.6-sol 不支持 /v1/chat/completions 接口，请改用 /v1/responses（OpenAI Responses API）。","type":"invalid_request_error"}}`
-	var mu sync.Mutex
-	var asked []string
-	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		asked = append(asked, r.URL.Path)
-		mu.Unlock()
-		if r.URL.Path == "/v1/chat/completions" {
-			rw.WriteHeader(http.StatusBadRequest)
-			_, _ = rw.Write([]byte(refusal))
-			return
-		}
-		_, _ = rw.Write([]byte(`{}`))
-	}))
-	defer srv.Close()
-	p := Provider{ID: "agentrouter", Name: "AgentRouter", Key: "k", Chat: srv.URL + "/v1", Responses: srv.URL + "/v1", Models: []string{"picked", "listed"}}
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	if err := catalog.SaveLive(p.ID, p.Chat, []catalog.Model{{ID: "picked"}, {ID: "listed", APIs: []string{"chat"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := SetModelAPI("agentrouter/picked", "chat"); err != nil {
-		t.Fatal(err)
-	}
-	q, err := Find(p.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range []string{"picked", "listed"} {
-		mu.Lock()
-		asked = nil
-		mu.Unlock()
-		rs := q.TestModels(context.Background(), []string{m})
-		mu.Lock()
-		n := len(asked)
-		mu.Unlock()
-		if len(rs) != 1 || rs[0].OK || rs[0].Protocol != Chat || n != 1 {
-			t.Errorf("%s: results %+v after %d asks, want red on chat after one", m, rs, n)
-		}
 	}
 }
 

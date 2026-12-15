@@ -1,68 +1,9 @@
 package provider
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 )
-
-// An OpenAI API key's gpt-6-luna is a decision model at api.openai.com's
-// /v1/decisions (zyh6036 on X); nothing else is, and no other provider's
-// decision API is asked another way for it.
-func TestOpenAIDecider(t *testing.T) {
-	key := Provider{ID: "openai", Name: "OpenAI", Key: "sk", Chat: "https://api.openai.com/v1", Responses: "https://api.openai.com/v1"}
-	d, ok := key.OpenAIDecider("gpt-6-luna")
-	if !ok || d.DecideVia() != ViaOpenAI || key.Decides() {
-		t.Fatalf("%v %+v", ok, d)
-	}
-	if u, err := d.DecideURL(context.Background()); err != nil || u != "https://api.openai.com/v1/decisions" {
-		t.Fatalf("%s %v", u, err)
-	}
-	// a decision base set to OpenAI's API itself (#4316)
-	set := key
-	set.Decide = "https://api.openai.com/v1"
-	if d, ok := set.OpenAIDecider("gpt-6-luna"); !ok || d.Decide != set.Decide || d.DecideVia() != ViaOpenAI {
-		t.Fatalf("decide set to OpenAI: %v %+v", ok, d)
-	}
-	for _, p := range []struct {
-		name  string
-		p     Provider
-		model string
-	}{
-		{"another model", key, "gpt-6-sol"},
-		{"a signed-in account", Provider{ID: ChatGPTAPIID, Chat: "https://api.openai.com/v1", Account: &Account{}}, "gpt-6-luna"},
-		{"a relay", Provider{ID: "relay", Chat: "https://relay.example/v1"}, "gpt-6-luna"},
-		{"Azure", Provider{ID: "az", Preset: AzurePreset, Chat: "https://api.openai.com/v1"}, "gpt-6-luna"},
-		{"a decision API of its own", Provider{ID: "ts", Chat: "https://api.openai.com/v1", Decide: "https://api.typesafe.ai/v1"}, "gpt-6-luna"},
-	} {
-		if _, ok := p.p.OpenAIDecider(p.model); ok {
-			t.Errorf("%s asked at OpenAI's Decisions API", p.name)
-		}
-	}
-	for decide, want := range map[string]string{
-		"https://api.openai.com":              "https://api.openai.com/v1/decisions",
-		"https://api.openai.com/":             "https://api.openai.com/v1/decisions",
-		"https://api.openai.com/v1/":          "https://api.openai.com/v1/decisions",
-		"https://api.openai.com/v1/decisions": "https://api.openai.com/v1/decisions",
-	} {
-		p := Provider{ID: "o", Key: "sk", Decide: decide}
-		if u, err := p.DecideURL(context.Background()); p.DecideVia() != ViaOpenAI || err != nil || u != want {
-			t.Errorf("%s: %s %s %v", decide, p.DecideVia(), u, err)
-		}
-	}
-	// the others' ways are as they were
-	for decide, via := range map[string]string{
-		"https://api.typesafe.ai/v1":                                ViaSystemOne,
-		"https://ai-gateway.vercel.sh/typesafe":                     ViaVercel,
-		"https://api.cloudflare.com/client/v4/accounts/acc7/ai/run": ViaCloudflare,
-		"https://generativelanguage.googleapis.com/v1beta":          ViaGoogle,
-		"https://openai.example/v1":                                 ViaSystemOne,
-	} {
-		if got := (Provider{ID: "g", Decide: decide}).DecideVia(); got != via {
-			t.Errorf("%s: %s, want %s", decide, got, via)
-		}
-	}
-}
 
 // A System One request goes to OpenAI as its Decisions API takes one
 // (openai-node's DecisionCreateParams: model, input, a list of named

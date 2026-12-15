@@ -204,13 +204,6 @@ func ScanSkills() (map[string]ScanSummary, error) {
 	return out, nil
 }
 
-// ScanMarketSkill is the check of a market skill before it is added: its
-// files are downloaded as installing it would (and kept for the install),
-// and read here.
-func ScanMarketSkill(source, id string) (*skillscan.Report, error) {
-	return ScanMarketSkillCtx(context.Background(), source, id)
-}
-
 // ScanMarketSkillCtx is ScanMarketSkill whose download ctx stops.
 func ScanMarketSkillCtx(ctx context.Context, source, id string) (*skillscan.Report, error) {
 	p, i, err := marketSkillCandidate(ctx, source, id)

@@ -27,7 +27,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"maps"
 	"net/url"
 	"reflect"
@@ -321,27 +320,10 @@ func (p *seenProfiles) moved() bool {
 	seen := maps.Clone(p.m)
 	p.Unlock()
 	h := home()
-	for id, was := range seen {
-		if strings.Join(agent.DesktopProfiles(h, id == agent.DesktopTwinID), "\n") != was {
+	for _, was := range seen {
+		if strings.Join(agent.DesktopProfiles(h), "\n") != was {
 			return true
 		}
 	}
 	return false
-}
-
-// keepDesktopManaged is KeepLinked's: Claude Desktop, put on magpie's
-// gateway, gets the remote servers ticked for it, and a profile of
-// magpie's it was given back loses those it no longer has.
-func keepDesktopManaged() {
-	if !desktopSeen.moved() {
-		return
-	}
-	res, err := changeMCP(func(*Library) error { return nil })
-	if err != nil {
-		log.Println("library: Claude Desktop's gateway:", err)
-		return
-	}
-	for _, p := range res.Problems {
-		log.Println("library: Claude Desktop's gateway:", p.Agent, p.What, p.Error)
-	}
 }

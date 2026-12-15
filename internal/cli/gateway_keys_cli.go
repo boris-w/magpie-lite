@@ -87,14 +87,6 @@ func gatewayKeysTo(out io.Writer, args []string) error {
 		access.MigrateLegacyLANKeyBestEffort()
 		return gatewayKeyAdmin(out, args[1:])
 	}
-	if action == "memory" {
-		access.MigrateLegacyLANKeyBestEffort()
-		return gatewayKeyMemory(out, args[1:])
-	}
-	if action == "library" {
-		access.MigrateLegacyLANKeyBestEffort()
-		return gatewayKeyLibrary(out, args[1:])
-	}
 	if action == "move" {
 		access.MigrateLegacyLANKeyBestEffort()
 		return gatewayKeyMove(out, args[1:])
@@ -1245,88 +1237,6 @@ func gatewayKeyAdmin(out io.Writer, args []string) error {
 		_, err = fmt.Fprintf(out, "%s: may manage magpie (/v1/magpie/admin/) from this computer and, while magpie is shared, from other machines\n", k.Name)
 	default:
 		_, err = fmt.Fprintf(out, "%s: may not manage magpie\n", k.Name)
-	}
-	return err
-}
-
-// gatewayKeyLibrary shows or sets whether a key may write the Library's
-// instructions and skills through the management API's /library/ routes,
-// and only those (new_niu_ma on X):
-//
-//	magpie gateway-key library <id> [off | local | any]
-//
-// Only here and in the app: the API itself never sets it.
-func gatewayKeyLibrary(out io.Writer, args []string) error {
-	usage := fmt.Errorf("usage: magpie gateway-key library <id> [off | local | any]")
-	if len(args) == 0 || len(args) > 2 {
-		return usage
-	}
-	id := args[0]
-	if len(args) == 2 {
-		if _, err := access.CleanAdmin(args[1]); err != nil {
-			return usage
-		}
-		if _, err := access.Update("library-key", access.Change{Key: id, Library: args[1]}); err != nil {
-			return err
-		}
-	}
-	keys, err := access.List()
-	if err != nil {
-		return err
-	}
-	i := slices.IndexFunc(keys, func(k access.Key) bool { return k.ID == id })
-	if i < 0 {
-		return fmt.Errorf("Key not found")
-	}
-	k := keys[i]
-	switch k.Library {
-	case access.AdminLocal:
-		_, err = fmt.Fprintf(out, "%s: may write the Library's instructions and skills (/v1/magpie/admin/library/) from this computer\n", k.Name)
-	case access.AdminAny:
-		_, err = fmt.Fprintf(out, "%s: may write the Library's instructions and skills (/v1/magpie/admin/library/) from this computer and, while magpie is shared, from other machines\n", k.Name)
-	default:
-		_, err = fmt.Fprintf(out, "%s: may not write the Library\n", k.Name)
-	}
-	return err
-}
-
-// gatewayKeyMemory shows or sets whether a key's agents on another
-// computer may use Magpie Memory (/mcp/magpie/memory and the hub's
-// magpie-memory), reading and saving what is known about this computer's
-// user (Niapyaya on X):
-//
-//	magpie gateway-key memory <id> [on | off]
-func gatewayKeyMemory(out io.Writer, args []string) error {
-	usage := fmt.Errorf("usage: magpie gateway-key memory <id> [on | off]")
-	if len(args) == 0 || len(args) > 2 {
-		return usage
-	}
-	id := args[0]
-	if len(args) == 2 {
-		var on bool
-		switch strings.ToLower(args[1]) {
-		case "on":
-			on = true
-		case "off":
-		default:
-			return usage
-		}
-		if _, err := access.Update("memory-key", access.Change{Key: id, Memory: on}); err != nil {
-			return err
-		}
-	}
-	keys, err := access.List()
-	if err != nil {
-		return err
-	}
-	i := slices.IndexFunc(keys, func(k access.Key) bool { return k.ID == id })
-	if i < 0 {
-		return fmt.Errorf("Key not found")
-	}
-	if k := keys[i]; k.Memory {
-		_, err = fmt.Fprintf(out, "%s: its agents on other computers may read and save Magpie Memory, and are given the Library's skills, while magpie is shared\n", k.Name)
-	} else {
-		_, err = fmt.Fprintf(out, "%s: Magpie Memory only for the agents on this computer\n", k.Name)
 	}
 	return err
 }

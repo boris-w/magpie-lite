@@ -15,9 +15,7 @@ import (
 // over whatever the pages count, never written into usage.jsonl: the log
 // keeps every call, so a key's spending limit (package budget), the
 // allowances' window holds and the gateway's own reads of it (Visit) still
-// count the calls cleared, and the agents' session files and other
-// computers' shared days, which magpie can't rewrite, are cleared the same
-// way as its own log.
+// count the calls that were cleared.
 
 // clearSet is the user's clears as last read, the usage aliases a model's
 // clear takes in, and a key for the caches built on what they hide.
@@ -77,12 +75,13 @@ func (c *clearSet) hides(r *Record) bool {
 	if c == nil || len(c.marks) == 0 {
 		return false
 	}
-	if !c.all.IsZero() && !r.Time.After(c.all) {
+	// ClearUsage stores Unix milliseconds. Compare both timestamps at that resolution.
+	if !c.all.IsZero() && r.Time.UnixMilli() <= c.all.UnixMilli() {
 		return true
 	}
 	model := ""
 	for _, m := range c.marks {
-		if m.Model == "" || r.Time.After(m.Time()) || m.Provider != r.Provider {
+		if m.Model == "" || r.Time.UnixMilli() > m.At || m.Provider != r.Provider {
 			continue
 		}
 		if r.Model == m.Model {

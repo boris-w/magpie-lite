@@ -44,7 +44,7 @@ func TestAPIModelsHidden(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := providerInfo(*p, nil)
+		out := providerInfo(*p)
 		if !slices.Equal(out.HiddenAPIModels, p.HiddenAPIModels) {
 			t.Fatalf("%s: the editor is shown %v, saved %v", id, out.HiddenAPIModels, p.HiddenAPIModels)
 		}

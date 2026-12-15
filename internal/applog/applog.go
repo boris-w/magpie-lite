@@ -89,19 +89,6 @@ func Start(version, how string) (string, error) {
 	return path, nil
 }
 
-// Stop sends the log to stderr alone again and closes the file: for
-// tests, whose home is removed after them (Windows removes no folder with
-// a file open in it).
-func Stop() {
-	Ended("stopped")
-	log.SetOutput(os.Stderr)
-	crashTo(nil)
-	current.Store(nil)
-	if w := active.Swap(nil); w != nil {
-		w.Close()
-	}
-}
-
 // file is a log file rotated at limit bytes.
 type file struct {
 	mu    sync.Mutex

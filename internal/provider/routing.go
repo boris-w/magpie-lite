@@ -7,19 +7,13 @@ package provider
 // gone stale — or when an account says it has run out.
 
 import (
-	"cmp"
-	"context"
-	"fmt"
-	"maps"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
-	"github.com/yetone/magpie/internal/lazyre"
 )
 
 // The routings besides the default, smart, in order.
@@ -92,15 +86,6 @@ func FreePlan(plan string) bool {
 	return false
 }
 
-// pluginRouting is a routing a plugin serves: "<plugin>/<name>".
-var pluginRouting = lazyre.New(`^[A-Za-z0-9._-]+/[A-Za-z0-9][A-Za-z0-9._-]*$`)
-
-// PluginRouting says whether routing is one a plugin serves,
-// "<plugin>/<name>" (a JS gateway plugin's strategies). providers.json
-// keeps one as saved, served now or not: one no plugin serves is tried in
-// its listed order.
-func PluginRouting(routing string) bool { return pluginRouting.MatchString(routing) }
-
 // GroupRouting says whether routing is one a routing group can be routed
 // by besides Smart (""): a built-in one, Manual, or a plugin's.
 func GroupRouting(routing string) bool {
@@ -108,7 +93,7 @@ func GroupRouting(routing string) bool {
 	case Ordered, Rotate, LeastUsed, Pace, Weighted, FreeFirst, Fastest, Cheapest, Drain, PaceDrain, FreeExpiring, FreeCheapest, SmallFirst, Manual:
 		return true
 	}
-	return PluginRouting(routing)
+	return false
 }
 
 // SetRouting changes how a provider's requests spread over its keys or
@@ -181,192 +166,6 @@ func SetCapCareful(id string, on bool) error {
 	return Save(*p)
 }
 
-// SetCountFree has every model of a provider count as free for the
-// routings that weigh it, or go by its vendor's word again
-// (Provider.CountFree).
-func SetCountFree(id string, on bool) error {
-	p, err := Find(id)
-	if err != nil {
-		return err
-	}
-	p.CountFree = on
-	return Save(*p)
-}
-
-// SetKeepLogin keeps Codex or Claude Code signed in to the account the
-// user made first (Provider.KeepLogin), or lets magpie move it on again.
-// Either way it is no longer kept on one of the user's choosing
-// (KeepLoginAs): it is signed in to the first again.
-func SetKeepLogin(id string, keep bool) error {
-	p, err := Find(id)
-	if err != nil {
-		return err
-	}
-	if p.Account == nil || p.Account.Agent != p.ID || !slices.Contains(switchedAgents, p.ID) {
-		return fmt.Errorf("magpie doesn't sign %s in to another of its accounts", p.Name)
-	}
-	if keep && p.SwitchOnly {
-		return errSwitchOnly(*p)
-	}
-	if keep && claudeApart(p.ID) {
-		return errClaudeIsolated
-	}
-	chosen := p.keepsLogin() && p.KeepLoginAs != ""
-	p.KeepLogin, p.KeepLoginAs = keep, ""
-	if err := Save(*p); err != nil {
-		return err
-	}
-	// switching on again asks for the sign-in to be moved on: an account
-	// the user signed it in to by hand is held no longer (noteSignIn)
-	defer switchAskedFor(p.ID)
-	if chosen {
-		return signInToFirst(p.ID)
-	}
-	return nil
-}
-
-// SetSwitchOnly has magpie only move Codex's, Claude Code's or agy's own
-// sign-in between its accounts (Provider.SwitchOnly): Codex's requests
-// never sent through the gateway for account failover, Claude's and
-// Antigravity CLI's accounts serving no request through the gateway
-// (KeptToAgent). Off, each is as before.
-func SetSwitchOnly(id string, on bool) error {
-	p, err := Find(id)
-	if err != nil {
-		return err
-	}
-	agy := p.ID == agyCLIID && p.IsPlugin()
-	if !agy && (p.Account == nil || p.Account.Agent != p.ID || p.ID != "codex" && p.ID != "claude") {
-		return fmt.Errorf("magpie doesn't route %s's own requests for account failover", p.Name)
-	}
-	if on && p.ID == "claude" && p.Isolated {
-		return errClaudeIsolated
-	}
-	p.SwitchOnly = on
-	if on {
-		// moving the sign-in is then all magpie is asked to do: an
-		// account the user signed it in to by hand is held no longer
-		defer switchAskedFor(p.ID)
-	}
-	if !on && agy {
-		// ticked again, it starts off: switching by itself is asked for
-		// each time (#1908)
-		p.AutoSwitch = false
-	}
-	if agy {
-		defer forgetAgyOn() // AgyOnHeld reads the keyring again once ticked
-	}
-	return Save(*p)
-}
-
-// AutoSwitchOn reports the automatic switch in force. Codex and Claude
-// Code configurations saved before the choice existed (#8542; Claude's,
-// xiaoyumuxi on Discord) had none, and keep #1907's automatic switch.
-// agy keeps its off-by-default choice (#1908).
-func (p Provider) AutoSwitchOn() bool {
-	if slices.Contains(switchedAgents, p.ID) {
-		return !p.AutoSwitchSet || p.AutoSwitch
-	}
-	return p.AutoSwitch
-}
-
-// autoSwitchOn says whether magpie moves agent's own sign-in (Codex's or
-// Claude Code's) to another account by itself. Only under SwitchOnly can
-// the user turn it off here; outside it the switch is KeepLogin, and the
-// ordinary failover and sign-in rules are unchanged.
-func autoSwitchOn(agent string) bool {
-	for _, p := range storedFile().Providers {
-		if p.ID == agent {
-			return !p.SwitchOnly || p.AutoSwitchOn()
-		}
-	}
-	return true
-}
-
-// SetAutoSwitch has magpie move Codex's or Claude Code's sign-in, or sign
-// agy in, to the next account with room by itself. Codex's and Claude
-// Code's explicit choice also works as an off switch under Only switch,
-// while their account rows remain the manual pick: a user who wants one
-// account used up before another is never moved off it (xiaoyumuxi on
-// Discord). agy keeps its #1908 off-by-default choice.
-func SetAutoSwitch(id string, on bool) error {
-	p, err := Find(id)
-	if err != nil {
-		return err
-	}
-	if slices.Contains(switchedAgents, p.ID) && p.Account != nil && p.Account.Agent == p.ID {
-		if on && !p.SwitchOnly {
-			return fmt.Errorf("turn on \"Only switch %s's sign-in\" first: magpie switches %s's account by itself only then", loginAgentName(p.ID), loginAgentName(p.ID))
-		}
-		p.AutoSwitch, p.AutoSwitchSet = on, true
-		return Save(*p)
-	}
-	if p.ID != agyCLIID || !p.IsPlugin() {
-		return fmt.Errorf("magpie switches no sign-in of %s's by itself this way", p.Name)
-	}
-	if on && !p.SwitchOnly {
-		return fmt.Errorf("tick \"Only switch agy's sign-in\" under %s first: magpie switches agy's own account only then", p.Name)
-	}
-	p.AutoSwitch = on
-	return Save(*p)
-}
-
-// SetRestartApp has magpie restart the Codex app's app-server when it
-// changes Codex's account by itself, or leave the app on its account till
-// it is restarted (Provider.RestartApp).
-func SetRestartApp(id string, on bool) error {
-	p, err := Find(id)
-	if err != nil {
-		return err
-	}
-	if p.ID != "codex" || p.Account == nil || p.Account.Agent != p.ID {
-		return fmt.Errorf("magpie restarts no app of %s's", p.Name)
-	}
-	p.RestartApp = on
-	return Save(*p)
-}
-
-// CodexRestartsApp is codexRestartsApp, for the agent package: a change
-// of Codex's route magpie makes by itself restarts the Codex app's
-// app-server (moving the chats it has open first, CodexBeforeAppEnd) only
-// when it says so.
-func CodexRestartsApp() bool { return codexRestartsApp() }
-
-// codexRestartsApp is whether the user had magpie restart the Codex app's
-// app-server for a change it makes by itself (Provider.RestartApp). While
-// providers.json can't be read it is unknown, and the app is left be: a
-// restart missed is the user's to make, one made shows as a crash.
-var codexRestartsApp = func() bool {
-	f, err := read()
-	if err != nil {
-		return false
-	}
-	for _, p := range f.Providers {
-		if p.ID == "codex" {
-			return p.RestartApp
-		}
-	}
-	return false
-}
-
-// SwitchOnly reports whether magpie only moves agent's own sign-in between
-// its accounts, sending none of its requests through the gateway for
-// account failover (Provider.SwitchOnly). While providers.json can't be
-// read the user's choice is unknown, and failover, magpie's own idea, is
-// not taken up on it.
-func SwitchOnly(agent string) bool {
-	f, err := read()
-	if err != nil {
-		return true
-	}
-	for _, p := range f.Providers {
-		if p.ID == agent {
-			return p.SwitchOnly && !(p.ID == "claude" && p.Isolated)
-		}
-	}
-	return false
-}
-
 // SetAffinity changes how long a provider's conversations stay with the key
 // or account that answered them.
 func SetAffinity(id, affinity string) error {
@@ -378,53 +177,6 @@ func SetAffinity(id, affinity string) error {
 	return Save(*p)
 }
 
-var usedCache struct {
-	sync.Mutex
-	m       map[string]map[string]Allowance // agent → user → allowance
-	at      map[string]time.Time
-	loading map[string]chan struct{} // closed when the fetch in flight is done
-	// renewed: the generation when an account's windows were started
-	// again. Read/reset order cannot use the clock: two events can have
-	// the same timestamp, even with its monotonic part.
-	renewed    map[string]uint64
-	generation uint64
-	// seen: each account's windows as last read, and when, by
-	// agent/user, kept through a reading that failed, for the next to be
-	// told renewed by (renewedFrom)
-	seen map[string]reading
-	// stale: made stale (StaleAllowance) while a reading was out, by
-	// agent; that reading was asked before an account said it was out,
-	// so what it tells is kept only until the next ask reads again
-	stale map[string]bool
-	// read: when each account's allowance was last read well, and whether
-	// the last try failed, by agent/user (UsageRead)
-	read map[string]readState
-	// heard: accounts no reading has told the windows of (it failed, was
-	// held, or named none) that a reply told them of, by agent/user
-	// (NoteCodexLimits): known from that until a reading tells them
-	heard map[string]heardOnly
-}
-
-// firstWait is how long a request waits for an agent's allowances the
-// first time they are asked for, so the first requests after magpie
-// starts are routed by them too; later ones never wait.
-var firstWait = 3 * time.Second
-
-// unwaited counts the callers under Unwaited.
-var unwaited atomic.Int32
-
-// Unwaited has Allowances answer from what is last known, without the
-// first ask's wait, until release: for a caller that only asks whether a
-// model is there, not which account a request goes to. Every agent's model
-// list asks the gateway whether a model sees images, and the migrations at
-// start read Pi's effort, which builds its list: each agent's first ask
-// waited firstWait for its accounts' usage over the network, and magpie's
-// gateway listened ~9 s after start.
-func Unwaited() (release func()) {
-	unwaited.Add(1)
-	return sync.OnceFunc(func() { unwaited.Add(-1) })
-}
-
 // readsOut counts the allowance and usage reads a caller left running
 // in the background (Allowances past firstWait, SubscriptionUsage with a
 // stale copy to serve, a key's allowance), for a test to wait for at its
@@ -434,27 +186,6 @@ var readsOut struct {
 	sync.Mutex
 	n    int
 	idle chan struct{} // closed when n drops to 0
-}
-
-// ReadsOutEnded waits up to within for the reads left out (readsOut) to
-// end, and answers how many still run. For tests: a read a test of
-// another package started (the gateway's, through KeyAllowance) runs on
-// into the next test's home and its swapped globals otherwise (#9373).
-func ReadsOutEnded(within time.Duration) int {
-	deadline := time.After(within)
-	for {
-		readsOut.Lock()
-		n, idle := readsOut.n, readsOut.idle
-		readsOut.Unlock()
-		if n == 0 {
-			return 0
-		}
-		select {
-		case <-idle:
-		case <-deadline:
-			return n
-		}
-	}
 }
 
 // goRead runs f as a read left out (readsOut).
@@ -547,53 +278,6 @@ func (a Allowance) OnCredits() bool {
 		}
 	}
 	return false
-}
-
-// WeekUsedUp says whether the allowance's week, a window of a day or more
-// that counts every model, is used up at now, as its last reading says:
-// weekUsedUp's rule (AutoUseCodexReset) on an allowance, credits or none.
-func (a Allowance) WeekUsedUp(now time.Time) bool {
-	for _, l := range a {
-		if l.Span >= 24*time.Hour && l.Model == "" && l.matches == nil && l.Used >= 100 && l.Resets.After(now) {
-			return true
-		}
-	}
-	return false
-}
-
-// Restarts is when an auto-used reset starts the account's windows again,
-// as the Codex reset about to run out is spent (expiringResetSpent):
-// resetLead before it runs out, or now when the account is held up
-// past then. What they have left then is lost, as at their own reset, so
-// Use before expiry and Smart take it for their renewal when it comes sooner
-// (#717, #718). Zero when none will be.
-func (a Allowance) Restarts(now time.Time) time.Time {
-	for _, l := range a {
-		if !l.ResetRunsOut.IsZero() {
-			stopped, back := a.heldUp()
-			return expiringResetSpent(l.ResetRunsOut, now, stopped, back)
-		}
-	}
-	return time.Time{}
-}
-
-// heldUp is usedUp and BackAt by an allowance: whether a window that
-// stops the account, for every model, is used up, and when the last of
-// those starts again (zero when one doesn't say).
-func (a Allowance) heldUp() (stopped bool, back time.Time) {
-	for _, l := range a {
-		if l.Model != "" || l.matches != nil || l.Used < 100 {
-			continue
-		}
-		if l.Resets.IsZero() {
-			return true, time.Time{}
-		}
-		if !stopped || l.Resets.After(back) {
-			back = l.Resets
-		}
-		stopped = true
-	}
-	return stopped, back
 }
 
 // restarted is when a window that renews at renews (zero: not known) is
@@ -756,7 +440,7 @@ func (a Allowance) Renewal(model string, now time.Time) []time.Time {
 // biggest first, each Resets its renewal.
 func (a Allowance) renewing(model string, now time.Time) []Limit {
 	model = strings.ToLower(model)
-	restart := a.Restarts(now)
+	var restart time.Time
 	var ls []Limit
 	for _, l := range a {
 		if !l.applies(model) {
@@ -911,56 +595,6 @@ func (a Allowance) Scoped(model string) bool {
 	return slices.ContainsFunc(a, func(l Limit) bool { return (l.Model != "" || l.matches != nil) && l.applies(model) })
 }
 
-// PoolOf names the windows of the allowance that count some models only
-// and count model ("" when only the whole account's do): two models of one
-// account with the same PoolOf draw on one allowance, so a conversation
-// moved from one to the other spends what it would have spent anyway.
-func (a Allowance) PoolOf(model string) string {
-	model = strings.ToLower(model)
-	var ps []string
-	for i, l := range a {
-		if (l.Model != "" || l.matches != nil) && l.applies(model) {
-			ps = append(ps, cmp.Or(l.Name, l.Model, fmt.Sprint("#", i)))
-		}
-	}
-	slices.Sort(ps)
-	return strings.Join(slices.Compact(ps), "+")
-}
-
-// Pooled says whether a refusal of model for its allowance leaves the
-// account's other models alone: the windows that count model and are full
-// at share are each of some models only (Opus's own week, Cursor's Other
-// Models pool) — or, none known full, no window of the whole account
-// counts it, only pools. Then it is that model which is out, not the
-// account: Cursor's Other Models used up leaves Auto and Composer in
-// theirs (Xiaopodev on X).
-func (a Allowance) Pooled(model string, share float64, now time.Time) bool {
-	model = strings.ToLower(model)
-	full, pooled, whole := false, false, false
-	for _, l := range a {
-		if !l.applies(model) {
-			continue
-		}
-		scoped := l.Model != "" || l.matches != nil
-		if l.Used >= share && (l.Resets.IsZero() || l.Resets.After(now)) {
-			if !scoped {
-				return false
-			}
-			full = true
-		}
-		pooled = pooled || scoped
-		whole = whole || !scoped
-	}
-	if !pooled && !whole {
-		// no window counts model, as Antigravity's Gemini models that
-		// fetchAvailableModels gives no quota (#3737): when every window
-		// the account has is some models' only, nothing is known to be
-		// the whole account's, and the refusal is the model's
-		return len(a) > 0 && !slices.ContainsFunc(a, func(l Limit) bool { return l.Model == "" && l.matches == nil })
-	}
-	return full || pooled && !whole
-}
-
 // budgetSpan is the shortest window that is a budget rather than a rate
 // cap: the week (Kiro's month too), not the five hours in it — what the
 // five hours leave at their reset is nothing lost.
@@ -970,10 +604,6 @@ const budgetSpan = 24 * time.Hour
 // vendor tells none a day or longer, or tells one without saying how long
 // it runs or when it renews.
 const weekSpan = 7 * 24 * time.Hour
-
-// FreshPace is the pace of an account with a whole week ahead of it:
-// what one not known counts as.
-const FreshPace = 100 / (7 * 24.0)
 
 // Pace is the share of its week an account has left for model, per hour
 // until that week renews: the rate it would have to be used at to spend
@@ -1042,7 +672,7 @@ type paceRead struct {
 
 func (a Allowance) pace(model string, now time.Time) paceRead {
 	model = strings.ToLower(model)
-	restart := a.Restarts(now)
+	var restart time.Time
 	// until is how long a window runs from now and renews when; a restart
 	// sooner cuts it short
 	cut := func(until time.Duration, renews time.Time) (time.Duration, time.Time) {
@@ -1240,209 +870,6 @@ func (l Limit) atReset(u float64) float64 {
 // panel rounds to.
 const lostNothing = 0.01
 
-// Allowances is each of an agent's accounts' allowance by user, as last
-// known, asked for again in the background when that was over a minute
-// ago. Only the very first ask waits, and not for long. An account
-// missing is one not known yet. A ChatGPT API account is known by the
-// same ChatGPT account's Codex reading (samePlanAllowances).
-func Allowances(agent string) map[string]Allowance {
-	m := readAllowances(agent)
-	if agent == ChatGPTAPIID {
-		m = samePlanAllowances(m)
-	}
-	return m
-}
-
-// readAllowances is Allowances as agent's own readings tell it.
-func readAllowances(agent string) map[string]Allowance {
-	c := &usedCache
-	c.Lock()
-	if c.m == nil {
-		c.m, c.at, c.loading = map[string]map[string]Allowance{}, map[string]time.Time{}, map[string]chan struct{}{}
-	}
-	done := c.loading[agent]
-	if done == nil && time.Since(c.at[agent]) > time.Minute {
-		done = make(chan struct{})
-		c.loading[agent] = done
-		began := c.generation
-		goRead(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			share := renewalShare(agent) // read before the lock: it reads providers.json
-			all := map[string]Allowance{}
-			readings, readAt, states := loginUsageAt(ctx, agent)
-			for user, q := range readings {
-				if q.Error != "" || len(q.Windows) == 0 {
-					continue
-				}
-				if a, ok := routedAllowance(agent, user, q, time.Now()); ok {
-					all[user] = a
-				}
-			}
-			c.Lock()
-			now := time.Now()
-			// as old as its oldest reading: one the Usage page made 50s
-			// ago, taken here, is read again in 10s, not kept a minute
-			// more — near its cap an account was sent on a reading two
-			// minutes old (#1295)
-			at := readAt
-			if c.seen == nil {
-				c.seen = map[string]reading{}
-			}
-			if c.read == nil {
-				c.read = map[string]readState{}
-			}
-			for user, st := range states {
-				key := agent + "/" + strings.ToLower(user)
-				if was := c.read[key].at; st.failed && was.After(st.at) {
-					st.at = was // the last good one's time stands
-				}
-				c.read[key] = st
-			}
-			var renewed, restarts, credits []string
-			eased := map[string]func(string) bool{}
-			for user, a := range all {
-				key := agent + "/" + strings.ToLower(user)
-				if readings[user].AsOf != nil {
-					// a read that failed hands back the last good reading
-					// (keepLast, AsOf), which hasn't what replies told since
-					// (NoteCodexLimits): the allowance known stands. Taken
-					// instead, an account told at 84% by a reply went back
-					// to 80% and an eighth four-point turn took it to 92%
-					// of its 90% cap (#9237)
-					if was, ok := knownAllowance(c.m[agent], user); ok {
-						all[user] = was
-						continue
-					}
-				}
-				if c.renewed[key] > began {
-					// started again while this was read: not known till
-					// it is read again, at once
-					delete(all, user)
-					at = time.Time{}
-					continue
-				}
-				if was, ok := c.seen[key]; ok {
-					if a.renewedFrom(was.a, was.at, share, now) {
-						renewed = append(renewed, user)
-					} else if a.eased(was.a, now) {
-						eased[user] = a.roomFor(share, now)
-					}
-					if a.startedAgain(was.a, was.at, share, now) {
-						restarts = append(restarts, user)
-					}
-					if a.OnCredits() && !was.a.OnCredits() {
-						// credits it was not read to hold: bought once
-						// its allowance ran out (NoteCodexCredits)
-						credits = append(credits, user)
-					}
-				}
-				c.seen[key] = reading{a, now}
-			}
-			// an account no reading told is known from what its replies
-			// said, until one does: else Smart and Use before expiry kept
-			// it, as not known, behind every account known, its week
-			// running out unspent (peterpark8527 on Discord)
-			for key, h := range c.heard {
-				if !strings.HasPrefix(key, agent+"/") {
-					continue
-				}
-				if slices.ContainsFunc(slices.Collect(maps.Keys(all)), func(u string) bool { return strings.EqualFold(u, h.user) }) {
-					delete(c.heard, key)
-				} else {
-					all[h.user] = h.a
-				}
-			}
-			if c.stale[agent] {
-				// kept, as weigh counts an account not known unused, but
-				// read again at the next ask
-				delete(c.stale, agent)
-				at = time.Time{}
-			}
-			c.m[agent], c.at[agent] = all, at
-			delete(c.loading, agent)
-			c.Unlock()
-			// told once the lock is let go (a hook may ask for these
-			// again), and before those waiting for them are let go
-			for _, user := range renewed {
-				tellRenewed(agent, user)
-			}
-			for _, user := range restarts {
-				tellStarted(agent, user)
-			}
-			for user, room := range eased {
-				tellEased(agent, user, room)
-			}
-			for _, user := range credits {
-				if agent != "codex" || CodexCredits(user) {
-					tellCredits(agent, user)
-				}
-			}
-			close(done)
-		})
-	}
-	_, known := c.m[agent]
-	c.Unlock()
-	if !known && done != nil && unwaited.Load() == 0 {
-		select {
-		case <-done:
-		case <-time.After(firstWait):
-		}
-	}
-	c.Lock()
-	m, known := c.m[agent]
-	c.Unlock()
-	if !known {
-		// the first reading is still out: what each account said last
-		return lastAllowances(agent)
-	}
-	return m
-}
-
-// UsageRead is when user's allowance under agent was last read well, and
-// whether the last try to read it failed (or was held back); ok is false
-// when it hasn't been tried since magpie started. A careful provider holds
-// an account whose reading is too old or failed (Provider.CapCareful).
-func UsageRead(agent, user string) (at time.Time, failed, ok bool) {
-	c := &usedCache
-	c.Lock()
-	defer c.Unlock()
-	st, ok := c.read[agent+"/"+strings.ToLower(user)]
-	return st.at, st.failed, ok
-}
-
-// ReadUsageNow has agent's accounts users read again now, past the
-// minute their readings are kept and though allowances are read only when
-// asked, and waits, till ctx ends, for a reading begun after it asked. It
-// says whether one came back (UsageRead then tells how it went).
-func ReadUsageNow(ctx context.Context, agent string, users ...string) bool {
-	for _, u := range users {
-		StaleAllowance(agent, u)
-	}
-	c := &usedCache
-	for range 3 {
-		readAllowances(agent)
-		c.Lock()
-		done, back := c.loading[agent], !c.at[agent].IsZero()
-		c.Unlock()
-		if done == nil {
-			return back // read already, the first ask waiting for it; or nothing to read it with
-		}
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return false
-		}
-		c.Lock()
-		back = !c.at[agent].IsZero() // zero: asked before it went stale
-		c.Unlock()
-		if back {
-			return true
-		}
-	}
-	return false
-}
-
 // OnRenewed has f told when an account's usage windows were started again
 // (a Codex reset spent), or a reading of them (Allowances) finds one it
 // was full in full no more, so what sat out waiting for them can come
@@ -1507,17 +934,6 @@ func tellEased(agent, user string, room func(model string) bool) {
 	}
 }
 
-// renewedNow tells those OnRenewed asked, and forgets the account's
-// allowance as last read: its windows are not known till read again, and
-// what holds an account at a share of them (a cap, credits not spent)
-// holds it no more. Those OnStarted asked are told too: a reset spent is
-// a window started again in fact.
-func renewedNow(agent, user string) {
-	forgetAllowance(agent, user)
-	tellRenewed(agent, user)
-	tellStarted(agent, user)
-}
-
 // tellRenewed tells those OnRenewed asked.
 func tellRenewed(agent, user string) {
 	renewedHooks.Lock()
@@ -1536,140 +952,6 @@ func tellStarted(agent, user string) {
 	for _, f := range fs {
 		f(agent, user)
 	}
-}
-
-// AwaitAllowance has agent's accounts read again unless a reading is out,
-// and waits, till ctx ends, for one that knows user: after a reset is
-// spent, routing then counts the account's windows started again, rather
-// than not known and behind the rest till a later request reads them
-// (#1491). A reading out already, begun before the reset, doesn't count
-// it, so another is asked for; three at most. It says whether user is
-// known now.
-func AwaitAllowance(ctx context.Context, agent, user string) bool {
-	c := &usedCache
-	knows := func() bool {
-		c.Lock()
-		defer c.Unlock()
-		for u := range c.m[agent] {
-			if strings.EqualFold(u, user) {
-				return true
-			}
-		}
-		return false
-	}
-	for range 3 {
-		readAllowances(agent)
-		c.Lock()
-		done := c.loading[agent]
-		c.Unlock()
-		if done != nil {
-			select {
-			case <-done:
-			case <-ctx.Done():
-				return knows()
-			}
-		}
-		if knows() {
-			return true
-		}
-		if done == nil {
-			return false // read lately, and user wasn't in it
-		}
-	}
-	return knows()
-}
-
-// forgetAllowance leaves agent's account user out of the allowances last
-// read, and has the next Allowances read them again.
-func forgetAllowance(agent, user string) {
-	c := &usedCache
-	c.Lock()
-	defer c.Unlock()
-	if c.renewed == nil {
-		c.renewed = map[string]uint64{}
-	}
-	c.generation++
-	c.renewed[agent+"/"+strings.ToLower(user)] = c.generation
-	delete(c.seen, agent+"/"+strings.ToLower(user)) // told already, by renewedNow
-	if c.at != nil {
-		c.at[agent] = time.Time{}
-	}
-	m, ok := c.m[agent]
-	if !ok {
-		return
-	}
-	// a new map: the one handed out is read without the lock
-	kept := make(map[string]Allowance, len(m))
-	for u, a := range m {
-		if !strings.EqualFold(u, user) {
-			kept[u] = a
-		}
-	}
-	c.m[agent] = kept
-}
-
-// StaleAllowance makes the next Allowances ask the vendor again for user's
-// allowance rather than trust what it last said, or what a reading out
-// now, asked before, comes back with: the account just answered that it
-// has run out.
-func StaleAllowance(agent, user string) {
-	key := agent + "/" + strings.ToLower(user)
-	if readsAsked() {
-		markStaleRead(agent, user) // read though allowances are read only when asked (#1518)
-	}
-	loginUsageCache.Lock()
-	delete(loginUsageCache.m, key)
-	delete(loginUsageCache.pending, key) // nor a reading asked for before
-	loginUsageCache.Unlock()
-	usedCache.Lock()
-	if usedCache.at != nil {
-		usedCache.at[agent] = time.Time{}
-	}
-	// a reading out now was asked before: read again once it is back
-	if usedCache.loading[agent] != nil {
-		if usedCache.stale == nil {
-			usedCache.stale = map[string]bool{}
-		}
-		usedCache.stale[agent] = true
-	}
-	usedCache.Unlock()
-}
-
-// restartedBy marks every window as started again by a reset spent
-// before it runs out at runsOut (Limit.ResetRunsOut); zero leaves a as it
-// is.
-func (a Allowance) restartedBy(runsOut time.Time) Allowance {
-	for i := range a {
-		a[i].ResetRunsOut = runsOut
-	}
-	return a
-}
-
-// routedAllowance is the allowance routing goes by from an account's
-// reading. ok is false when it tells no share at all — every window its
-// text or set aside, as a plugin's that doesn't say how much is used
-// (#3650): the account is then not known, as one never read, rather than
-// one with all of it left, ahead of the rest.
-func routedAllowance(agent, user string, q SubscriptionQuota, now time.Time) (Allowance, bool) {
-	// each window's whole, for ShortRatio: the reading's own, else the
-	// last kept; q.Windows is left as it is
-	ws, cloned := q.Windows, false
-	for i, w := range q.Windows {
-		if w.Holds != nil || w.Aside || w.Text {
-			continue
-		}
-		if h := KeptWhole(q.Provider, q.User, w.LineName()); h != nil {
-			if !cloned {
-				ws, cloned = slices.Clone(ws), true
-			}
-			ws[i].Holds = h
-		}
-	}
-	a := allowanceOf(ws, now)
-	if len(a) == 0 {
-		return nil, false
-	}
-	return a.restartedBy(resetRunsOut(agent, user, q.Windows, q.Resets)), true
 }
 
 // KeptWhole is the whole of an account's window, as magpie last reckoned
@@ -1797,13 +1079,23 @@ func (a Allowance) capLimits(model string) []Limit {
 	return out
 }
 
-// knownAllowance is user's allowance in m, the allowances last known,
-// matched as accounts are, without regard to case.
-func knownAllowance(m map[string]Allowance, user string) (Allowance, bool) {
-	for u, a := range m {
-		if strings.EqualFold(u, user) {
-			return a, true
+// ReadsOutEnded waits up to within for the reads left out (readsOut) to
+// end, and answers how many still run. For tests: a read a test of
+// another package started (the gateway's, through KeyAllowance) runs on
+// into the next test's home and its swapped globals otherwise (#9373).
+func ReadsOutEnded(within time.Duration) int {
+	deadline := time.After(within)
+	for {
+		readsOut.Lock()
+		n, idle := readsOut.n, readsOut.idle
+		readsOut.Unlock()
+		if n == 0 {
+			return 0
+		}
+		select {
+		case <-idle:
+		case <-deadline:
+			return n
 		}
 	}
-	return nil, false
 }

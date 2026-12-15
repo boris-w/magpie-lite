@@ -236,28 +236,3 @@ func TestSniffServedModel(t *testing.T) {
 		}
 	}
 }
-
-// A turn on one of Codex's own models, relayed to the ChatGPT backend,
-// keeps the model its reply names as the others do.
-func TestCodexOwnModelServedTraced(t *testing.T) {
-	for _, c := range []struct {
-		served  string
-		swapped bool
-	}{{"gpt-5.4-mini", true}, {"gpt-5.5-2026-04-01", false}} {
-		setup(t, provider.Chat, &fake{t: t})
-		chatgpt(t, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "text/event-stream")
-			io.WriteString(w, sse(`data: {"type":"response.created","response":{"id":"r1","model":"`+c.served+`"}}`,
-				`data: {"type":"response.completed","response":{"id":"r1","model":"`+c.served+`","usage":{"input_tokens":9,"output_tokens":2}}}`))
-		})
-		s := New()
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":"hi"}`))
-		req.Header.Set("Authorization", "Bearer chatgpt-token")
-		s.Handler().ServeHTTP(rec, req)
-		r := lastRoute(s)
-		if r.Served != c.served || r.Swapped != c.swapped || r.Tries[0].Served != c.served || r.Tries[0].Swapped != c.swapped {
-			t.Errorf("%s: route %+v", c.served, r)
-		}
-	}
-}

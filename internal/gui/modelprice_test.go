@@ -106,7 +106,7 @@ func TestModelPriceLikeAnother(t *testing.T) {
 	if code != 200 || got.Like == nil || got.Like.Model != "gemini-4-neon" || got.Like.Price.Input != 3 || got.Likely != nil || got.Price != nil {
 		t.Fatalf("link: %d %+v", code, got)
 	}
-	if pr, ok := provider.EffectivePrice(provider.SessionFileProvider, "gemini-4-neon-cc-format"); !ok || pr.Input != 3 {
+	if pr, ok := provider.EffectivePrice("a-removed-provider", "gemini-4-neon-cc-format"); !ok || pr.Input != 3 {
 		t.Fatalf("not counted at its price: %+v %v", pr, ok)
 	}
 	// Restore default: no price, no link

@@ -14,13 +14,5 @@ var serversRaw []byte
 //go:embed market_skills.json
 var skillsRaw []byte
 
-//go:embed market_claude.json
-var claudeRaw []byte
-
-//go:embed market_pi.json
-var piRaw []byte
-
 func serversSnapshot() []byte { return serversRaw }
 func skillsSnapshot() []byte  { return skillsRaw }
-func claudeSnapshot() []byte  { return claudeRaw }
-func piSnapshot() []byte      { return piRaw }

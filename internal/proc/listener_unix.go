@@ -7,8 +7,6 @@ import (
 	"syscall"
 )
 
-func terminate(pid int) error { return signal(pid, syscall.SIGTERM) }
-
 func kill(pid int) error { return signal(pid, syscall.SIGKILL) }
 
 func signal(pid int, s syscall.Signal) error {

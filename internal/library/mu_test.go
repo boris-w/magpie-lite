@@ -20,7 +20,6 @@ func TestMuTarget(t *testing.T) {
 	write(t, filepath.Join(h, "bin", "mu.cmd"), "node \"%dp0%\\node_modules\\mu-agent\\kyrn\\bin\\mu.mjs\" %*\r\n")
 	tg := targetByID("mu")
 	if tg == nil || tg.MCP == nil || tg.MCP.Path != filepath.Join(d, "mcp.json") || tg.MCP.Format != fmtPiNative ||
-		tg.Instructions != filepath.Join(d, "AGENTS.md") || tg.Override != filepath.Join(d, "AGENTS.override.md") ||
 		tg.Skills != filepath.Join(d, "skills") {
 		t.Fatalf("%+v", tg)
 	}

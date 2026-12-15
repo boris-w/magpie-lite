@@ -127,12 +127,10 @@ func (u *summaryRun) keying(h summaryHosts) summaryKeying {
 	}
 	for _, p := range provider.All() {
 		k.goesNow[p.ID] = who(p.Where())
-		if p.Account == nil && p.Key != "" {
+		if p.Key != "" {
 			k.keyProviders[p.ID] = true
 		}
-		if p.Account != nil {
-			k.accountProviders[p.ID] = true
-		}
+
 	}
 	for id := range u.historicalKeys {
 		k.keyProviders[id] = true
@@ -255,14 +253,11 @@ func (c *summaryCounts) count(t *Totals, r Record, pr *catalog.Price) {
 	case c.rates[had]:
 		t.Rates = had
 	default:
-		t.Rates = &Rates{Speed: slices.Clone(had.Speed), Floor: slices.Clone(had.Floor)}
+		t.Rates = &Rates{Speed: slices.Clone(had.Speed)}
 	}
 	if t.Rates != got {
 		for _, h := range got.Speed {
 			t.Rates.Speed.inc(h.bin, h.n)
-		}
-		for _, h := range got.Floor {
-			t.Rates.Floor.inc(h.bin, h.n)
 		}
 	}
 	if c.rates == nil {

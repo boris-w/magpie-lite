@@ -1,11 +1,6 @@
 package gateway
 
 import (
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -23,101 +18,6 @@ func stopSequenceStream(reason, sequence string) string {
 		`event: message_delta`+"\n"+`data: {"type":"message_delta","delta":{"stop_reason":`+reason+`,"stop_sequence":`+sequence+`},"usage":{"output_tokens":3}}`,
 		`event: message_stop`+"\n"+`data: {"type":"message_stop"}`,
 	)
-}
-
-// stopSequenceAttempt enters the same attempt/translate path as a stream-only
-// plugin account, with its fetch replaced by an in-memory HTTP transport
-func stopSequenceAttempt(t *testing.T, from provider.Protocol, body, upstream string) string {
-	t.Helper()
-	p := provider.PluginForTest("bedrock-profile", "bedrock-profile")
-	p.Name, p.Anthropic, p.Models = "Bedrock profile", "https://stop-sequence.invalid", []string{"claude-opus-4.8"}
-	p.Account.Stream = true
-	s := New()
-	calls := 0
-	s.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		calls++
-		if r.URL.Host != "stop-sequence.invalid" || r.URL.Path != "/v1/messages" {
-			t.Fatalf("unexpected upstream: %s", r.URL)
-		}
-		asked, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var request struct {
-			Stream bool     `json:"stream"`
-			Stop   []string `json:"stop_sequences"`
-		}
-		if err := json.Unmarshal(asked, &request); err != nil || !request.Stream {
-			t.Fatalf("upstream was not streamed: %s (%v)", asked, err)
-		}
-		if len(request.Stop) != 1 || request.Stop[0] != "STOP" {
-			t.Fatalf("client stop sequence was lost: %s", asked)
-		}
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(upstream)), Request: r}, nil
-	})
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
-	var call Call
-	code, msg := s.attempt(w, r, from, p, "claude-opus-4.8", []byte(body), &call)
-	if code != http.StatusOK || msg != "" || calls != 1 {
-		t.Fatalf("attempt: status %d, error %q, calls %d, body %s", code, msg, calls, w.Body.String())
-	}
-	return w.Body.String()
-}
-
-func TestPluginMessagesPreservesStopFields(t *testing.T) {
-	for _, tc := range []struct {
-		name, reason, sequence string
-	}{
-		{"stop sequence", `"stop_sequence"`, `"STOP"`},
-		{"empty stop sequence", `"stop_sequence"`, `""`},
-		{"null stop sequence", `"stop_sequence"`, `null`},
-		{"end turn", `"end_turn"`, `null`},
-		{"token limit", `"max_tokens"`, `null`},
-		{"context limit", `"model_context_window_exceeded"`, `null`},
-		{"tool use", `"tool_use"`, `null`},
-		{"refusal", `"refusal"`, `null`},
-		{"paused turn", `"pause_turn"`, `null`},
-	} {
-		for _, stream := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/stream=%t", tc.name, stream), func(t *testing.T) {
-				body := fmt.Sprintf(`{"model":"bedrock-profile/claude-opus-4.8","max_tokens":1024,"stream":%t,"stop_sequences":["STOP"],"messages":[{"role":"user","content":"Repeat exactly, with nothing else: one two STOP three"}]}`, stream)
-				out := stopSequenceAttempt(t, provider.Anthropic, body, stopSequenceStream(tc.reason, tc.sequence))
-				var stop map[string]json.RawMessage
-				if stream {
-					for _, ev := range events(out) {
-						if ev["type"] == "message_delta" {
-							data, _ := json.Marshal(ev["delta"])
-							json.Unmarshal(data, &stop)
-						}
-					}
-				} else if err := json.Unmarshal([]byte(out), &stop); err != nil {
-					t.Fatalf("buffered reply is not JSON: %s (%v)", out, err)
-				}
-				if string(stop["stop_reason"]) != tc.reason || string(stop["stop_sequence"]) != tc.sequence {
-					t.Errorf("stop fields = %s / %s, want %s / %s: %s", stop["stop_reason"], stop["stop_sequence"], tc.reason, tc.sequence, out)
-				}
-				if !strings.Contains(out, "one two ") {
-					t.Errorf("reply text was lost: %s", out)
-				}
-			})
-		}
-	}
-}
-
-func TestAnthropicStopSequenceKeepsOtherProtocolsNative(t *testing.T) {
-	for _, stream := range []bool{false, true} {
-		t.Run(fmt.Sprintf("stream=%t", stream), func(t *testing.T) {
-			body := fmt.Sprintf(`{"model":"bedrock-profile/claude-opus-4.8","stream":%t,"stop":["STOP"],"messages":[{"role":"user","content":"Repeat exactly, with nothing else: one two STOP three"}]}`, stream)
-			out := stopSequenceAttempt(t, provider.Chat, body, stopSequenceStream(`"stop_sequence"`, `"STOP"`))
-			if !strings.Contains(out, `"finish_reason":"stop"`) || !strings.Contains(out, "one two ") {
-				t.Errorf("chat reply lost its native finish or text: %s", out)
-			}
-			if strings.Contains(out, "stop_sequence") || strings.Contains(out, "end_turn") {
-				t.Errorf("Anthropic stop fields leaked to chat: %s", out)
-			}
-		})
-	}
 }
 
 func TestTranslatedMessagesRetainsStopSequence(t *testing.T) {

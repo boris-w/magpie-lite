@@ -13,7 +13,7 @@ window.navOrder = function (vs) {
 
 // the built-in pages and their groups' names, in the order they come at home
 const nav = $("#nav");
-window.navHome = [...nav.querySelectorAll(":scope > .nav-gl:not([data-plugin-pages]), :scope > button[data-view]:not([data-plugin-page])")];
+window.navHome = [...nav.querySelectorAll(":scope > .nav-gl, :scope > button[data-view]")];
 
 // the built-in pages put in that order, the phone's tab bar's too
 // (phonetabs.js reads #nav); a group's name goes while the order is the
@@ -27,11 +27,7 @@ window.navArrange = function () {
     while (nx?.matches(".nav-sub, .thumb")) nx = nx.nextElementSibling;
     if (nx !== e) nav.insertBefore(e, nx);
     prev = e;
-    // a plugin's page in this built-in's place (pluginpages.js) goes with
-    // it, when the order is put on after that tab is there (eisen0419, #7335)
-    const repl = e.dataset?.replaced && nav.querySelector(`button[data-plugin-page][data-view="${CSS.escape(e.dataset.replaced)}"]`);
-    if (repl) { if (e.nextElementSibling !== repl) e.after(repl); prev = repl; }
   }
   nav.classList.toggle("nav-own", own);
-  for (const e of home) if (!e.dataset.view) own ? e.remove() : e.dataset.en && ((e.querySelector("[data-en]") || e).textContent = t(e.dataset.en), window.pluginFold?.(e));
+  for (const e of home) if (!e.dataset.view) own ? e.remove() : e.dataset.en && ((e.querySelector("[data-en]") || e).textContent = t(e.dataset.en));
 };

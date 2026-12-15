@@ -1,17 +1,13 @@
 package library
 
 import (
-	"bytes"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
 )
 
@@ -51,11 +47,7 @@ func TestPIDesktopTarget(t *testing.T) {
 	if tg.Skills != filepath.Join(agents, "skills") || tg.Copy {
 		t.Errorf("skills: %q copy %v", tg.Skills, tg.Copy)
 	}
-	pi := filepath.Join(h, ".pi", "agent")
-	if tg.Instructions != filepath.Join(pi, "AGENTS.md") || tg.Override != "" {
-		t.Errorf("instructions: %q override %q", tg.Instructions, tg.Override)
-	}
-	for _, kind := range []string{"mcp", "skills", "instructions"} {
+	for _, kind := range []string{"mcp", "skills"} {
 		if id, err := Takes("pi-desktop", kind); id != "pi-desktop" || err != nil {
 			t.Errorf("Takes(pi-desktop, %s): %q %v", kind, id, err)
 		}
@@ -69,28 +61,11 @@ func TestPIDesktopTarget(t *testing.T) {
 	// relative: read from where PI-Desktop was started, which magpie
 	// doesn't know
 	t.Setenv("PI_DESKTOP_AGENTS_DIR", "rel/agents")
-	if tg := targetByID("pi-desktop"); tg == nil || tg.MCP != nil || tg.Skills != "" || tg.Instructions == "" {
+	if tg := targetByID("pi-desktop"); tg != nil {
 		t.Errorf("a relative $PI_DESKTOP_AGENTS_DIR: %+v", tg)
 	}
 	t.Setenv("PI_DESKTOP_AGENTS_DIR", "")
 
-	// Pi reads a CLAUDE.md of the user's there: an AGENTS.md of magpie's
-	// would come first to Pi, so PI-Desktop gets none
-	write(t, filepath.Join(pi, "CLAUDE.md"), "# mine\n")
-	if tg := targetByID("pi-desktop"); tg == nil || tg.Instructions != "" {
-		t.Errorf("with Pi's CLAUDE.md: %+v", tg)
-	}
-	// unless Pi reads another folder
-	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(h, "pi-elsewhere"))
-	if tg := targetByID("pi-desktop"); tg == nil || tg.Instructions != filepath.Join(pi, "AGENTS.md") {
-		t.Errorf("with Pi elsewhere: %+v", tg)
-	}
-	t.Setenv("PI_CODING_AGENT_DIR", "")
-	// and once there is an AGENTS.md it is PI-Desktop's file
-	write(t, filepath.Join(pi, "AGENTS.md"), "# mine too\n")
-	if tg := targetByID("pi-desktop"); tg == nil || tg.Instructions != filepath.Join(pi, "AGENTS.md") {
-		t.Errorf("with an AGENTS.md: %+v", tg)
-	}
 }
 
 // A server is a file of PI-Desktop's McpConfig in servers, by its id:
@@ -254,129 +229,6 @@ func TestPIDesktopMCPInUsersFile(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "fs.json")); !os.IsNotExist(err) {
 		t.Errorf("fs.json written beside it: %v", err)
-	}
-}
-
-// PI-Desktop's instructions are Pi's ~/.pi/agent/AGENTS.md, written once
-// for both.
-func TestPIDesktopInstructions(t *testing.T) {
-	h := sandbox(t)
-	piDesktopHere(t, h)
-	pi := filepath.Join(h, ".pi", "agent")
-	shared := "Use tabs."
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{"pi-desktop"}}))
-	want := blockBegin + "\nUse tabs.\n" + blockEnd + "\n"
-	if s := read(t, filepath.Join(pi, "AGENTS.md")); s != want {
-		t.Fatalf("Pi's AGENTS.md:\n%q", s)
-	}
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{"pi-desktop", "pi"}}))
-	if s := read(t, filepath.Join(pi, "AGENTS.md")); s != want {
-		t.Fatalf("Pi's AGENTS.md, both on:\n%q", s)
-	}
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{}}))
-	if b, err := os.ReadFile(filepath.Join(pi, "AGENTS.md")); err == nil && strings.Contains(string(b), "Use tabs.") {
-		t.Errorf("still there after both were turned off:\n%s", b)
-	}
-}
-
-// piDesktopDB makes PI-Desktop's data folder dir as its first start does:
-// pi.sqlite with its tables (the agent package's fixture of 0.23.0's) and
-// secrets/.machine-key.
-func piDesktopDB(t *testing.T, dir string) {
-	t.Helper()
-	schema, err := os.ReadFile(filepath.Join("..", "agent", "testdata", "pidesktop", "schema.sql"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "secrets"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "secrets", ".machine-key"), bytes.Repeat([]byte{7}, 32), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", filepath.Join(dir, "pi.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	for _, q := range []string{`PRAGMA journal_mode = WAL`, string(schema)} {
-		if _, err := db.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// billion-context for PI-Desktop (connor_yang on Discord): bili has no
-// plugin for it and its host loads no Pi package, so magpie's row in its
-// providers goes through bili's /bili/ prefix as Hermes's provider does:
-// switched on, bili start answers and the row's base_url is behind the
-// prefix; off, it is on the gateway again and magpie's bili start ends.
-// bili's plugin installer never runs for it.
-func TestBiliPIDesktopThroughPrefix(t *testing.T) {
-	h := sandbox(t)
-	f := newFakeBili(t, h)
-	dir := filepath.Join(h, "pd-data")
-	t.Setenv("PI_DESKTOP_DATA_DIR", dir)
-	piDesktopDB(t, dir)
-	var pd *agent.Agent
-	for _, a := range agent.All() {
-		if a.ID == "pi-desktop" {
-			pd = a
-		}
-	}
-	if pd == nil {
-		t.Fatal("no PI-Desktop")
-	}
-	if err := pd.Field("provider").Set("magpie"); err != nil {
-		t.Fatal(err)
-	}
-	gw := gateway.URL() + "/v1"
-	if u := agent.PIDesktopURL(pd); u != gw {
-		t.Fatalf("on magpie: %q", u)
-	}
-
-	serving, served, stopped := false, 0, 0
-	was := []any{biliServe, biliStop, biliServing}
-	biliServe = func(string) error { served++; serving = true; return nil }
-	biliStop = func() { stopped++; serving = false }
-	biliServing = func() bool { return serving }
-	t.Cleanup(func() {
-		biliServe = was[0].(func(string) error)
-		biliStop = was[1].(func())
-		biliServing = was[2].(func() bool)
-	})
-
-	if on, ok := biliOnFor(t)["pi-desktop"]; !ok || on {
-		t.Fatalf("PI-Desktop offered %v, on %v", ok, on)
-	}
-	v, err := SetBili("pi-desktop", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(v.Restart, []string{"pi-desktop"}) || v.Backup == "" {
-		t.Fatalf("restart %v, backup %q", v.Restart, v.Backup)
-	}
-	if u := agent.PIDesktopURL(pd); u != biliPrefix+gw || served != 1 {
-		t.Fatalf("served %d, url %q", served, u)
-	}
-	if !biliOnFor(t)["pi-desktop"] {
-		t.Fatal("PI-Desktop isn't shown on")
-	}
-	// a sync keeps it
-	if err := pd.Sync(); err != nil {
-		t.Fatal(err)
-	}
-	if u := agent.PIDesktopURL(pd); u != biliPrefix+gw {
-		t.Fatalf("after a sync: %q", u)
-	}
-	if _, err := SetBili("pi-desktop", false); err != nil {
-		t.Fatal(err)
-	}
-	if u := agent.PIDesktopURL(pd); u != gw || stopped != 1 || biliOnFor(t)["pi-desktop"] {
-		t.Fatalf("stopped %d, url %q", stopped, u)
-	}
-	if len(filter(f.runs, "plugin install", "plugin remove")) != 0 {
-		t.Fatalf("ran %v", f.runs)
 	}
 }
 

@@ -2,11 +2,8 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -37,34 +34,6 @@ func TestPrefillAsksNoProviderSwitchedOff(t *testing.T) {
 	PrefillNewKeys(context.Background(), map[string]map[string]bool{})
 	if hits.Load() == 0 {
 		t.Fatal("switched on, the vendor was never asked")
-	}
-}
-
-// The plugin providers a listing of the plugins asks nothing are those
-// switched off in magpie, by the plugin's own id: a plugin's provider is
-// magpie's as it is, or with "-plugin" taken off when the id is a
-// built-in's. A built-in switched off is no plugin's.
-func TestPluginsOffNamesThePluginsOwnIDs(t *testing.T) {
-	prefillHome(t)
-	// as providers.json keeps them: a plugin's provider has no base of its own
-	b, _ := json.Marshal(file{Providers: []Provider{
-		{ID: "fakeco", Name: "Fake", Off: true},
-		{ID: "openai-plugin", Name: "OpenAI (plugin)", Off: true},
-		{ID: "onco", Name: "On"},
-		{ID: "deepseek", Name: "DeepSeek", Key: "sk-d", Off: true},
-	}})
-	if err := os.MkdirAll(filepath.Dir(Path()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(Path(), b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got := pluginsOff()
-	slices.Sort(got)
-	// "openai-plugin" is both: a plugin's own "openai-plugin" is magpie's
-	// as it is, as its "openai" is magpie's "openai-plugin"
-	if want := []string{"fakeco", "openai", "openai-plugin"}; !slices.Equal(got, want) {
-		t.Fatalf("pluginsOff = %v, want %v", got, want)
 	}
 }
 

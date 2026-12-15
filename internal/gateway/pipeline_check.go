@@ -114,15 +114,7 @@ func servingEach(kind string, fn func(ref string) bool) {
 		// judged by what the plugin says it gives, then by its id
 		// (provider.PluginServing, #8663), and listed by the user's local
 		// id.
-		if p.IsPlugin() {
-			if pp, ok := provider.PluginOf(p.ID); ok {
-				for _, m := range pp.Models {
-					if local := p.ListedModelID(m.ID); p.ServesOf(local) == kind {
-						ids = append(ids, local)
-					}
-				}
-			}
-		}
+
 		for _, m := range catalog.LiveServing(p.ID, kind) {
 			ids = append(ids, m.ID)
 		}

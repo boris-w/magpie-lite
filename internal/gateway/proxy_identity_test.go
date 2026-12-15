@@ -1,14 +1,9 @@
 package gateway
 
 import (
-	"io"
 	"net/http"
-	"net/http/httptest"
-	"strings"
-	"sync"
 	"testing"
 
-	"github.com/yetone/magpie/internal/mcpauth/mcpauthtest"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -68,72 +63,6 @@ func TestNativeAnyDropsProxyIdentity(t *testing.T) {
 	}
 	if l := leakedIdentity(seen[0].header); len(l) > 0 {
 		t.Fatalf("the vendor was told %v", l)
-	}
-}
-
-// The same on the routes that pass the caller's headers on as they came:
-// the Codex relay to the ChatGPT backend (copyHeaders, which the
-// gateway's Codex passthrough and its model list share), and /mcp/<server>
-// to a remote MCP server.
-func TestPassthroughDropsProxyIdentity(t *testing.T) {
-	fresh(t)
-	t.Setenv("MAGPIE_TRUST_PROXY", "1")
-	var mu sync.Mutex
-	var got http.Header
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		got = r.Header.Clone()
-		mu.Unlock()
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, "event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n")
-	}))
-	defer up.Close()
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
-	hdr := map[string]string{"Authorization": "Bearer chatgpt-token", "Content-Type": "application/json"}
-	on := identityHeadersOn()
-	for i := 0; i+1 < len(on); i += 2 {
-		hdr[on[i]] = on[i+1]
-	}
-	rec := relayDo(CodexRelay(), "POST", "127.0.0.1:3425", CodexPath+"/responses", `{"model":"gpt-5.5","input":"hi","stream":true}`, hdr)
-	if rec.Code != 200 {
-		t.Fatalf("relay: %d %s", rec.Code, rec.Body)
-	}
-	mu.Lock()
-	if got.Get("X-Custom") != "kept" {
-		t.Errorf("relay: the caller's own header didn't go on: %v", got)
-	}
-	if l := leakedIdentity(got); len(l) > 0 {
-		t.Errorf("relay: the ChatGPT backend was told %v", l)
-	}
-	mu.Unlock()
-
-	f := mcpauthtest.New(t)
-	f.SignIn(t, "neon")
-	gw := httptest.NewServer(New().Handler())
-	defer gw.Close()
-	req, _ := http.NewRequest("POST", gw.URL+"/mcp/neon", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+Token)
-	for i := 0; i+1 < len(on); i += 2 {
-		req.Header.Set(on[i], on[i+1])
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Fatalf("mcp: %d %s", resp.StatusCode, b)
-	}
-	if f.Seen.Get("X-Custom") != "kept" {
-		t.Errorf("mcp: the caller's own header didn't go on: %v", f.Seen)
-	}
-	if l := leakedIdentity(f.Seen); len(l) > 0 {
-		t.Errorf("mcp: the MCP server was told %v", l)
 	}
 }
 

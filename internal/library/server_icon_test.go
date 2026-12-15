@@ -9,13 +9,10 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/yetone/magpie/internal/settings"
 )
 
 func pngOf(t *testing.T, w, h int) []byte {
@@ -262,54 +259,4 @@ func TestServerOwnIcon(t *testing.T) {
 	if got := iconFiles(t); len(got) != 0 {
 		t.Fatalf("the folder after the server was removed: %v", got)
 	}
-}
-
-// A server's own icon is this computer's: a sync carries neither the field
-// nor the picture, one coming in keeps what is here, and no agent's file
-// names it.
-func TestServerOwnIconStaysHere(t *testing.T) {
-	sandbox(t)
-	ok(t)(SaveServer("", Server{Name: "fs", Transport: "stdio", Command: "fs-mcp", Agents: []string{"claude"}}))
-	theirs := carry(t)
-	for _, s := range theirs.MCP {
-		s.OwnIcon = "fedcba9876543210.png" // what another computer's would say, were it carried
-	}
-
-	h := sandbox(t)
-	ok(t)(SaveServer("", Server{Name: "fs", Transport: "stdio", Command: "fs-mcp", Agents: []string{"claude", "codex"}}))
-	ok(t)(SetServerIcon("fs", pngOf(t, 16, 16)))
-	mine := serverIn(t, "fs").OwnIcon
-	if mine == "" {
-		t.Fatal("no own icon")
-	}
-	if b := mustJSON(t, carry(t)); strings.Contains(b, mine) || strings.Contains(b, "ownIcon") {
-		t.Fatalf("a sync carries the own icon: %s", b)
-	}
-	ok(t)(Put(&theirs))
-	if got := serverIn(t, "fs").OwnIcon; got != mine {
-		t.Fatalf("a sync from another computer changed the icon here: %q, want %q", got, mine)
-	}
-	// and a server new from there brings none
-	theirs.MCP = append(theirs.MCP, &Server{Name: "gh", Transport: "stdio", Command: "gh-mcp", Agents: []string{"claude"}, OwnIcon: "fedcba9876543210.png"})
-	ok(t)(Put(&theirs))
-	if got := serverIn(t, "gh"); got == nil || got.OwnIcon != "" {
-		t.Fatalf("an incoming server's icon was taken: %+v", got)
-	}
-	stem := strings.TrimSuffix(mine, ".png")
-	own := filepath.Clean(settings.Dir())
-	filepath.WalkDir(h, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() && filepath.Clean(p) == own {
-			return filepath.SkipDir // magpie's own: library.json, the icons
-		}
-		if !d.Type().IsRegular() {
-			return nil
-		}
-		if b, err := os.ReadFile(p); err == nil && (bytes.Contains(b, []byte(stem)) || bytes.Contains(b, []byte("ownIcon"))) {
-			t.Errorf("%s names the own icon", p)
-		}
-		return nil
-	})
 }

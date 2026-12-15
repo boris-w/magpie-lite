@@ -84,18 +84,3 @@ func TestOmpProjectMCPUsesItsNativeFile(t *testing.T) {
 		t.Error("a root compatibility file or user-wide config changed")
 	}
 }
-
-func TestOmpProjectPluginHasSkillsAndMCP(t *testing.T) {
-	_, proj, other := pluginProjects(t)
-	r := ok(t)(ProjectPlugin(proj, "acme-kit", []string{"omp"}))
-	if len(r.Problems) != 0 {
-		t.Fatalf("omp project plugin: %+v", r.Problems)
-	}
-	there(t, filepath.Join(proj, ".omp", "skills", "tdd", "SKILL.md"))
-	if es := servers(t, filepath.Join(proj, ".omp", "mcp.json"), "mcpServers"); es["acme-db"] == nil {
-		t.Errorf("plugin server missing: %v", es)
-	}
-	gone(t, filepath.Join(other, ".omp"))
-	ok(t)(ProjectPlugin(proj, "acme-kit", nil))
-	gone(t, filepath.Join(proj, ".omp"))
-}

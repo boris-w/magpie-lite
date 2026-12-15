@@ -8,7 +8,6 @@ import (
 
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/sessions"
 )
 
 // Which model answered: a vendor may serve a request with another model
@@ -170,15 +169,6 @@ var listedModels = func(prov string) map[string]string {
 	return out
 }
 
-// ListedForTest gives ListedAs these lists, provider by model id, and
-// forgets every list read before, until restore.
-func ListedForTest(lists map[string]map[string]string) (restore func()) {
-	old := listedModels
-	listedModels = func(prov string) map[string]string { return lists[prov] }
-	forgetListed()
-	return func() { listedModels = old; forgetListed() }
-}
-
 func forgetListed() {
 	listed.Lock()
 	listed.by = nil
@@ -301,7 +291,7 @@ var grokBuild = lazyre.New(`^grok-[0-9][0-9.]*(-build)(?:-|$)`)
 
 // GeminiServing reports whether served is the name Google's backend gives
 // the deployment that serves the Gemini model sent: the model's own name
-// with one letter after it (sessions.GeminiDeployment). Antigravity
+// with one letter after it (geminiDeployment). Antigravity
 // answers every level of gemini-3.8-flash (-low, -medium, -high) with
 // modelVersion gemini-3.8-flash-n, an id no request can ask for (404) and
 // fetchAvailableModels never lists, so it is that model, not another one
@@ -311,7 +301,7 @@ var grokBuild = lazyre.New(`^grok-[0-9][0-9.]*(-build)(?:-|$)`)
 // gemini-3.8-flash-lite or gemini-3.7-flash-n.
 func GeminiServing(sent, served string) bool {
 	a := squash(bareModel(provider.EffortFamily(bareModel(sent))))
-	b, ok := sessions.GeminiDeployment(bareModel(served))
+	b, ok := geminiDeployment(bareModel(served))
 	return ok && strings.HasPrefix(a, "gemini") && squash(b) == a
 }
 
@@ -343,4 +333,16 @@ func GroupRouted(sent, served string) bool {
 // gives it: group/<id>, or auto/<model> for a group it found.
 func remoteGroup(id string) bool {
 	return strings.HasPrefix(id, provider.GroupPrefix) || strings.HasPrefix(id, provider.AutoPrefix)
+}
+
+func geminiDeployment(m string) (string, bool) {
+	i := strings.LastIndexByte(m, '-')
+	if i < 0 || len(m)-i != 2 || m[i+1] < 'a' || m[i+1] > 'z' {
+		return m, false
+	}
+	base := m[:i]
+	if !strings.HasPrefix(base, "gemini-") || len(base) == len("gemini-") {
+		return m, false
+	}
+	return base, true
 }

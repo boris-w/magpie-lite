@@ -18,7 +18,7 @@ import (
 // still has an IAM user's or role's. A Bedrock API key, when p has one,
 // is what is sent; the access key then goes unused.
 func (p Provider) SignsWithAccessKey() bool {
-	return p.Account == nil && p.Key == "" && p.AccessKeyID != "" && p.SecretAccessKey != "" && p.IsBedrock()
+	return p.Key == "" && p.AccessKeyID != "" && p.SecretAccessKey != "" && p.IsBedrock()
 }
 
 // awsNow is the time a request is signed at; a test holds it.

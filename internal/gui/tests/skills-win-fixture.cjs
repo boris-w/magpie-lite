@@ -44,7 +44,6 @@ const lib = (opts = {}) => ({
   foundSkills: [{ name: "lark-docs", description: LONG, agents: ["codex"] }, { name: "notes", description: "", agents: ["claude", "gemini"], link: P("notes", "skills", "notes") }],
   sameNameSkills: [{ name: "code-simplification", description: LONG, path: P(".claude", "skills", "code-simplification"), agents: ["claude"] }],
 });
-const NATIVE = [{ agent: "codex", agentName: "Codex", name: "computer-use", version: "1.2.0", scope: "user", dir: P(".codex", "plugins", "computer-use"), parts: [{ kind: "skill", name: "computer-use", detail: "Operate the desktop: screenshots, clicks and typing in any app." }] }];
 
 // claude and codex set up on the Agents page, the rest not: those wait
 // behind +n on a row that hasn't them
@@ -59,12 +58,10 @@ function serve(lang, opts = {}) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: opts.chosen ? STATE_AGENTS : [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/library") return json(lib(opts));
-    if (url.pathname === "/api/library/native") return json(NATIVE);
     if (url.pathname === "/api/library/check/skills") return json(url.searchParams.get("name") ? {} : CHECK);
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [], pools: [] });
-    if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true }, plugins: [] });
+    if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname.startsWith("/api/")) return json({});
     if (url.host !== "magpie.test") return route.fulfill({ status: 404, body: "" });
     const file = path.join(process.env.MAGPIE_ASSETS ? path.resolve(process.env.MAGPIE_ASSETS) : assets, url.pathname === "/" ? "index.html" : url.pathname);

@@ -43,20 +43,3 @@ func WithoutUser(addr string) string {
 	}
 	return addr[:i+3] + auth[at+1:]
 }
-
-// HasPassword is whether addr is an http(s) address with a password in
-// its user part (https://me:ghp_…@host/…), which a caller refuses rather
-// than leaves out: one typed with a password was meant to sign in with.
-func HasPassword(addr string) bool {
-	i := strings.Index(addr, "://")
-	if i < 0 || !strippable[strings.ToLower(addr[:i])] {
-		return false
-	}
-	auth := addr[i+3:]
-	end := strings.IndexAny(auth, "/?#")
-	if end < 0 {
-		end = len(auth)
-	}
-	at := strings.LastIndex(auth[:end], "@")
-	return at >= 0 && strings.Contains(auth[:at], ":")
-}

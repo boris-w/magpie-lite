@@ -6,10 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/yetone/magpie/internal/access"
-	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -119,113 +117,6 @@ func TestGatewayKeyListWithReadOnlyMigration(t *testing.T) {
 	var out bytes.Buffer
 	if err := gatewayKeysTo(&out, []string{"gateway-key", "list"}); err != nil || !strings.Contains(out.String(), "Magpie") {
 		t.Fatal("read-only migration blocked CLI list", out.String(), err)
-	}
-}
-
-// magpie gateway-key limit sets, shows and takes off a key's limit, and
-// list says what each key has used of its own (#585).
-func TestGatewayKeyLimitCLI(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", os.Getenv("HOME"))
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := settings.Save(settings.Settings{LAN: true}); err != nil {
-		t.Fatal(err)
-	}
-	call := func(args ...string) (string, error) {
-		var out bytes.Buffer
-		err := gatewayKeysTo(&out, append([]string{"gateway-key"}, args...))
-		return out.String(), err
-	}
-	if _, err := call("add", "Phone"); err != nil {
-		t.Fatal(err)
-	}
-	keys, _ := access.List()
-	id := keys[0].ID
-	if got, err := call("limit", id); err != nil || !strings.Contains(got, "no limit") {
-		t.Fatal(got, err)
-	}
-	got, err := call("limit", id, "week", "--tokens", "2m", "--cost=5", "--cache-reads")
-	if err != nil {
-		t.Fatal(err)
-	}
-	keys, _ = access.List()
-	if l := keys[0].Limit; l == nil || l.Period != "week" || l.Tokens != 2_000_000 || l.Cost != 5 || !l.CacheReads {
-		t.Fatalf("limit kept as %+v", keys[0].Limit)
-	}
-	for _, want := range []string{"0 used of 2000000, 2000000 left", "cache reads", "$0.00 used of $5.00", "State", "open"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("limit shows %q, without %q", got, want)
-		}
-	}
-	if got, _ := call("list"); !strings.Contains(got, "LIMIT") || !strings.Contains(got, "0/2000000 tokens $0.00/$5.00 per week") {
-		t.Fatal(got)
-	}
-	for _, args := range [][]string{{"limit"}, {"limit", id, "hour", "--tokens", "5"}, {"limit", id, "day"}, {"limit", id, "day", "--tokens", "lots"},
-		{"limit", id, "day", "--cost"}, {"limit", id, "day", "--what"}, {"limit", "missing", "day", "--tokens", "5"}, {"limit", id, "off", "extra"},
-		{"limit", id, "0d", "--tokens", "5"}, {"limit", id, "3651d", "--tokens", "5"}, {"limit", id, "xd", "--tokens", "5"}, {"limit", id, "days", "--tokens", "5"}, {"limit", id, "reset", "extra"}} {
-		if _, err := call(args...); err == nil {
-			t.Error("accepted", args)
-		}
-	}
-	// every 10 days (#1509), and Reset
-	if got, err = call("limit", id, "10d", "--cost", "800"); err != nil || !strings.Contains(got, "this 10-day cycle") {
-		t.Fatal(got, err)
-	}
-	keys, _ = access.List()
-	if l := keys[0].Limit; l == nil || l.Period != "days" || l.Days != 10 || l.Cost != 800 || l.Since.IsZero() {
-		t.Fatalf("limit kept as %+v", keys[0].Limit)
-	}
-	if got, _ := call("list"); !strings.Contains(got, "$0.00/$800.00 every 10 days") {
-		t.Fatal(got)
-	}
-	since := keys[0].Limit.Since
-	if got, err = call("limit", id, "reset"); err != nil || !strings.Contains(got, "this 10-day cycle") {
-		t.Fatal(got, err)
-	}
-	if keys, _ = access.List(); keys[0].Limit.Since.Before(since) || keys[0].Limit.Cost != 800 {
-		t.Fatalf("reset kept %+v", keys[0].Limit)
-	}
-	// every 5 hours (#2102): a new cycle from now, then Reset starts another
-	if got, err = call("limit", id, "5h", "--tokens", "200k"); err != nil || !strings.Contains(got, "this 5-hour cycle") {
-		t.Fatal(got, err)
-	}
-	keys, _ = access.List()
-	if l := keys[0].Limit; l == nil || l.Period != "hours" || l.Hours != 5 || l.Days != 0 || l.Tokens != 200_000 || l.Since.IsZero() || l.Since.Before(since) {
-		t.Fatalf("limit kept as %+v", keys[0].Limit)
-	}
-	if st := budget.Of(keys[0], keys[0].Limit.Since.Add(time.Minute)); st == nil || st.Reset.Sub(st.Start) != 5*time.Hour || st.Hours != 5 {
-		t.Fatalf("a 5-hour key's window: %+v", st)
-	}
-	if got, _ := call("list"); !strings.Contains(got, "0/200000 tokens every 5 hours") {
-		t.Fatal(got)
-	}
-	if got, err = call("limit", id, "reset"); err != nil || !strings.Contains(got, "this 5-hour cycle") {
-		t.Fatal(got, err)
-	}
-	for _, args := range [][]string{{"limit", id, "0h", "--tokens", "5"}, {"limit", id, "8761h", "--tokens", "5"}, {"limit", id, "xh", "--tokens", "5"},
-		{"limit", id, "1.5h", "--tokens", "5"}, {"limit", id, "hours", "--tokens", "5"}} {
-		if _, err := call(args...); err == nil {
-			t.Error("accepted", args)
-		}
-	}
-	// month ends in an h, and is the month, not a count of hours
-	if got, err = call("limit", id, "month", "--cost", "20"); err != nil || !strings.Contains(got, "this month") {
-		t.Fatal(got, err)
-	}
-	if keys, _ = access.List(); keys[0].Limit == nil || keys[0].Limit.Period != "month" || keys[0].Limit.Cost != 20 {
-		t.Fatalf("limit kept as %+v", keys[0].Limit)
-	}
-	if got, err = call("limit", id, "add", "week", "--tokens", "1m"); err != nil || !strings.Contains(got, "Limit 2") {
-		t.Fatal(got, err)
-	}
-	if got, err := call("limit", id, "off"); err != nil || !strings.Contains(got, "no limit") {
-		t.Fatal(got, err)
-	}
-	if keys, _ = access.List(); keys[0].Limit != nil {
-		t.Fatal("off kept", keys[0].Limit)
-	}
-	if _, err := call("limit", id, "reset"); err == nil {
-		t.Fatal("reset a key with no limit")
 	}
 }
 

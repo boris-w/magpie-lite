@@ -187,10 +187,7 @@ func (n *netTrace) timing(began time.Time, queued int64) *TryNet {
 // didn't, with nothing said).
 func sentBy(p provider.Provider) string {
 	switch {
-	case p.IsPlugin():
-		return "plugin"
-	case p.Account != nil && p.Account.Agent == "claude":
-		return "claude"
+
 	}
 	return ""
 }

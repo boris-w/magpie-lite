@@ -160,28 +160,6 @@ func moveProviderRefs(s *settings.Settings, from, to string) bool {
 			s.UsageBound[k], changed = n, true
 		}
 	}
-	// a relay's check-in: on by its id, and its own time of day by
-	// "relay:<id>", with the zone it was set in
-	if moveKeys(s.RelayCheckins, exact) {
-		changed = true
-	}
-	relay := func(x string) string {
-		if id, ok := strings.CutPrefix(x, relayCheckinBy("")); ok && strings.EqualFold(id, from) {
-			return relayCheckinBy(to)
-		}
-		return x
-	}
-	if moveKeys(s.CheckinAtOf, relay) {
-		changed = true
-	}
-	if moveKeys(s.ClockZones, func(x string) string {
-		if k, ok := strings.CutPrefix(x, settings.ClockCheckinOf("")); ok {
-			return settings.ClockCheckinOf(relay(k))
-		}
-		return x
-	}) {
-		changed = true
-	}
 	for i := range s.UsageCleared {
 		one(&s.UsageCleared[i].Provider, exact)
 	}
@@ -227,9 +205,7 @@ func mapJobModels(s *settings.Settings, move func(string) string) bool {
 	changed := false
 	for _, p := range []*string{
 		&s.Vision, &s.Translate, &s.ImageGen, &s.VideoGen, &s.SpeechToText, &s.TextToSpeech, &s.RedactRouteTo,
-		&s.CodexTitles, &s.CodexDescriptions, &s.CodexPredictions, &s.CodexSuggestions,
-		&s.CodexAutoReview, &s.CodexImages, &s.CodexSubagentModel, &s.CodexCompactModel,
-		&s.AgySubagentModel, &s.DesktopSubagentModel, &s.DshCompactModel,
+		&s.DshCompactModel,
 		&s.GroupDraft,
 	} {
 		if n := move(*p); n != *p {

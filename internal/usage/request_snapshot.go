@@ -12,7 +12,6 @@ import (
 	"encoding/binary"
 	"math"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -44,7 +43,7 @@ func (c *rowChunk) pack() *rowChunk {
 	next.Count = len(c.Rows) // what rowsIn says of it
 	next.Rows, next.Strings, next.Shapes, next.dict, next.shapeIDs = nil, nil, nil, nil, nil
 	next.Archive, next.Locations = encoded, locations
-	next.Bytes = int64(len(next.Archive)+len(locations)*8) + next.codexActors.bytes()
+	next.Bytes = int64(len(next.Archive) + len(locations)*8)
 	return &next
 }
 
@@ -117,27 +116,6 @@ func (c *rowChunk) encode(keep func([]byte) bool) ([]byte, []*time.Location) {
 }
 
 func (c *rowChunk) unpack() *rowChunk { return c.unpackInto(nil) }
-
-// keptStrings copies out the strings that a result kept after a read takes
-// from the rows it visited. An unpacked block's strings are cut from one
-// allocation (unpackInto), so a cache holding one session id from a block
-// holds every string of that block: its request and response ids and its
-// errors. The Sessions and Routing caches kept a session id from nearly
-// every block, and so the decoded text of the whole history: ~200 MB at
-// rest for 600k calls.
-type keptStrings map[string]string
-
-func (k keptStrings) of(s string) string {
-	if s == "" {
-		return ""
-	}
-	if kept, ok := k[s]; ok {
-		return kept
-	}
-	kept := strings.Clone(s)
-	k[kept] = kept
-	return kept
-}
 
 // decodeMapped is s2.Decode of src, of m's pages (readMapped). It is not
 // unpackReusing's own closure: data caught by one is on the heap, and
@@ -217,7 +195,7 @@ func (c *rowChunk) unpackReusing(dst *rowChunk, into []packedRow, strs []string,
 	} else {
 		next.Strings = make([]string, int(count))
 	}
-	next.Bytes = int64(len(next.Rows))*int64(unsafe.Sizeof(packedRow{})) + next.codexActors.bytes()
+	next.Bytes = int64(len(next.Rows)) * int64(unsafe.Sizeof(packedRow{}))
 	// The strings are copied out in one piece: one allocation a block, not
 	// one a string. The section is walked once to find its end, and its
 	// copy again to cut the strings from it.

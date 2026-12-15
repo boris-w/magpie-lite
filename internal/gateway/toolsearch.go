@@ -49,18 +49,6 @@ func searchRefusal(status int, errBody []byte) bool {
 	return badRequest(status) && bodyHas(errBody, toolSearch)
 }
 
-// searchAsFunction is a Responses request with Codex's tool search as a
-// plain function, and whether there was one. A request that offers no
-// search still has the earlier searches' calls and results in its
-// conversation: Codex leaves the tool out once nothing deferred is left
-// to find, and its compaction sends no tools at all. Those go as a
-// function's too, the tools they found left out, or a vendor that knows
-// no tool_search_call turns the whole request away (#1171 tcxp001, the
-// compaction on Anyrouter; #1755 FivePink, Xiaomi MiMo).
-func searchAsFunction(body []byte) ([]byte, bool) {
-	return searchAsFunctionIn(body, false)
-}
-
 // searchAsFunctionIn is searchAsFunction, and with inPlace the tools each
 // search found go in an additional_tools item right after its result
 // instead of in the tools: the tools and every earlier item stay as the

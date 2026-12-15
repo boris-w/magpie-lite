@@ -19,7 +19,7 @@ import (
 // "pattern" fields in tool schemas using gjson and splices the normalized string
 // literals in place from the end of the body backwards.
 func deepseekToolPatterns(p provider.Provider, to provider.Protocol, body []byte) []byte {
-	if p.VendorPreset() != "deepseek" && provider.HostOf(p.Base(to)) != "api.deepseek.com" && p.VendorHost() != "api.deepseek.com" {
+	if p.Preset != "deepseek" && provider.HostOf(p.Base(to)) != "api.deepseek.com" && p.Host() != "api.deepseek.com" {
 		return body
 	}
 	if !bodyHas(body, `\\0`) {
@@ -197,7 +197,7 @@ func deepseekTokenField(p provider.Provider, to provider.Protocol, body []byte) 
 	if provider.OpenCodeURL(p.Base(to)) {
 		return body
 	}
-	if to != provider.Chat || p.VendorPreset() != "deepseek" && provider.HostOf(p.Base(to)) != "api.deepseek.com" && p.VendorHost() != "api.deepseek.com" && !deepseekModel(topGet(body, "model").String()) {
+	if to != provider.Chat || p.Preset != "deepseek" && provider.HostOf(p.Base(to)) != "api.deepseek.com" && p.Host() != "api.deepseek.com" && !deepseekModel(topGet(body, "model").String()) {
 		return body
 	}
 	if !bodyHas(body, `"max_completion_tokens"`) || topGet(body, "max_tokens").Exists() {

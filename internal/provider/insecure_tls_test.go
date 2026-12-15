@@ -81,10 +81,10 @@ func TestInsecureTLSOwnProviderOnly(t *testing.T) {
 	}
 }
 
-// A preset's provider, a subscription's account and a plugin's never skip
+// A preset provider must always perform
 // the check: Save refuses it, and one written into providers.json by hand
 // is checked all the same.
-func TestInsecureTLSNotForPresetsOrSubscriptions(t *testing.T) {
+func TestInsecureTLSNotForPresets(t *testing.T) {
 	azureHome(t)
 	dialsOut(t)
 	srv := selfSignedVendor(t)
@@ -93,13 +93,8 @@ func TestInsecureTLSNotForPresetsOrSubscriptions(t *testing.T) {
 	if err := Save(Provider{ID: "ollama", Name: "Ollama", Preset: "ollama", Chat: srv.URL + "/v1", InsecureTLS: true}); err == nil {
 		t.Fatal("a preset's provider saved with InsecureTLS")
 	}
-	if err := Save(Provider{ID: "codex", Name: "Codex", Chat: srv.URL + "/v1", Key: "k", InsecureTLS: true}); err == nil {
-		t.Fatal("a subscription's id saved with InsecureTLS")
-	}
 	for _, p := range []Provider{
 		{ID: "ollama", Preset: "ollama", Chat: srv.URL + "/v1", InsecureTLS: true},
-		{ID: "codex", Chat: srv.URL + "/v1", InsecureTLS: true},
-		{ID: "relay", Chat: srv.URL + "/v1", InsecureTLS: true, Account: &Account{User: "a@b.c"}},
 	} {
 		if p.TakesInsecureTLS() {
 			t.Errorf("%s takes InsecureTLS", p.ID)

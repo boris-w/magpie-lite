@@ -720,9 +720,6 @@ func buildGroupsIn(entries []Entry) []Group {
 		}
 		out = append(out, withMatches(entries, g.own()))
 	}
-	if !served(f.Groups) { // plugins/groups is off: the user's own aren't served
-		out = slices.DeleteFunc(out, func(g Group) bool { return !g.Auto })
-	}
 	if !f.NoAutoGroups {
 		for _, g := range found {
 			if slices.ContainsFunc(out, func(o Group) bool { return o.ID == g.ID }) {
@@ -1292,14 +1289,6 @@ func foundFrom(entries, idle []Entry) []Entry {
 	return out
 }
 
-// autoGroups are the models more than one provider serves under the
-// same name — however each vendor spells it (see sameModel), or as the
-// user said one is the same as another (same: settings' ModelSameAs) — in
-// the order the providers were added.
-func autoGroups(entries []Entry, same map[string]string) []Group {
-	return autoGroupsOf(entries, same, 2)
-}
-
 // autoGroupsOf is autoGroups of the models at least that many providers
 // serve: 1 makes a group of a model one provider alone serves too
 // (AutoGroupsOfOne).
@@ -1386,63 +1375,6 @@ func MembersOf(g Group) []Member {
 	entries := providerEntries()
 	all := slices.DeleteFunc(slices.Clone(sharedGroupsIn(entries)), func(x Group) bool { return x.ID == g.ID })
 	return membersIn(entries, append(all, cloneGroup(g)), cloneGroup(g))
-}
-
-// GroupHasNative says whether the group id has a member found now that
-// speaks api natively, kept across requests while the files stay the same
-// (keptOf, a minute at most). Pi's Drift asks it of the model an agent is
-// set to on every /api/drift poll, and finding the members was ~3.4 MB a
-// poll with real accounts, four of five bytes the window allocated a minute.
-func GroupHasNative(id string, api Protocol) bool {
-	return keptOf("group native "+string(api)+" "+id, func() bool {
-		_, ms, ok := GroupFinder()(id)
-		if !ok {
-			return false
-		}
-		for _, m := range ms {
-			if m.Provider.Native(m.Model) == api {
-				return true
-			}
-		}
-		return false
-	})
-}
-
-// GroupDropsOutputCap says whether a member found now drops the reply
-// limit the client named (Provider.DropsOutputCap), kept as
-// GroupHasNative's answer is.
-func GroupDropsOutputCap(id string) bool {
-	return keptOf("group uncapped "+id, func() bool {
-		_, ms, ok := GroupFinder()(id)
-		if !ok {
-			return false
-		}
-		for _, m := range ms {
-			if m.Provider.DropsOutputCap() {
-				return true
-			}
-		}
-		return false
-	})
-}
-
-// GroupHasPlugin says whether a ready member is served by the plugin's
-// provider, whatever magpie names it. Like GroupHasNative, the answer is
-// kept while the files stay the same, so agent drift polls find no members
-// again for each entry.
-func GroupHasPlugin(id, pluginID string) bool {
-	return keptOf("group plugin "+pluginID+" "+id, func() bool {
-		_, ms, ok := GroupFinder()(id)
-		if !ok {
-			return false
-		}
-		for _, m := range ms {
-			if m.Provider.PluginProvider() == pluginID {
-				return true
-			}
-		}
-		return false
-	})
 }
 
 // FallbackGroup is the routing group a provider's fallback entry names
@@ -1671,10 +1603,6 @@ func GroupFinder() func(id string) (Group, []Member, bool) {
 // that counts them.
 var groupsFound atomic.Int64
 
-// GroupsFound is how many times a group's members were found, for another
-// package's test that counts them.
-func GroupsFound() int64 { return groupsFound.Load() }
-
 // FindDrawingGroup is FindGroup for a drawing (the gateway's images API):
 // a member that is one of its provider's image models, as draws says, is
 // the group's even where the provider's picks leave it out (unpicked).
@@ -1790,7 +1718,7 @@ func membersFound(entries []Entry, find entryOf, all []Group, g Group, off func(
 	read := false
 	ultraOf := func() map[string]bool {
 		if !read {
-			ultra, read = UltraModels(), true
+			ultra, read = nil, true
 		}
 		return ultra
 	}
@@ -1948,10 +1876,7 @@ func unpicked(find entryOf, p Provider, m string) bool {
 	if len(p.Models) == 0 || find(p.ID, m) >= 0 || p.DecidesModel(m) || p.servesUnlisted(m) {
 		return false
 	}
-	// an id a plugin's model was listed by before is that model's
-	// (plugin_former.go)
-	now := p.nowListedAs(m)
-	return now == m || find(p.ID, now) < 0
+	return true
 }
 
 // unlistedInLive reports whether p has a live model list fetched from its
@@ -1969,9 +1894,7 @@ func unlistedInLive(find entryOf, p Provider, m string) bool {
 	if find(p.ID, m) >= 0 || p.DecidesModel(m) || p.servesUnlisted(m) {
 		return false
 	}
-	if p.Account != nil && p.Account.magpieList {
-		return false
-	}
+
 	live, _, ok := p.live()
 	if !ok || len(live) == 0 {
 		return false
@@ -1981,9 +1904,6 @@ func unlistedInLive(find entryOf, p Provider, m string) bool {
 	}
 	own := p.OwnModelID(m)
 	if slices.ContainsFunc(live, func(x catalog.Model) bool { return strings.EqualFold(x.ID, own) }) {
-		return false
-	}
-	if now := p.nowListedAs(m); now != m && (find(p.ID, now) >= 0 || len(p.liveByID(now)) > 0) {
 		return false
 	}
 	return true
@@ -2029,31 +1949,6 @@ func ResolveRoute(id string) (Provider, string, bool) {
 		return Provider{}, "", false
 	}
 	return p, m, true
-}
-
-// Unpicked reports whether id, "provider/model", names a model the user
-// has since unchecked in that provider's list (unpicked), and which
-// provider: Resolve still takes it, so an agent left on it goes on asking
-// the vendor for the old model, while the user picked the provider's
-// others (JNDliuliuM on X: Codex CLI still on it after a restart).
-func Unpicked(id string) (pid string, ok bool) {
-	entries := providerEntries()
-	p, m, found := resolveIn(entries, ThroughSelf(strings.TrimSuffix(strings.TrimSpace(id), "[1m]")))
-	if !found {
-		return "", false
-	}
-	find := func(pid, model string) int {
-		for i := range entries {
-			if entries[i].Provider.ID == pid && entries[i].Model == model {
-				return i
-			}
-		}
-		return -1
-	}
-	if !unpicked(find, p, m) {
-		return "", false
-	}
-	return p.ID, true
 }
 
 // Unticked reports whether id, a model as a request names it
@@ -2183,7 +2078,7 @@ func buildGroupEntries(entries []Entry) []Entry {
 	makersReady := false
 	var knownGlobal map[string]bool
 	isLevelsUnknown := func(x *Entry) bool {
-		if len(x.Efforts) > 0 || x.Provider.Account != nil && x.Provider.Account.models != nil {
+		if len(x.Efforts) > 0 {
 			return false
 		}
 		if _, ok := catalog.ListedBy(x.Provider.Catalogs(), x.Model); ok {
@@ -2230,9 +2125,7 @@ func buildGroupEntries(entries []Entry) []Entry {
 		// gpt-6.3-astra had no Persistent in Codex (YUZZ, caowuli on
 		// Discord)
 		persistent := false
-		chatgpt := false // a ChatGPT account answers for a member
 		for i, m := range ms {
-			chatgpt = chatgpt || m.Provider.Account != nil && m.Provider.Account.Agent == "codex"
 			if !slices.ContainsFunc(ms[:i], func(o Member) bool { return o.Provider.ID == m.Provider.ID }) {
 				e.Icons = append(e.Icons, m.Provider.Icon) // each provider once, "" for one without
 			}
@@ -2378,7 +2271,7 @@ func buildGroupEntries(entries []Entry) []Entry {
 		}
 		// V2 for Ultra only when no member is a ChatGPT account's: a lead
 		// it answers seals its subagents' tasks (#141)
-		e.AgentsV2 = !chatgpt && slices.Contains(e.Efforts, "ultra")
+		e.AgentsV2 = slices.Contains(e.Efforts, "ultra")
 		groupSharedKimi(&e, ms, entries, find)
 		e.Reasoning = e.Reasoning || len(e.Efforts) > 0
 		if e.ImageInput != nil && !*e.ImageInput {
@@ -2430,30 +2323,6 @@ func unionKinds(a, b []string) []string {
 	return out
 }
 
-// smallestWindow is the smallest window a member of ms is known to have
-// (0 when none is), and whether the user typed it, on the member's
-// provider for its model or all of its models. A group told its
-// smallest member's window is then told one the user typed (#2224: a
-// group following its smallest member, a 500K the user set on it, was
-// handed to Claude Desktop and Codex as magpie's default 272K, which a
-// group set to 500K itself wasn't). A tie counts as typed: the window is
-// the user's either way.
-func smallestWindow(entries []Entry, ms []Member) (n int, typed bool) {
-	return smallestWindowBy(entries, entriesBy(entries), ms)
-}
-
-// largestWindow is the window a group that names no size of its own is
-// told, its largest member's, and whether the user typed it, as
-// buildGroupEntries says it (Entry.WindowSet).
-func largestWindow(entries []Entry, g Group) (typed bool) {
-	for _, e := range groupEntries(entries) {
-		if e.Group == g.ID {
-			return e.WindowSet
-		}
-	}
-	return false
-}
-
 // MemberWindows are the context windows of ms, each once and smallest
 // first, as smallestWindowBy reads each: the first is the window a group
 // of them that follows its smallest member is told. A member whose window
@@ -2497,7 +2366,7 @@ func smallestWindowBy(entries []Entry, find entryOf, ms []Member) (n int, typed 
 // catalog, no account's list gives it, its vendor and its maker don't list
 // it, and models.dev lists no model of its id at all.
 func levelsUnknown(x Entry) bool {
-	if len(x.Efforts) > 0 || x.Provider.Account != nil && x.Provider.Account.models != nil {
+	if len(x.Efforts) > 0 {
 		return false
 	}
 	if _, ok := catalog.ListedBy(x.Provider.Catalogs(), x.Model); ok {
@@ -3331,17 +3200,6 @@ func groupRefs(g Group) []string {
 		out = append(out, r)
 	}
 	return out
-}
-
-// GroupRefs are the refs an agent's list names the group id by now:
-// group/<id>, and a found group's auto/<model> besides. None for no such
-// group.
-func GroupRefs(id string) []string {
-	g, ok := groupOf(groupsIn(providerEntries()), strings.ToLower(strings.TrimSpace(id)))
-	if !ok {
-		return nil
-	}
-	return groupRefs(g)
 }
 
 // renameGroupPicks moves what each agent's list says of a group to its new

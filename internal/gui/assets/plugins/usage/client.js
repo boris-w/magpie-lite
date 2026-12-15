@@ -1,5 +1,4 @@
 // The Usage page: the allowances, what was spent and on what, the
-// sessions, each request, and what filled the context window.
 //
 // A page the Usage plugin adds to the window (kernel.js), its words in
 // i18n.js beside this file. This file registers the page and its markup,
@@ -11,16 +10,14 @@
 // or a rate changed) and tab (the tab shown, for the allowance card a
 // link opens on). The allowance cards themselves, which the tray panel
 // shows too, stay app.js's.
-magpie.plugin("usage", (ctx) => {
-  ctx.slots.add("page", {
+magpie.section("usage", (addPage) => {
+  addPage({
     key: "usage",
     title: "Usage",
     html: `
   <div class="usage-head">
     <div class="segs" id="usageTab"></div>
     <div class="segs" id="period"></div>
-    <div class="segs" id="sessRange" hidden></div>
-    <span class="ctx-range" id="ctxRange" hidden></span>
     <button class="usage-range-menu" id="usageRangeMenu" type="button" aria-haspopup="menu" hidden></button>
     <span class="grow"></span>
     <span class="usage-refresh" id="usageRefresh">
@@ -34,7 +31,6 @@ magpie.plugin("usage", (ctx) => {
       <span class="label" data-t>Allowances</span>
       <span class="grow"></span>
       <button class="sess-pick quota-trend" id="quotaTrend" type="button" hidden></button>
-      <button class="text us-ciall" type="button" id="usageCheckinAll" hidden></button>
       <button class="text us-toset" type="button" id="usageToSet"><span data-t>Settings</span> ›</button>
       <button class="text rt-mask" id="usageMask" aria-pressed="false" data-tt="Mask the accounts on every page — email addresses, account names, and the addresses you gave providers — for a screenshot to share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.9 4.2A10.4 10.4 0 0 1 12 4c6.5 0 10 8 10 8a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.9 8.4 2 12 2 12s3.5 8 10 8a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20"/></svg><span data-t>Hide accounts</span></button>
       <div class="segs" id="quotaView" hidden></div>
@@ -42,8 +38,6 @@ magpie.plugin("usage", (ctx) => {
     </div>
     <section class="subscription-usage" id="subscriptionUsage"></section>
     <div class="us-hid" id="quotaHid" hidden><button class="text us-hidline" type="button" aria-expanded="false"></button><div class="list" hidden></div></div>
-    <div class="us-hid us-off" id="quotaOff" hidden><button class="text us-hidline" type="button" aria-expanded="false"></button><div class="list" hidden></div></div>
-    <p class="usage-note" id="usageScope"></p>
     <section class="stats" id="stats"></section>
     <section class="chart" id="chart"></section>
     <div class="row-head"><button class="fold" type="button" data-fold="agents" aria-expanded="true" aria-controls="usageAgents"><span class="label" data-t>Agents</span></button></div>
@@ -57,7 +51,6 @@ magpie.plugin("usage", (ctx) => {
     <div class="list" id="usageKeys" hidden></div>
     <p class="usage-note" id="usageNote"></p>
     <p class="usage-clear"><button class="text" id="usageClear" type="button" hidden><span data-t>Clear all usage…</span></button></p>
-    <div class="plugin-slot" data-slot="usage" hidden></div>
   </div>
   <div class="usage-pane" id="ledgerPane" hidden>
     <div class="sess-tools">
@@ -106,7 +99,7 @@ magpie.plugin("usage", (ctx) => {
       <div class="heat-foot"></div>
       <div class="heat-tip" id="ledHeatTip" hidden></div>
     </section>
-    <div class="led-head"><p class="led-sum" id="ledSum"></p><span class="grow"></span><span class="led-arch" id="ledArchive"></span></div>
+    <div class="led-head"><p class="led-sum" id="ledSum"></p><span class="grow"></span></div>
     <div class="led-strip led-vias" id="ledVia" hidden></div>
     <div class="led-wrap" id="ledWrap"></div>
             <div class="led-hscroll" id="ledHScroll" hidden><div></div></div>
@@ -114,34 +107,6 @@ magpie.plugin("usage", (ctx) => {
     <p class="usage-note" id="ledNote"></p>
   </div>
   <div class="usage-pane led-req" id="ledReqPane" hidden></div>
-  <div class="usage-pane ctx-pane" id="contextPane" hidden></div>
-  <div class="usage-pane sess-pane" id="sessionsPane" hidden>
-    <div class="sess-tools">
-      <button class="sess-pick" id="sessAgent" type="button" hidden></button>
-      <button class="sess-pick" id="sessModel" type="button" hidden></button>
-      <button class="sess-pick" id="sessFolder" type="button" hidden></button>
-    </div>
-    <p class="usage-note" id="sessScope" data-t>The agents' own sessions, through magpie or not, and calls through magpie that carry a session ID.</p>
-    <section class="stats" id="sessStats"></section>
-    <section class="chart sess-chart" id="sessChart" hidden></section>
-    <div class="sess-grid" id="sessGrid" hidden>
-      <section class="sess-card" id="sessProjects"></section>
-      <section class="sess-card" id="sessModels"></section>
-      <section class="sess-card tall" id="sessTools"></section>
-      <section class="sess-card" id="sessHours"></section>
-      <section class="sess-card" id="sessTop"></section>
-      <section class="sess-card" id="sessShape"></section>
-      <section class="sess-card" id="sessSkills"></section>
-    </div>
-    <div class="row-head" id="sessListHead" hidden>
-      <span class="label" data-t>Latest sessions</span>
-      <span class="grow"></span>
-      <button class="text sess-all" id="sessAll" type="button" data-feature="sessions" data-t>All sessions</button>
-      <input class="sess-filter" id="sessQ" type="search" spellcheck="false" autocomplete="off" placeholder="Search sessions" data-tp>
-    </div>
-    <div class="list sess-list" id="sessList"></div>
-    <p class="usage-note" id="sessNote"></p>
-  </div>
 `,
     mount() { mountUsageFolds(); },
     open() { return loadUsage(true).catch((e) => status(e.message, "err")); },

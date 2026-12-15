@@ -49,7 +49,7 @@ func callerUA(ctx context.Context) string {
 // account's is left to its signing, as before, and another magpie's is
 // set where it is asked.
 func stampUA(ctx context.Context, p provider.Provider, h http.Header) {
-	if p.Account != nil || p.IsRemoteMagpie() {
+	if p.IsRemoteMagpie() {
 		return
 	}
 	h.Set("User-Agent", userAgentFor(p, callerUA(ctx)))

@@ -57,9 +57,7 @@ func namesModel(s string) bool {
 // SplitsModel says the headers p sends for model carry the provider part
 // of its name (${modelProvider}), its own or the model's.
 func (p Provider) SplitsModel(model string) bool {
-	if p.Account != nil { // a signed-in account or a plugin
-		return false
-	}
+
 	for _, v := range p.headersFor(model) {
 		if strings.Contains(v, ModelProviderPlaceholder) {
 			return true

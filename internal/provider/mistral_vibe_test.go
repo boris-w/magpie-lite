@@ -44,52 +44,6 @@ func TestWithVibeSource(t *testing.T) {
 	}
 }
 
-// Only a Mistral key whoami told as a Vibe key's ("chat") has its Chat
-// completions said to be Vibe's; a Studio key, a kind not known, another
-// path, an account and a plugin go as they came.
-func TestVibeAttributed(t *testing.T) {
-	defer MistralKeyKindForTest("vibe-k", "chat")()
-	defer MistralKeyKindForTest("studio-k", "api")()
-	ctx := context.Background()
-	body := []byte(`{"model":"mistral-medium-latest","metadata":{"user":"u"}}`)
-	relay := "https://relay.example/v1/chat/completions"
-	for _, c := range []struct {
-		name string
-		p    Provider
-		url  string
-		vibe bool
-	}{
-		{"vibe key", Provider{Preset: "mistral", Key: "vibe-k", Chat: "https://relay.example/v1"}, relay, true},
-		{"vibe key, own host", Provider{Key: "vibe-k", Chat: "https://api.mistral.ai/v1"}, "https://api.mistral.ai/v1/chat/completions", true},
-		{"vibe key, query", Provider{Preset: "mistral", Key: "vibe-k"}, relay + "?x=1", true},
-		{"studio key", Provider{Preset: "mistral", Key: "studio-k"}, relay, false},
-		{"kind not known, relay", Provider{Preset: "mistral", Key: "other-k"}, relay, false},
-		{"not Mistral", Provider{Preset: "openai", Key: "vibe-k", Chat: "https://relay.example/v1"}, relay, false},
-		{"embeddings", Provider{Preset: "mistral", Key: "vibe-k"}, "https://relay.example/v1/embeddings", false},
-		{"fim", Provider{Preset: "mistral", Key: "vibe-k"}, "https://relay.example/v1/fim/completions", false},
-		{"no key", Provider{Preset: "mistral"}, relay, false},
-		{"plugin", pluginMistral(), relay, false},
-		{"account", Provider{Preset: "mistral", Key: "vibe-k", Account: &Account{Agent: "claude"}}, relay, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			got := c.p.VibeAttributed(ctx, c.url, body)
-			src := gjson.GetBytes(got, "metadata.call_source").String()
-			if c.vibe && (src != "vibe_code" || gjson.GetBytes(got, "metadata.user").String() != "u") {
-				t.Fatalf("want call_source vibe_code beside the client's user: %s", got)
-			}
-			if !c.vibe && string(got) != string(body) {
-				t.Fatalf("want the body as it came: %s", got)
-			}
-		})
-	}
-}
-
-func pluginMistral() Provider {
-	p := PluginForTest("mistral", "opencode-x")
-	p.Preset, p.Key = "mistral", "vibe-k"
-	return p
-}
-
 // whoami stub: every https request is answered by srv, whichever host it
 // names, so no test reaches Mistral.
 func stubMistralWhoami(t *testing.T, h http.HandlerFunc) {

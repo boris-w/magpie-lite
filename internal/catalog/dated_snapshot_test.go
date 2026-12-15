@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -26,76 +25,6 @@ const datedCatalog = `{
     "qwen-max-2025-01-25": {"id":"qwen-max-2025-01-25","name":"Qwen2.5-Max-2025-01-25","reasoning":false,"release_date":"2024-04-03","limit":{"context":128000,"output":4096},"cost":{"input":0.34782609,"output":1.39130435}}
   }}
 }`
-
-// #5643: a relay lists GPT-6.1 Sol under OpenAI's dated snapshot id,
-// gpt-6.1-sol-2026-09-29, which models.dev doesn't list. It has the
-// model's window, reply limit and levels. A snapshot models.dev lists
-// keeps its own, and what only looks like a date reads as nothing.
-func TestDashedSnapshotDateLimits(t *testing.T) {
-	writeCatalog(t, datedCatalog)
-	for _, c := range []struct {
-		id          string
-		window, out int
-	}{
-		// the issue's id, as a relay and a gateway write it: what
-		// gpt-6.1-sol has (its input limit, 922000, is the window)
-		{"gpt-6.1-sol", 922000, 128000},
-		{"gpt-6.1-sol-2026-09-29", 922000, 128000},
-		{"openai/gpt-6.1-sol-2026-09-29", 922000, 128000},
-		{"GPT-6.1-Sol-2026-09-29", 922000, 128000},
-		// a snapshot the catalog doesn't list: its model's
-		{"gpt-4o-2024-08-06", 128000, 16384},
-		// listed as given, or under another spelling: its own
-		{"gpt-4o-2024-05-13", 128000, 4096},
-		{"openai/GPT-4o-2024-05-13", 128000, 4096},
-		{"qwen-max-2025-01-25", 128000, 4096},
-		{"qwen-max", 32768, 8192},
-		// no day, or not a date: nothing
-		{"gpt-6.1-sol-2026-13-01", 0, 0},
-		{"gpt-6.1-sol-2026-02-31", 0, 0},
-		{"gpt-6.1-sol-2026-00-10", 0, 0},
-		{"gpt-6.1-sol-1999-09-29", 0, 0},
-		{"gpt-6.1-sol-2026-09", 0, 0},
-		{"gpt-6.1-sol-09-2026", 0, 0},
-		{"gpt-6.1-sol-09-2025", 0, 0},
-		{"gpt-6.1-sol-29-09-2026", 0, 0},
-		{"gpt-6.1-sol-2026-preview", 0, 0},
-		{"gpt-6.1-sol-2026-9-29", 0, 0},
-		// another model with a date: nothing, not the model it starts with
-		{"gpt-6.1-sol-mini-2026-09-29", 0, 0},
-		{"gpt-6.1-sol-2026-09-29-preview", 0, 0},
-		{"model-x-2026-01-01", 0, 0},
-		{"2026-09-29", 0, 0},
-	} {
-		if got := ContextOf(c.id); got != c.window {
-			t.Errorf("ContextOf(%q) = %d, want %d", c.id, got, c.window)
-		}
-		if got := OutputOf(c.id); got != c.out {
-			t.Errorf("OutputOf(%q) = %d, want %d", c.id, got, c.out)
-		}
-	}
-	if got := strings.Join(EffortsOf("gpt-6.1-sol-2026-09-29"), ","); got != "low,medium,high,xhigh,max" {
-		t.Errorf("EffortsOf = %q, want low,medium,high,xhigh,max", got)
-	}
-	if !Knows("gpt-6.1-sol-2026-09-29") || !Thinks("gpt-6.1-sol-2026-09-29") {
-		t.Error("Knows/Thinks: the dated id is a model models.dev knows")
-	}
-	// the usage report sends only an id models.dev knows as written
-	if KnowsAsWritten("gpt-6.1-sol-2026-09-29") {
-		t.Error("KnowsAsWritten took the dated id for gpt-6.1-sol")
-	}
-	// the id itself is kept: only what is known of it is borrowed
-	if got := NameOf("gpt-6.1-sol-2026-09-29"); got != "" {
-		t.Errorf("NameOf = %q: the model's name stands for a dated id", got)
-	}
-	// the release day is the model's, as an eight-digit date's already
-	// is, not the day in the id: a picker sorts the snapshot by gpt-4o's
-	for _, id := range []string{"gpt-4o-2024-08-06", "gpt-4o-20240806"} {
-		if got := ReleasedOf(id); got != "2024-05-13" {
-			t.Errorf("ReleasedOf(%q) = %q, want gpt-4o's 2024-05-13", id, got)
-		}
-	}
-}
 
 // The date is dropped for the catalog's lookups alone. SameModel, which
 // groups models across providers and names an auto group (provider's

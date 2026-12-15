@@ -250,7 +250,7 @@ func (p Provider) KeyGroupRate(keyID string) (float64, bool) {
 // readsKeyRates says p's keys have their group rates read: a provider of
 // API keys the user gave a top-up rate.
 func readsKeyRates(p Provider) bool {
-	return p.TopUpRate > 0 && p.Account == nil && !p.Off && !p.Hidden
+	return p.TopUpRate > 0 && !p.Off && !p.Hidden
 }
 
 // keyRateOrigin is where p's relay is asked: the origin of its sub2api

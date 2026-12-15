@@ -24,9 +24,7 @@ func budgetCmd(rest []string) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return fmt.Errorf("%s is a subscription: a budget is for a provider of API keys (an account's cap is a share of its usage windows, magpie provider account-cap)", p.Name)
-	}
+
 	if len(rest) == 3 {
 		c, err := provider.ParseBudget(rest[1], rest[2])
 		if err != nil {

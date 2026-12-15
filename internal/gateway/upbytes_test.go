@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/klauspost/compress/zstd"
-
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -84,56 +82,6 @@ func TestLedgerKeepsUpBytes(t *testing.T) {
 	}
 	if row.PlainBytes != sizes[1] {
 		t.Fatalf("PlainBytes %d, the last try's body %d", row.PlainBytes, sizes[1])
-	}
-}
-
-// A turn of Codex's own on its ChatGPT sign-in goes zstd-compressed, and
-// is the case #4456 asks about most: its row says the compressed bytes
-// that went up and the plain body they hold. That route reaches the
-// ChatGPT backend from the mux, not through serve, so it sums its tries
-// in a context of its own; before, its row had neither.
-func TestCodexOwnTurnKeepsUpBytes(t *testing.T) {
-	setup(t, provider.Chat, &fake{t: t})
-	zstdTurns(t)
-	var wire, plain, down int
-	chatgpt(t, func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		wire = len(b)
-		if r.Header.Get("Content-Encoding") != "zstd" {
-			t.Errorf("sent as %q, not zstd", r.Header.Get("Content-Encoding"))
-		}
-		dec, _ := zstd.NewReader(nil)
-		defer dec.Close()
-		p, err := dec.DecodeAll(b, nil)
-		if err != nil {
-			t.Errorf("decoding the turn: %v", err)
-		}
-		plain = len(p)
-		w.Header().Set("Content-Type", "text/event-stream")
-		n, _ := io.WriteString(w, sse(`data: {"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":9,"output_tokens":2}}}`))
-		down = n
-	})
-	codexChatGPTAuth(t, "me@example.com")
-	rec := httptest.NewRecorder()
-	turn := `{"model":"gpt-5.5","stream":true,"input":"` + strings.Repeat("the same words again ", 400) + `"}`
-	req := httptest.NewRequest("POST", CodexPath+"/responses", strings.NewReader(turn))
-	req.Header.Set("Authorization", "Bearer chatgpt-token")
-	New().Handler().ServeHTTP(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("%d %s", rec.Code, rec.Body.String())
-	}
-	u := usage.Load(time.Time{})
-	if len(u) != 1 {
-		t.Fatalf("usage %+v", u)
-	}
-	if wire == 0 || wire >= plain {
-		t.Fatalf("the turn went up as %d bytes of %d", wire, plain)
-	}
-	if u[0].UpBytes != wire || u[0].PlainBytes != plain {
-		t.Fatalf("row says up %d plain %d; the backend got %d of %d", u[0].UpBytes, u[0].PlainBytes, wire, plain)
-	}
-	if u[0].DownBytes != down {
-		t.Fatalf("row says down %d; the backend answered %d bytes", u[0].DownBytes, down)
 	}
 }
 

@@ -3,130 +3,19 @@ package edit
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"strings"
 
-	"github.com/tidwall/jsonc"
-	"github.com/yetone/magpie/internal/filememo"
 	"gopkg.in/yaml.v3"
 )
 
 // Nested YAML keys are edited through yaml.v3's node tree, which keeps
 // comments and key order; indentation comes out as two spaces.
 
-// GetYAML reads a dot-separated key path to a scalar from a YAML file.
-func GetYAML(path, keyPath string) (string, bool) {
-	root, err := loadYAML(path)
-	if err != nil || root == nil {
-		return "", false
-	}
-	n := root.lookup(strings.Split(keyPath, "."))
-	if n == nil || n.kind != yaml.ScalarNode {
-		return "", false
-	}
-	return n.value, true
-}
-
-// GetYAMLMap reads the scalar entries of the mapping at a key path.
-func GetYAMLMap(path, keyPath string) map[string]string {
-	root, err := loadYAML(path)
-	if err != nil || root == nil {
-		return nil
-	}
-	n := root.lookup(strings.Split(keyPath, "."))
-	if n == nil || n.kind != yaml.MappingNode {
-		return nil
-	}
-	out := map[string]string{}
-	for i := 0; i+1 < len(n.content); i += 2 {
-		if v := &n.content[i+1]; v.kind == yaml.ScalarNode {
-			out[n.content[i].value] = v.value
-		}
-	}
-	return out
-}
-
-// GetYAMLList reads the scalar items of the list at a key path.
-func GetYAMLList(path, keyPath string) []string {
-	root, err := loadYAML(path)
-	if err != nil || root == nil {
-		return nil
-	}
-	n := root.lookup(strings.Split(keyPath, "."))
-	if n == nil || n.kind != yaml.SequenceNode {
-		return nil
-	}
-	var out []string
-	for i := range n.content {
-		if c := &n.content[i]; c.kind == yaml.ScalarNode {
-			out = append(out, c.value)
-		}
-	}
-	return out
-}
-
-// GetYAMLText reads the value at a key path as the YAML it is written in —
-// a list flow ("[a, b]") or block as it is — for SetYAML to put back as a
-// YAMLText. It reads yaml.v3's whole tree, styles and comments, which the
-// other looks don't keep (loadYAML).
-func GetYAMLText(path, keyPath string) (string, bool) {
-	root, err := filememo.Read("yaml text root", path, parseYAMLRoot)
-	if err != nil || root == nil {
-		return "", false
-	}
-	n := lookupYAML(root, strings.Split(keyPath, "."))
-	if n == nil {
-		return "", false
-	}
-	b, err := yaml.Marshal(n)
-	if err != nil {
-		return "", false
-	}
-	return strings.TrimSuffix(string(b), "\n"), true
-}
-
-// HasYAML says whether a key path is in a YAML file, as GetYAMLText's ok
-// says it, without writing the value out: a look for whether magpie's
-// entry is there wrote omp's whole models.yml (164 KB, 437 models) as
-// YAML again on every poll. It reads the looks' tree, which GetYAML
-// keeps for the file already: the yaml.Node tree GetYAMLText needs was
-// parsed and kept beside it for this answer alone, 3.5 MB of a live
-// heap for omp's models.yml.
-func HasYAML(path, keyPath string) bool {
-	root, err := loadYAML(path)
-	if err != nil || root == nil {
-		return false
-	}
-	return root.lookup(strings.Split(keyPath, ".")) != nil
-}
-
 // YAMLText, as a KV's value, is set as the YAML it reads as rather than as
 // a string: a list read with GetYAMLText goes back written as it was.
 type YAMLText string
-
-// EditYAMLTextStrings is EditYAMLStrings on YAML text (a YAMLText) rather
-// than a file: fn's answers in place of every string in it. Invalid input
-// or output returns the original text and an error.
-func EditYAMLTextStrings(text YAMLText, fn func(string) string) (YAMLText, error) {
-	root, err := parseYAMLDocument([]byte(text))
-	if err != nil || root == nil {
-		return text, err
-	}
-	if !mapStrings(root, fn) {
-		return text, nil
-	}
-	b, err := yaml.Marshal(root)
-	if err != nil {
-		return text, err
-	}
-	if _, err := parseYAMLDocument(b); err != nil {
-		return text, err
-	}
-	return YAMLText(strings.TrimSuffix(string(b), "\n")), nil
-}
 
 // SetYAML sets key paths in a YAML file; a value may be a scalar, a map,
 // a slice, a struct with yaml tags or YAMLText. Missing files and parents
@@ -222,187 +111,6 @@ func DelYAML(path string, keyPaths ...string) error {
 		return nil
 	}
 	return writeYAML(path, root)
-}
-
-// EditYAMLNode hands fn the node at a key path, nil when there is none, to
-// change in place: a list grown by one item keeps the comments on the rest,
-// where SetYAML would write the whole value anew. fn says whether it changed
-// the node, and whether the key is to go instead. The file is written only
-// on a change.
-func EditYAMLNode(path, keyPath string, fn func(n *yaml.Node) (changed, remove bool)) error {
-	root, err := loadYAMLForEdit(path)
-	if err != nil || root == nil {
-		return err
-	}
-	changed, remove := fn(lookupYAML(root, strings.Split(keyPath, ".")))
-	switch {
-	case remove:
-		return DelYAML(path, keyPath)
-	case changed:
-		return writeYAML(path, root)
-	}
-	return nil
-}
-
-// EditYAMLStrings calls fn on every string under the key paths — mapping
-// keys and values, sequence items, at any depth — and puts fn's answer in
-// its place, comments and quoting kept. The file is written only when an
-// answer differs, so an fn that answers what it is given only reads.
-func EditYAMLStrings(path string, keyPaths []string, fn func(string) string) error {
-	root, err := loadYAMLForEdit(path)
-	if err != nil || root == nil {
-		return err
-	}
-	changed := false
-	for _, kp := range keyPaths {
-		if n := lookupYAML(root, strings.Split(kp, ".")); n != nil {
-			changed = mapStrings(n, fn) || changed
-		}
-	}
-	if !changed {
-		return nil
-	}
-	return writeYAML(path, root)
-}
-
-// mapStrings puts fn's answer in place of every string under n, and says
-// whether any differs.
-func mapStrings(n *yaml.Node, fn func(string) string) bool {
-	changed := false
-	if n.Kind == yaml.ScalarNode && n.ShortTag() == "!!str" {
-		if v := fn(n.Value); v != n.Value {
-			n.Value, changed = v, true
-		}
-	}
-	for _, c := range n.Content {
-		changed = mapStrings(c, fn) || changed
-	}
-	return changed
-}
-
-// JSONToYAML writes a JSON or JSONC file out as block-style YAML, key
-// order kept, for agents that moved from one to the other.
-func JSONToYAML(src, dst string) error {
-	raw, err := Read(src)
-	if err != nil || raw == nil {
-		return err
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(jsonc.ToJSON(raw), &doc); err != nil {
-		return fmt.Errorf("%s: %w", src, err)
-	}
-	if len(doc.Content) == 0 {
-		return nil
-	}
-	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return fmt.Errorf("%s: top level is not an object", src)
-	}
-	blockStyle(root)
-	return writeYAML(dst, root)
-}
-
-// loadYAML reads the first document's mapping without decoding its values.
-// Unrelated duplicate keys, complex keys or invalid tags must not hide a
-// readable model setting. Writers use loadYAMLForEdit to validate the whole file.
-func loadYAML(path string) (*yamlLook, error) {
-	root, err := filememo.Read("yaml root", path, parseYAMLLook)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return root, nil
-}
-
-// yamlLook is what the looks (GetYAML, GetYAMLMap, GetYAMLList) read of a
-// node: its kind, a scalar's value and the nodes under it, held inline. A
-// yaml.Node is ~160 bytes behind a pointer, with a tag, styles, comments
-// and places none of them reads: kept for dsh's 68 KB settings.yaml it
-// was ~4.5 MB of an idle tray's 10 MB heap.
-type yamlLook struct {
-	kind    yaml.Kind
-	value   string
-	content []yamlLook
-}
-
-// parseYAMLLook is parseYAMLRoot's tree as a yamlLook.
-func parseYAMLLook(b []byte) (*yamlLook, error) {
-	root, err := parseYAMLRoot(b)
-	if err != nil || root == nil {
-		return nil, err
-	}
-	l := lookOf(root)
-	return &l, nil
-}
-
-func lookOf(n *yaml.Node) yamlLook {
-	l := yamlLook{kind: n.Kind}
-	if n.Kind == yaml.ScalarNode {
-		l.value = n.Value
-	}
-	if len(n.Content) > 0 {
-		l.content = make([]yamlLook, len(n.Content))
-		for i, c := range n.Content {
-			if n.Kind == yaml.MappingNode && i%2 == 0 {
-				// a key is looked at by its value whatever its kind, as
-				// lookupYAML does
-				l.content[i] = yamlLook{kind: c.Kind, value: c.Value}
-				continue
-			}
-			l.content[i] = lookOf(c)
-		}
-	}
-	return l
-}
-
-// lookup is lookupYAML on a yamlLook.
-func (n *yamlLook) lookup(parts []string) *yamlLook {
-	for _, p := range parts {
-		if n.kind != yaml.MappingNode {
-			return nil
-		}
-		var next *yamlLook
-		for i := 0; i+1 < len(n.content); i += 2 {
-			if n.content[i].value == p {
-				next = &n.content[i+1]
-				break
-			}
-		}
-		if next == nil {
-			return nil
-		}
-		n = next
-	}
-	return n
-}
-
-// parseYAMLRoot is the looks' parse, made once each time the file is read
-// and shared by every look (GetYAML, GetYAMLMap, GetYAMLList through
-// parseYAMLLook, GetYAMLText), so read only. Each look parsed the file again: dsh's
-// 80 KB settings.yaml, read per field by every /api/drift poll, was
-// 465 MB of what a live magpie allocated in 37 minutes.
-func parseYAMLRoot(b []byte) (*yaml.Node, error) {
-	raw := TrimBOM(b)
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return nil, nil
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return nil, err
-	}
-	if len(doc.Content) == 0 {
-		return nil, nil
-	}
-	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return nil, errors.New("top level is not a YAML mapping")
-	}
-	if doc.HeadComment != "" && root.HeadComment == "" {
-		root.HeadComment = doc.HeadComment
-	}
-	return root, nil
 }
 
 // loadYAMLForEdit validates input even when the requested key is unchanged
@@ -553,17 +261,6 @@ func setYAML(m *yaml.Node, parts []string, v *yaml.Node) {
 			*cur = yaml.Node{Kind: yaml.MappingNode, HeadComment: cur.HeadComment, LineComment: cur.LineComment}
 		}
 		m = cur
-	}
-}
-
-func blockStyle(n *yaml.Node) {
-	if n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode {
-		n.Style = 0
-	} else if n.Kind == yaml.ScalarNode {
-		n.Style &^= yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle
-	}
-	for _, c := range n.Content {
-		blockStyle(c)
 	}
 }
 

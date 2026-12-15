@@ -21,7 +21,6 @@ var heavyLogs = map[string]string{
 	"agent":    "24.1M lines, 1.8 GB, 109s",
 	"cli":      "19.9M lines, 1.2 GB, 205s",
 	"gui":      "12.8M lines, 0.75 GB, 70s",
-	"davsync":  "12.6M lines, 0.88 GB, 114s",
 	"provider": "10.9M lines, 0.79 GB, 59s",
 }
 

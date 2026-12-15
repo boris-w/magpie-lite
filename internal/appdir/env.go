@@ -73,9 +73,7 @@ var pathVars = sync.OnceValue(func() map[string]bool {
 		vs[v] = true
 	}
 	for _, v := range agentenv.Vars {
-		if !agentenv.NotPaths[v] {
-			vs[v] = true
-		}
+		vs[v] = true
 	}
 	return vs
 })
@@ -158,9 +156,6 @@ func Gone(dir string) error {
 	}
 	dir = filepath.Clean(dir)
 	for _, name := range agentenv.Vars {
-		if agentenv.NotPaths[name] {
-			continue
-		}
 		v := Getenv(name)
 		if v == "~" || strings.HasPrefix(v, "~/") || (runtime.GOOS == "windows" && strings.HasPrefix(v, `~\`)) {
 			h, err := Home()

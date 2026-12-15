@@ -3,10 +3,7 @@
 package usage
 
 import (
-	"bytes"
 	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -83,47 +80,6 @@ func TestLogChangeStatFileHasStamp(t *testing.T) {
 	}
 }
 
-func TestLogChangeSnapshotStampImmutable(t *testing.T) {
-	pageHome(t)
-	historyLog(t, 1034)
-	Summarize(All)
-	snapshot := readLogSnapshot()
-	before := requireChangeStamp(t, Path())
-	if got := logChangeStamp(snapshot.info); got != before {
-		t.Fatalf("snapshot stamp %q != live stamp %q", got, before)
-	}
-	statBefore, err := os.Stat(Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	edited := bytes.Replace(data, []byte(`"in":10`), []byte(`"in":73`), 1)
-	if bytes.Equal(edited, data) || len(edited) != len(data) {
-		t.Fatal("fixture must change at the same size")
-	}
-	if err := os.WriteFile(Path(), edited, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(Path(), statBefore.ModTime(), statBefore.ModTime()); err != nil {
-		t.Fatal(err)
-	}
-	// The old snapshot must keep the old stamp even though the file changed.
-	if got := logChangeStamp(snapshot.info); got != before {
-		t.Fatalf("snapshot stamp mutated: got %q want %q", got, before)
-	}
-	after := requireChangeStamp(t, Path())
-	if after == before {
-		t.Fatalf("change time did not move after rewrite: %q", after)
-	}
-	got, want := Summarize(All), summarize(All, time.Now(), Load(time.Time{}))
-	if got.Totals != want.Totals {
-		t.Fatalf("summary stale after rewrite: got %+v want %+v", got.Totals, want.Totals)
-	}
-}
-
 func TestLogChangeSnapshotReuseWithoutFingerprint(t *testing.T) {
 	pageHome(t)
 	settleLogClock(t)
@@ -141,77 +97,5 @@ func TestLogChangeSnapshotReuseWithoutFingerprint(t *testing.T) {
 	}
 	if logChangeStamp(second.info) == "" {
 		t.Fatal("reused snapshot lost its stamp")
-	}
-}
-
-func TestLogChangeTrustedAppendReuse(t *testing.T) {
-	pageHome(t)
-	settleLogClock(t)
-	historyLog(t, 1034)
-	before := readLogSnapshot()
-	requireChangeStamp(t, Path())
-	Append(Record{Time: time.Now(), Agent: "codex", Provider: "relay", Model: "m", Input: 11})
-	// The in-process append recorded both states; the next snapshot must extend
-	// the trusted blocks instead of falling back to a hash rebuild.
-	logAppends.Lock()
-	trusted := logAppends.path == Path() && logAppends.base != nil && logAppends.last != nil && logChangeStamp(logAppends.last) != ""
-	logAppends.Unlock()
-	if !trusted {
-		t.Fatal("append did not record trusted change-time states")
-	}
-	// The guarantee: the read after a trusted append hashes none of the
-	// historical prefix. Since #1357 its snapshot still carries a fingerprint,
-	// the old digest continued over the appended lines, so count what goes
-	// through logRecordHash instead of looking for an empty hash.
-	hash := logRecordHash
-	var hashed int64
-	logRecordHash = func(path string, n int64) string {
-		hashed += n
-		return hash(path, n)
-	}
-	t.Cleanup(func() { logRecordHash = hash })
-	after := readLogSnapshot()
-	logRecordHash = hash
-	if hashed != 0 {
-		t.Fatalf("trusted append re-hashed %d bytes of the %d-byte historical prefix", hashed, before.off)
-	}
-	if after.blocks[0] != before.blocks[0] {
-		t.Fatal("in-process append rebuilt the sealed prefix")
-	}
-	if after.off <= before.off || after.hash != recordHash(Path(), after.off) {
-		t.Fatalf("continued fingerprint does not cover the log: off %d -> %d, hash %q", before.off, after.off, after.hash)
-	}
-	got, want := Summarize(All), summarize(All, time.Now(), Load(time.Time{}))
-	if got.Totals != want.Totals {
-		t.Fatalf("summary stale after trusted append: got %+v want %+v", got.Totals, want.Totals)
-	}
-}
-
-func TestLogChangeLongPath(t *testing.T) {
-	pageHome(t)
-	dir := t.TempDir()
-	for len(dir) < 320 {
-		dir = filepath.Join(dir, strings.Repeat("nested", 8))
-	}
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	historyLog(t, 1034)
-	if len(Path()) <= 260 {
-		t.Fatal("fixture must exceed the legacy Windows path limit")
-	}
-	info, err := statLogFile(Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	native, err := os.Stat(Path())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !sameLogFile(info, native) || info.Size() != native.Size() {
-		t.Fatal("long-path stat lost file identity or size")
-	}
-	requireChangeStamp(t, Path())
-	got, want := Summarize(All), summarize(All, time.Now(), Load(time.Time{}))
-	if got.Totals != want.Totals || got.Calls != 1034 {
-		t.Fatalf("long-path history missing: got %+v want %+v", got.Totals, want.Totals)
 	}
 }

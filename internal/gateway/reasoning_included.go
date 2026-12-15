@@ -213,8 +213,7 @@ func reasonedHeard(thread, key string, said *bool) {
 // all: a Responses request of Codex's, to anything but a ChatGPT account,
 // whose backend says it itself.
 func reasonedFor(r *http.Request, agent string, from provider.Protocol, p provider.Provider) bool {
-	return from == provider.Responses && (agent == "codex" || fromCodex(r.Header)) &&
-		(p.Account == nil || p.Account.Agent != "codex")
+	return from == provider.Responses && (agent == "codex" || fromCodex(r.Header))
 }
 
 // claimReasoning puts the header on a Codex try's reply when the

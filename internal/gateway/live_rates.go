@@ -83,13 +83,6 @@ func (t *tokenRates) learn(provider, model string, content int64, output int) {
 	}
 }
 
-// resetRates forgets every rate, for a test.
-func resetRates() {
-	liveRates.mu.Lock()
-	liveRates.m = map[string]rateSample{}
-	liveRates.mu.Unlock()
-}
-
 // rate is the pair's learned output tokens a content byte, false when it
 // has none yet (as estimate).
 func (t *tokenRates) rate(provider, model string) (float64, bool) {

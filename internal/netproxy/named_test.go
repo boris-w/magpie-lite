@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -62,56 +61,6 @@ func TestSavedProxyChoice(t *testing.T) {
 	}
 	if _, err := Parse("@pxa"); err == nil {
 		t.Fatal("Parse accepted a deleted proxy")
-	}
-}
-
-// Settings' own proxy may name a saved one: every request without its own
-// choice takes it, and a CLI magpie starts gets its address in *_PROXY; a
-// deleted one points a CLI nowhere rather than direct.
-func TestSavedProxyAsTheGlobalOne(t *testing.T) {
-	clearProxyEnv(t)
-	p := fakeHTTPProxy(t, loginUser, loginPass)
-	if err := settings.Save(settings.Settings{
-		Proxy:   "@pxg",
-		Proxies: []settings.NamedProxy{{ID: "pxg", Name: "G", URL: p.URL, User: loginUser, Pass: loginPass}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if body, code := throughSaved(t, "http://vendor.example/v1/models"); code != 200 || body != "carried http://vendor.example/v1/models" {
-		t.Fatalf("through the global saved proxy: %d %q", code, body)
-	}
-	env := func() string {
-		for _, e := range EnvWith("", []string{}) {
-			if k, v, _ := strings.Cut(e, "="); k == "HTTPS_PROXY" {
-				return v
-			}
-		}
-		return ""
-	}
-	if eu, err := url.Parse(env()); err != nil || eu.Host != strings.TrimPrefix(p.URL, "http://") {
-		t.Fatalf("a CLI's HTTPS_PROXY is %q, %v", env(), err)
-	}
-	// what Settings shows names neither part of the login nor the reference
-	assertHiddenFor(t, "@pxg")
-	// the proxy deleted while the choice stays: nothing goes direct
-	if err := settings.Save(settings.Settings{Proxy: "@pxg"}); err == nil {
-		t.Fatal("saved a choice naming a proxy that isn't there")
-	}
-	cur := settings.Load()
-	cur.Proxies = nil
-	cur.Proxy = ""
-	if err := settings.Save(cur); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func assertHiddenFor(t *testing.T, choice string) {
-	t.Helper()
-	shown, _ := Describe()
-	for _, secret := range []string{loginUser, loginPass, loginUserEnc, loginPassEnc, "p@ss", "p%40ss", "corp"} {
-		if strings.Contains(shown, secret) || strings.Contains(Redact(choice), secret) {
-			t.Fatalf("shows %q: %q / %q", secret, shown, Redact(choice))
-		}
 	}
 }
 

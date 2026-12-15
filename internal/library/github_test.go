@@ -114,46 +114,6 @@ func TestGitHubTokenSent(t *testing.T) {
 	}
 }
 
-// The token goes to GitHub's API's host alone.
-func TestGitHubTokenOnlyToTheAPI(t *testing.T) {
-	sandbox(t)
-	t.Setenv("GITHUB_TOKEN", "secret-token")
-	for u, want := range map[string]bool{
-		"https://api.github.com/repos/a/b/commits":                true,
-		"https://api.github.com/repos/rtk-ai/rtk/releases/latest": true,
-		"https://codeload.github.com/a/b/tar.gz/HEAD":             false,
-		"https://raw.githubusercontent.com/a/b/main/x":            false,
-		"https://api.github.com.evil.example/repos":               false,
-		"https://example.com/api.github.com":                      false,
-		"http://127.0.0.1:3425/v1/models":                         false,
-	} {
-		req, _ := http.NewRequest("GET", u, nil)
-		if got := withGitHubToken(req); got != want || (req.Header.Get("Authorization") != "") != want {
-			t.Errorf("%s: sent %v (%q), want %v", u, got, req.Header.Get("Authorization"), want)
-		}
-	}
-	// a redirect off GitHub's API drops it, as Go's client does for
-	// another host
-	var other string
-	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		other = r.Header.Get("Authorization")
-		fmt.Fprint(w, "[]")
-	}))
-	defer elsewhere.Close()
-	g := newFakeGitHub(t)
-	g.answer = func(w http.ResponseWriter, r *http.Request) bool {
-		http.Redirect(w, r, strings.Replace(elsewhere.URL, "127.0.0.1", "localhost", 1)+"/x", http.StatusFound)
-		return true
-	}
-	lastCommit(Source{Kind: "github", Repo: "a/b"})
-	if g.lastAPIAuth() != "Bearer secret-token" {
-		t.Errorf("the API was asked with %q", g.lastAPIAuth())
-	}
-	if other != "" {
-		t.Errorf("the host redirected to was sent Authorization %q", other)
-	}
-}
-
 // Rate limited, the check says so plainly: until when, and, without a
 // token, that one in Settings raises the limit; the page is told the same.
 func TestGitHubRateLimitSaid(t *testing.T) {

@@ -52,7 +52,7 @@ func (s *Server) fitTaken(p provider.Provider, model, e string) string {
 // the serve loop), reasoning off (its own retries), or a refusal that
 // lists no level other than the one sent.
 func (s *Server) effortClamp(p provider.Provider, model, sent string, status int, body []byte) (string, bool) {
-	if p.Account != nil || sent == "" || offEffort(sent) || status != 400 {
+	if sent == "" || offEffort(sent) || status != 400 {
 		return "", false
 	}
 	takes, ok := effortRefused(body, sent)

@@ -106,7 +106,7 @@ func TestReadOllamaBalanceMissing(t *testing.T) {
 // balance card, on the Usage page and in magpie quota; a key that bought
 // none has no balance card, and a key Ollama refuses says so.
 func TestOllamaCloudCards(t *testing.T) {
-	signIn(t)
+	isolatedKeyHome(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/balance" || r.Method != http.MethodGet {
 			t.Errorf("asked %s %s", r.Method, r.URL.Path)
@@ -218,7 +218,7 @@ func TestOllamaKeyNamedIsOneCard(t *testing.T) {
 	const pro, two = "ok-pro-0123456789abcdef", "ok-two-fedcba9876543210"
 	for _, step := range []string{"rename", "add", "remove", "off", "use", "replace"} {
 		t.Run(step, func(t *testing.T) {
-			signIn(t)
+			isolatedKeyHome(t)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.Header.Get("Authorization") {
 				case "Bearer " + pro, "Bearer " + two, "Bearer ok-new-00112233445566":

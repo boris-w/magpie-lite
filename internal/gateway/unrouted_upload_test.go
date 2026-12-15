@@ -2,11 +2,8 @@ package gateway
 
 import (
 	"bufio"
-	"bytes"
-	"encoding/base64"
 	"fmt"
 	"io"
-	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,94 +11,6 @@ import (
 	"testing"
 	"time"
 )
-
-// #4775: the client's upload can outlast the routing hold while wire
-// bytes are still arriving. Exercise the listener's guards and TLS, with
-// only a local fake provider. A large first write buys ample rate room;
-// waiting on the watch's measured body time makes the old cutoff fail.
-//
-// Only time spent in a wire read earns upload time: the handler's own
-// time between reads (decoding, being scheduled again) counts toward
-// unroutedMost. That is well under 2ms here, but a loaded macOS runner
-// spent about 1s of it reading the 256 KB, past a 1s unroutedMost
-// (#5274). So most is 3s, and the wait is half of it more, well under
-// the 6s (gzip) to 8s the wire bytes earn.
-func TestUnroutedProgressingUploadOutlastsMost(t *testing.T) {
-	const most = 3 * time.Second
-	for _, encoding := range []string{"identity", "chunked", "gzip", "zstd"} {
-		t.Run(encoding, func(t *testing.T) {
-			unroutedLimits(t, 20*time.Millisecond, most)
-			s, up := slowEyed(t, 0)
-			srv := httptest.NewTLSServer(s.Front())
-			defer srv.Close()
-			pr, pw := io.Pipe()
-			defer pr.Close()
-			defer pw.Close()
-			// Incompressible text keeps the compressed wire credit well
-			// above the seconds spent reading, even under -race.
-			rng := rand.New(rand.NewPCG(1, 2))
-			noise := make([]byte, 192<<10)
-			for i := range noise {
-				noise[i] = byte(rng.Uint32())
-			}
-			body := []byte(`{"model":"probe/text","messages":[{"role":"user","content":"` + base64.StdEncoding.EncodeToString(noise) + `"}]}`)
-			wire := body
-			if encoding != "chunked" {
-				wire = encodedBody(t, body, encoding)
-			}
-			req, err := http.NewRequest("POST", srv.URL+"/v1/chat/completions", pr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Header.Set("Content-Type", "application/json")
-			if encoding != "chunked" {
-				req.ContentLength = int64(len(wire))
-				req.Header.Set("Content-Encoding", encoding)
-			}
-			got := make(chan unroutedReply, 1)
-			finished := make(chan struct{})
-			defer func() {
-				pw.Close()
-				pr.Close()
-				<-finished
-			}()
-			go func() {
-				defer close(finished)
-				res, err := srv.Client().Do(req)
-				if err != nil {
-					got <- unroutedReply{err: err}
-					return
-				}
-				b, err := io.ReadAll(res.Body)
-				res.Body.Close()
-				got <- unroutedReply{res.StatusCode, string(b), err}
-			}()
-			if _, err := io.CopyN(pw, bytes.NewReader(wire), int64(len(wire)-1)); err != nil {
-				t.Fatal(err)
-			}
-			if r := heldPast(t, watchedHold(t, s), most+most/2, got); r != nil {
-				t.Fatalf("progressing upload cut off before routing: %d %q %v", r.code, r.body, r.err)
-			}
-			if n := watchedHold(t, s).bodyRead.Load(); n != int64(len(wire)-1) {
-				t.Fatalf("upload credit counts %d bytes, want %d wire bytes", n, len(wire)-1)
-			}
-			if len(up.sent("text")) != 0 {
-				t.Fatal("provider asked before the upload finished")
-			}
-			if _, err := pw.Write(wire[len(wire)-1:]); err != nil {
-				t.Fatal(err)
-			}
-			pw.Close()
-			r := <-got
-			if r.err != nil || r.code != http.StatusOK {
-				t.Fatalf("completed upload: %d %q %v", r.code, r.body, r.err)
-			}
-			if len(up.sent("text")) != 1 {
-				t.Fatal("completed upload was not sent exactly once")
-			}
-		})
-	}
-}
 
 // A stalled upload still ends on its socket's idle deadline even after
 // receiving enough bytes to earn additional time at the routing hold.

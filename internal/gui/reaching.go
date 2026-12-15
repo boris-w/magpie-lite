@@ -51,39 +51,6 @@ func startReachingLocked(run func(context.Context)) {
 	}()
 }
 
-// pauseReaching ends the loops keepReaching runs, for a handover.
-func pauseReaching() {
-	reaching.Lock()
-	defer reaching.Unlock()
-	reaching.paused = true
-	reaching.pauses++
-	if reaching.cancel != nil {
-		reaching.cancel()
-	}
-	reaching.ctx, reaching.cancel = nil, nil
-}
-
-// resumeReaching runs them again once the last ones have returned: the
-// handover was given up and this one runs on.
-func resumeReaching() {
-	reaching.Lock()
-	paused, pauses := reaching.paused, reaching.pauses
-	reaching.Unlock()
-	if !paused {
-		return
-	}
-	reaching.done.Wait() // outside the lock: a run may be mid-read
-	reaching.Lock()
-	defer reaching.Unlock()
-	if !reaching.paused || reaching.pauses != pauses {
-		return // resumed, or paused again, meanwhile
-	}
-	reaching.paused = false
-	for _, run := range reaching.runs {
-		startReachingLocked(run)
-	}
-}
-
 // quotaEveryWake has the background refresh (provider.KeepQuotasRead)
 // take its interval again, once Settings changed it.
 var quotaEveryWake = make(chan struct{}, 1)

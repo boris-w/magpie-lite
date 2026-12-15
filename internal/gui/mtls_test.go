@@ -172,7 +172,7 @@ func TestProviderSaveClientCert(t *testing.T) {
 	if p.ClientCert != filepath.Join(h, "Downloads", "magpie-laptop", "client.pem") || p.ServerCA == "" {
 		t.Fatalf("saved %q %q", p.ClientCert, p.ServerCA)
 	}
-	info := providerInfo(*p, nil)
+	info := providerInfo(*p)
 	// shown with the system's separator: "~\Downloads\…" on Windows,
 	// which CertPath reads back the same (#5928)
 	if want := "~" + string(filepath.Separator) + filepath.Join("Downloads", "magpie-laptop", "client.pem"); !info.TakesClientCert || info.ClientCert != want {

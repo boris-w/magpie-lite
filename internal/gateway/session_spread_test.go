@@ -2,8 +2,6 @@ package gateway
 
 import (
 	"fmt"
-	"io"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -247,49 +245,5 @@ func TestWholeSessionSpreadKeepsOneAccountsFirstMember(t *testing.T) {
 		if m := lastRoute(s).Tries[0].Model; m != "sol" {
 			t.Errorf("%s went to %s, not Sol, the first member on the one account", ses, m)
 		}
-	}
-}
-
-// A model the account counts in a window of its own draws on another
-// allowance than the account's other models: a member on it is a seat of
-// its own, and a new session is spread to it as to another account.
-func TestWholeSessionSpreadsToAModelsOwnWindow(t *testing.T) {
-	codexSignedIn(t)
-	old := allowances
-	t.Cleanup(func() { allowances = old })
-	week := time.Now().Add(25 * time.Hour)
-	allowances = func(string) map[string]provider.Allowance {
-		return map[string]provider.Allowance{"me@example.com": {
-			{Used: 45, Resets: time.Now().Add(2 * time.Hour), Span: 5 * time.Hour},
-			{Used: 30, Resets: week, Span: 7 * 24 * time.Hour},
-			{Used: 10, Resets: week, Span: 7 * 24 * time.Hour, Model: "spark", Name: "Spark"},
-		}}
-	}
-	var models []string
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		models = append(models, modelOf(b))
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, sse(
-			`data: {"type":"response.created","response":{"id":"r1","model":"x"}}`,
-			`data: {"type":"response.output_text.delta","delta":"pong"}`,
-			`data: {"type":"response.completed","response":{"id":"r1","usage":{"input_tokens":7,"output_tokens":1}}}`))
-	}))
-	t.Cleanup(up.Close)
-	was := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = was })
-	if err := provider.SaveGroup(provider.Group{Name: "Codex", Members: []string{"codex/gpt-6.2-sol", "codex/gpt-6-luna", "codex/gpt-6-spark"}, Affinity: provider.AffinitySession}); err != nil {
-		t.Fatal(err)
-	}
-	routes.Forget("group/codex")
-	s := New()
-	for _, ses := range []string{"s1", "s2", "s3"} {
-		if code, out := postAs(t, s, ses, `{"model":"group/codex","messages":[{"role":"user","content":"start `+ses+`"}]}`); code != 200 {
-			t.Fatalf("%s: %d %s", ses, code, out)
-		}
-	}
-	if strings.Join(models, ",") != "gpt-6.2-sol,gpt-6-spark,gpt-6.2-sol" {
-		t.Errorf("sessions went to %v, want Sol, Spark (its own week), Sol", models)
 	}
 }

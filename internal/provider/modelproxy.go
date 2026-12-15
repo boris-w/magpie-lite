@@ -27,11 +27,9 @@ package provider
 // sign-in) goes the provider's way.
 
 import (
-	"context"
 	"errors"
 	"strings"
 
-	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -81,13 +79,6 @@ func CleanModelProxy(v string) (string, error) {
 	return v, nil
 }
 
-// SetModelProxy gives the model ref ("<provider id>/<model id>") its own
-// proxy (CleanModelProxy); "" gives it the provider's back.
-func SetModelProxy(ref, v string) error {
-	_, err := setModelProxy(ref, v)
-	return err
-}
-
 func setModelProxy(ref, v string) (bool, error) {
 	p, model, err := splitRef(ref)
 	if err != nil {
@@ -124,17 +115,4 @@ func modelProxyUses(pid, ref string) []string {
 		}
 	}
 	return out
-}
-
-// ViaSignedInFor is ViaSignedIn for a request for model of subscription
-// id: through the model's own proxy when the user gave it one.
-func ViaSignedInFor(ctx context.Context, id, model string) context.Context {
-	switch v := ModelProxy(id, model); v {
-	case "":
-		return ViaSignedIn(ctx, id)
-	case ModelProxyGlobal:
-		return netproxy.With(ctx, "")
-	default:
-		return netproxy.With(ctx, v)
-	}
 }

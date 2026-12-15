@@ -622,7 +622,7 @@ func TestRPMReserveKeepsTheSlack(t *testing.T) {
 // provider made on the way is counted against that one's.
 func TestRPMTicketOfATry(t *testing.T) {
 	s := &Server{}
-	p := provider.Provider{ID: "codex", MaxRPM: 3, Account: &provider.Account{}}
+	p := provider.Provider{ID: "codex", MaxRPM: 3, Key: "key"}
 	ctx := s.paidFor(context.Background(), p, "codex@someone")
 	if got := s.metered(ctx, p, ""); got != ctx {
 		t.Fatal("a try's own request got a ticket of its own: it would be counted twice")

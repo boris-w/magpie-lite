@@ -26,7 +26,6 @@ package library
 //     providers.json that can't be read takes nothing out. The provider's
 //     address and key, changed, change the server's.
 //   - Edited to another address or key, it is the user's own from then on.
-//   - It is kept to this computer (Local): the key is this computer's.
 //   - Added with the hub on, it is on for the agents given the hub's entry;
 //     with the hub off, on for none until the user switches it on.
 //   - Two magpies that have each other as Remote magpies don't ask each
@@ -170,7 +169,7 @@ func adoptBridge(id string) (bool, error) {
 	host := originOf(bridgeURL(h.Root))
 	if !slices.ContainsFunc(l.MCP, func(s *Server) bool { return s.Bridge == id || (s.Remote() && routerAt(s.URL, host)) }) {
 		l.MCP = append(l.MCP, &Server{Name: l.bridgeName(h), Transport: "http", URL: bridgeURL(h.Root),
-			Headers: bridgeHeaders(h.Key), Bridge: id, Local: true, Agents: l.hubAgents()})
+			Headers: bridgeHeaders(h.Key), Bridge: id, Agents: l.hubAgents()})
 	}
 	return true, l.save()
 }
@@ -312,7 +311,6 @@ func keptBridge(old *Server, s *Server) {
 	if old.Bridge == "" || s.Bridge != "" {
 		return
 	}
-	s.Local = true
 	if s.URL == old.URL && sameHeaders(s.Headers, old.Headers) {
 		s.Bridge = old.Bridge
 	}
@@ -326,50 +324,3 @@ func keptBridge(old *Server, s *Server) {
 // remote's copy of its tools is left out wherever the same agent has it,
 // and is given only while the Library's own fails to list (a command this
 // computer can't run): the remote's is the same server, run on the hub.
-
-// ownPrefixes are the beginnings of a Remote magpie's tool names that the
-// servers given beside it stand for: each of hub that isn't another
-// magpie's router and listed its tools (listed[i], or every one with
-// listed nil), and each given directly.
-func ownPrefixes(hub []*Server, listed []bool, direct []*Server) []string {
-	var out []string
-	add := func(s *Server) {
-		if s.Bridge == "" {
-			out = append(out, gateway.HubToolName(s.Name, ""))
-		}
-	}
-	for i, s := range hub {
-		if listed == nil || listed[i] {
-			add(s)
-		}
-	}
-	for _, s := range direct {
-		add(s)
-	}
-	return out
-}
-
-// deadOwn is whether tool, of s, is one of magpie's own tools that can
-// only answer with how to set it up (gateway.OwnToolDead), while a Remote
-// magpie's router is given beside it; dead is told the name the router
-// gives its copy, which stays (twinTool) though s is listed. Norcleeh's
-// agents, given this magpie's Web Search with nothing here to search and
-// the router of the magpie in their container that searches, called the
-// one here and stopped at its "set up a search API". Without a router
-// beside it the tool stays and says how (matrix0487 on Discord: never a
-// dead tool); once it can answer, it is given again and the router's copy
-// is left out.
-func deadOwn(s *Server, tool string, dead map[string]bool) bool {
-	r := ownRoute(s)
-	if r == "" || !gateway.OwnToolDead(r, tool) {
-		return false
-	}
-	dead[gateway.HubToolName(s.Name, tool)] = true
-	return true
-}
-
-// twinTool is whether name, a Remote magpie's router's tool, is a tool of
-// one of the servers own stands for (ownPrefixes).
-func twinTool(name string, own []string) bool {
-	return slices.ContainsFunc(own, func(p string) bool { return strings.HasPrefix(name, p) })
-}

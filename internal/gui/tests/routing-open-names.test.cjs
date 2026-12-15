@@ -51,7 +51,6 @@ function serve(lang, scene, posts) {
     if (url.pathname === "/api/gateway/history") return json({ cut: false, days: [], routes: [] });
     if (url.pathname === "/api/groups") return json({ models: [{ id: "relay/gpt-6-astra", name: "gpt-6-astra", providerName: "Relay", icon: "generic" }], groups: [fast], pools: [] });
     if (url.pathname === "/api/providers") return json(providers);
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname.startsWith("/api/") && request.request().method() === "POST") {
       posts.push({ action: url.pathname.slice("/api/".length), body: request.request().postDataJSON() });
       return json(providers);

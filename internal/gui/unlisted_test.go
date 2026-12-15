@@ -48,7 +48,7 @@ func TestUnlistedModelsSaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	j := providerInfo(*p, nil)
+	j := providerInfo(*p)
 	if !slices.Equal(j.Groups["hy3"], []string{"group/mine"}) || len(j.Groups["hy4"]) != 0 {
 		t.Fatalf("provider's groups %v", j.Groups)
 	}

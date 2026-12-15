@@ -83,44 +83,6 @@ func TestWriteAtomicFollowsSymlink(t *testing.T) {
 	isLink(t, a)
 }
 
-// Emptying a linked file empties its target and keeps the link; a plain
-// file still goes, and a link to nothing is left be.
-func TestRemoveKeepsSymlink(t *testing.T) {
-	d := t.TempDir()
-	target := filepath.Join(d, "instructions.md")
-	if err := os.WriteFile(target, []byte("old\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	p := filepath.Join(d, "link.md")
-	linkTo(t, target, p)
-	if err := Remove(p); err != nil {
-		t.Fatal(err)
-	}
-	isLink(t, p)
-	if got := read(t, target); got != "" {
-		t.Fatalf("target kept %q", got)
-	}
-
-	gone := filepath.Join(d, "gone.md")
-	dangling := filepath.Join(d, "dangling.md")
-	linkTo(t, gone, dangling)
-	if err := Remove(dangling); err != nil {
-		t.Fatal(err)
-	}
-	isLink(t, dangling)
-	if _, err := os.Stat(gone); !errors.Is(err, os.ErrNotExist) {
-		t.Error("emptying a link to nothing made its target")
-	}
-
-	plain := tmpFile(t, "plain.md", "x")
-	if err := Remove(plain); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Lstat(plain); !errors.Is(err, os.ErrNotExist) {
-		t.Error("a plain file stayed")
-	}
-}
-
 // A failed edit puts a linked file back through its link, and takes away
 // only the file it made behind a link to nothing, not the link.
 func TestAtomicallyKeepsSymlink(t *testing.T) {

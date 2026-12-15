@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/testenv"
 )
 
@@ -75,8 +74,8 @@ func TestScienceTarget(t *testing.T) {
 	if tg.MCP == nil || tg.MCP.Path != filepath.Join(d, "mcp", "local-mcp.json") || tg.MCP.Format != fmtScience {
 		t.Errorf("mcp: %+v", tg.MCP)
 	}
-	if tg.Skills != filepath.Join(d, "skills") || !tg.Copy || tg.Instructions != "" {
-		t.Errorf("skills: %q copy %v instructions %q", tg.Skills, tg.Copy, tg.Instructions)
+	if tg.Skills != filepath.Join(d, "skills") || !tg.Copy {
+		t.Errorf("skills: %q copy %v", tg.Skills, tg.Copy)
 	}
 	for _, kind := range []string{"mcp", "skills"} {
 		if id, err := Takes("Claude Science", kind); id != "claude-science" || err != nil {
@@ -413,34 +412,5 @@ func TestScienceSkills(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(sk, n, "SKILL.md")); err != nil {
 			t.Errorf("%s went", n)
 		}
-	}
-}
-
-// Claude Science in a WSL distro: its folder is the distro's
-// ~/.claude-science, and a path its config.toml names is the distro's.
-func TestScienceWSLTarget(t *testing.T) {
-	sandbox(t)
-	root := t.TempDir()
-	home := filepath.Join(root, "home", "me")
-	write(t, filepath.Join(home, ".claude-science", "skills", "x", "SKILL.md"), "---\nname: x\n---\n")
-	t.Cleanup(agent.FakeWSL(map[string]string{
-		"Ubuntu-24.04": "home:/home/me\ndir:.claude-science\nbin:claude-science\n",
-	}, map[string]string{"Ubuntu-24.04": root}))
-	id := "claude-science@wsl:Ubuntu-24.04"
-	tg := targetByID(id)
-	if tg == nil {
-		t.Fatalf("%s isn't a target: %v", id, ids(Targets()))
-	}
-	d := filepath.Join(home, ".claude-science")
-	if tg.Skills != filepath.Join(d, "skills") || !tg.Copy || tg.MCP == nil || tg.MCP.Path != filepath.Join(d, "mcp", "local-mcp.json") || !tg.MCP.WSL {
-		t.Errorf("%+v %+v", tg, tg.MCP)
-	}
-	write(t, filepath.Join(d, "config.toml"), "data_dir = \"/srv/sci\"\n")
-	if tg := targetByID(id); tg.Skills != filepath.Join(root, "srv", "sci", "skills") || tg.MCP.Path != filepath.Join(root, "srv", "sci", "mcp", "local-mcp.json") {
-		t.Errorf("data_dir: %q %q", tg.Skills, tg.MCP.Path)
-	}
-	ok(t)(SaveServer("", Server{Name: "fs", Transport: "stdio", Command: "npx", Agents: []string{id}}))
-	if f := readScience(t, filepath.Join(root, "srv", "sci", "mcp", "local-mcp.json")); len(f.Servers) != 1 || f.Servers[0]["command"] != "npx" {
-		t.Errorf("%+v", f)
 	}
 }

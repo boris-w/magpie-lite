@@ -154,7 +154,6 @@ func (h speedHist) median() float64 {
 // value, and the copies share it.
 type Rates struct {
 	Speed speedHist `json:"s,omitempty"`
-	Floor speedHist `json:"f,omitempty"`
 }
 
 // rateBin is the bin of n tokens over ms.
@@ -168,17 +167,12 @@ func (r *Rates) plus(o *Rates) *Rates {
 	case r == nil:
 		return o
 	}
-	return &Rates{Speed: r.Speed.plus(o.Speed), Floor: r.Floor.plus(o.Floor)}
+	return &Rates{Speed: r.Speed.plus(o.Speed)}
 }
 
 // withSpeed is r with one more measured speed, n tokens over ms.
 func (r *Rates) withSpeed(n int, ms int64) *Rates {
 	return r.plus(&Rates{Speed: speedHist{{rateBin(n, ms), 1}}})
-}
-
-// withFloor is r with one more floor, n tokens over ms.
-func (r *Rates) withFloor(n int, ms int64) *Rates {
-	return r.plus(&Rates{Floor: speedHist{{rateBin(n, ms), 1}}})
 }
 
 // ProviderSpeed is one model's place on one provider: its speed as
@@ -317,14 +311,6 @@ func (h speedHist) plus(o speedHist) speedHist {
 	}
 	out = append(append(out, h[i:]...), o[j:]...)
 	return slices.Clip(out)
-}
-
-// clip lets go of the room s's histograms grew into: a chunk's part
-// keeps them for as long as the chunk is read.
-func (s speedRank) clip() {
-	for _, m := range s {
-		m.Speed, m.TTFT, m.Took = slices.Clip(m.Speed), slices.Clip(m.TTFT), slices.Clip(m.Took)
-	}
 }
 
 // speedOf is m's medians as model's ModelSpeed, model as rankedModel

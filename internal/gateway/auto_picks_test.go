@@ -3,7 +3,6 @@ package gateway
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -185,41 +184,4 @@ func TestAutoPicksSeededFromTheLedger(t *testing.T) {
 			t.Fatalf("held %+v, want anth: the one before is gone", f)
 		}
 	})
-}
-
-// The reporter's case: a Claude account, which ranks first for Image
-// recognition, signed in after a key's model that sees served it.
-func TestClaudeAccountAddedTakesNoImages(t *testing.T) {
-	claudeMadeFirst(t, false)
-	logins := filepath.Join(filepath.Dir(provider.Path()), "logins.json")
-	raw, err := os.ReadFile(logins)
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Remove(logins)
-	provider.ForgetAccounts()
-	t.Cleanup(provider.ForgetAccounts)
-	seeing(t, provider.Provider{ID: "keyed", Chat: "http://keyed.invalid/v1"}, 1)
-	seedAutoPicks()
-	if m := AutoVision(); m != "keyed/eye" {
-		t.Fatalf("AutoVision = %q before the Claude account", m)
-	}
-
-	if err := os.WriteFile(logins, raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	provider.ForgetAccounts()
-	if err := provider.Save(provider.Provider{ID: "claude", Models: []string{"claude-haiku-5-5"}}); err != nil {
-		t.Fatal(err)
-	}
-	yes := true
-	if err := provider.SetModelImage("claude/claude-haiku-5-5", &yes); err != nil {
-		t.Fatal(err)
-	}
-	if r := seersRankedHeld(nil, ""); len(r) == 0 || !strings.HasPrefix(r[0].model, "claude/") {
-		t.Fatalf("unheld, the Claude account isn't first: %v", r)
-	}
-	if m := AutoVision(); m != "keyed/eye" {
-		t.Fatalf("AutoVision = %q after the Claude account was added, want keyed/eye", m)
-	}
 }

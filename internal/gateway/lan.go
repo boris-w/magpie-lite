@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log"
@@ -77,8 +76,6 @@ func portOf(a string) string {
 	}
 	return p
 }
-
-func migrateLANKey() error { return access.MigrateLegacyLANKey() }
 
 func migrateLANKeyBestEffort() {
 	access.MigrateLegacyLANKeyBestEffort()
@@ -716,10 +713,6 @@ func lanGuard(next http.Handler) http.Handler {
 		if refuseWithoutClientCert(w, r) {
 			return
 		}
-		if ownCallback(r) {
-			next.ServeHTTP(w, r)
-			return
-		}
 		r = takePagePort(r)
 		// a WSL distro's agent, at the address Windows has on its network
 		// (wsl.go), is one of this computer's; one given the key in its
@@ -813,65 +806,6 @@ func lanGuard(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// callbacks are the callback tokens of the Claude subscription runs now
-// live (addCallback, dropCallback).
-var callbacks = struct {
-	sync.Mutex
-	tokens map[string]bool
-}{tokens: map[string]bool{}}
-
-// addCallback makes token, a run's callback token (randomToken: 24 bytes
-// from crypto/rand), one ownCallback takes, until dropCallback.
-func addCallback(token string) {
-	callbacks.Lock()
-	callbacks.tokens[token] = true
-	callbacks.Unlock()
-}
-
-func dropCallback(token string) {
-	callbacks.Lock()
-	delete(callbacks.tokens, token)
-	callbacks.Unlock()
-}
-
-// ownCallback: r is the MCP helper of a Claude Code magpie runs handing a
-// tool call back, on the path it was given — POST claudeMCPPath and the
-// callback token of a run now live, nothing else. It is let in without a
-// gateway key from wherever it comes: the helper calls the address the
-// gateway listens on, and with MAGPIE_ADDR on one interface's address (a
-// LAN, Tailscale or loopback-alias IP), which isn't loopback, it was asked
-// for a key it doesn't have (401). Its tool call never reached the run,
-// so every turn with tool results found no run waiting and started a new
-// Claude Code told the whole conversation, its prompt cache written anew
-// (#1546, jiayeZhu). The token, unguessable and handed to the helper in a
-// file only this user reads, is what lets it in: a wrong, spent or missing
-// one, another method, or any other path is judged as every request is.
-func ownCallback(r *http.Request) bool {
-	if r.Method != http.MethodPost || r.URL.RawPath != "" {
-		return false
-	}
-	token, ok := strings.CutPrefix(r.URL.Path, claudeMCPPath)
-	if !ok || token == "" {
-		return false
-	}
-	// while the magpie this one took the gateway over from finishes, a
-	// token this one doesn't have may be one of that one's runs: it is
-	// passed on there (forwardCallback), and that magpie judges it as it
-	// would its own
-	if forwarding() {
-		return true
-	}
-	callbacks.Lock()
-	defer callbacks.Unlock()
-	found := false
-	for t := range callbacks.tokens {
-		if subtle.ConstantTimeCompare([]byte(t), []byte(token)) == 1 {
-			found = true
-		}
-	}
-	return found
 }
 
 // rebound: a browser sent this request to loopback under a hostname that
@@ -987,7 +921,6 @@ func identifyCaller(w http.ResponseWriter, r *http.Request) (*http.Request, bool
 		// the names the key gives models, before any route reads one
 		r = aliasRequest(r, who)
 	}
-	r = keepCodexListAuth(r, ok)
 	r.Header = r.Header.Clone()
 	r.Header.Set("Authorization", "Bearer "+Token)
 	for _, h := range []string{"X-Api-Key", "X-Goog-Api-Key"} {
@@ -1008,10 +941,9 @@ func identifyCaller(w http.ResponseWriter, r *http.Request) (*http.Request, bool
 // trace names it (Account.User: an email, a login), never by a token; ""
 // for a key or a provider without an account (#557).
 func accountOf(p provider.Provider) string {
-	if p.Account == nil {
-		return ""
-	}
-	return p.Account.User
+
+	return ""
+
 }
 
 func appendUsage(r *http.Request, rec usage.Record) {
@@ -1041,7 +973,6 @@ func appendUsage(r *http.Request, rec usage.Record) {
 	}
 	// the model the ChatGPT backend's header said ran the call
 	// (served_check.go)
-	servedFromHeader(r.Context(), &rec)
 	// a relay check reads its calls' rows (relay_check.go)
 	tapUsage(r, rec)
 	// the session's round average on the Sessions page (session_speed.go)

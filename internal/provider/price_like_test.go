@@ -71,7 +71,7 @@ func TestPriceLikePricesARenamedModel(t *testing.T) {
 	}{
 		{"relay", 1.5}, // Gemini 4 Neon's $3, at the rate
 		{"gone", 3},    // a provider removed, or a session file's
-		{SessionFileProvider, 3},
+		{"a-removed-provider", 3},
 	} {
 		if pr, ok := EffectivePrice(c.pid, model); !ok || pr.Input != c.in {
 			t.Errorf("EffectivePrice(%q) = %+v %v, want $%v in", c.pid, pr, ok, c.in)

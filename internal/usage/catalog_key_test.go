@@ -79,8 +79,7 @@ func TestRequestStateKeptAcrossACatalogChangeNoRowAsks(t *testing.T) {
 			catalog.Reset() // as Sync does once the file changed
 		}
 	}
-	// a session file's call priced at the catalog's word (#4278)
-	row := Record{Provider: UnknownProvider, SessionProvider: "openai", Model: "gpt-6.1-sol", Input: 1}
+	row := Record{Provider: "openai", Model: "gpt-6.1-sol", Input: 1}
 	priced := func(want float64) {
 		t.Helper()
 		pr := Pricer()(row)

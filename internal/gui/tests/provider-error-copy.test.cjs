@@ -28,7 +28,6 @@ function serve(lang, copied) {
     if (url.pathname === "/api/state") return json(state);
     if (url.pathname === "/api/providers") return json({ providers: [provider], presets: [{ id: "relay", name: "Relay", icon: "generic", chat: provider.chat, added: true }], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname === "/api/groups") return json({ groups: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/provider/test") {
       return json({ results: [{ protocol: "chat", ok: false, status: 404, error: why }, { protocol: "anthropic", ok: true, ms: 120, model: "claude-opus-9" }] });
     }

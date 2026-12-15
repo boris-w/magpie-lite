@@ -23,8 +23,6 @@ package provider
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -56,59 +54,7 @@ type cmdAuth struct {
 
 // ---- the CLI's own account ----------------------------------------------------
 
-func cmdAuthPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".commandcode", "auth.json")
-}
-
-// cmdOwn is the account Command Code's CLI is signed in to; ok is false
-// when it has none.
-func cmdOwn() (who string, a cmdAuth, ok bool) {
-	if !readJSON(cmdAuthPath(), &a) || strings.TrimSpace(a.APIKey) == "" {
-		return "", cmdAuth{}, false
-	}
-	return cmdWho(a), a, true
-}
-
-// cmdWho names an account: its user name, or its id.
-func cmdWho(a cmdAuth) string {
-	return firstNonEmpty(a.UserName, a.UserID, "Command Code")
-}
-
 // ---- the accounts -------------------------------------------------------------
-
-type cmdLogin struct {
-	Login
-	auth cmdAuth
-}
-
-func cmdSaved(l savedLogin) (cmdAuth, bool) {
-	var a cmdAuth
-	if json.Unmarshal(l.Auth, &a) != nil || a.APIKey == "" {
-		return cmdAuth{}, false
-	}
-	return a, true
-}
-
-// cmdLogins is every Command Code account signed in, the first in use first.
-func cmdLogins() []cmdLogin {
-	ownUser, own, hasOwn := cmdOwn()
-	if !hasOwn {
-		ownUser = ""
-	}
-	var out []cmdLogin
-	for _, l := range sideLogins(CommandCodePlanID, ownUser, func(l savedLogin) bool {
-		_, ok := cmdSaved(l)
-		return ok
-	}) {
-		a := own
-		if !l.saved.own() {
-			a, _ = cmdSaved(l.saved)
-		}
-		out = append(out, cmdLogin{l.Login, a})
-	}
-	return out
-}
 
 // ---- which plan ---------------------------------------------------------------
 
@@ -389,6 +335,3 @@ func cmdKeyPlan(ctx context.Context, key string) (id string, until *time.Time, k
 }
 
 // ---- signing in ---------------------------------------------------------------
-
-// cmdKeysURL is Studio's page of API keys, where one is made to paste.
-var cmdKeysURL = "https://commandcode.ai/settings/keys"

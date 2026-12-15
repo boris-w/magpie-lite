@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/yetone/magpie/internal/agent"
 )
 
 // antigravity is a sandbox home where Antigravity's CLI is set up, its
@@ -27,11 +25,11 @@ func TestAntigravityTarget(t *testing.T) {
 	if tg == nil {
 		t.Fatalf("agy isn't a target: %v", ids(Targets()))
 	}
-	if tg.Instructions != filepath.Join(cfg, "GEMINI.md") || tg.MCP == nil ||
+	if tg.MCP == nil ||
 		tg.MCP.Path != filepath.Join(cfg, "mcp_config.json") || tg.Skills != filepath.Join(cfg, "skills") {
 		t.Errorf("target: %+v %+v", tg, tg.MCP)
 	}
-	for _, kind := range []string{"instructions", "mcp", "skills"} {
+	for _, kind := range []string{"mcp", "skills"} {
 		if id, err := Takes("antigravity-cli", kind); id != "agy" || err != nil {
 			t.Errorf("%s: %q %v", kind, id, err)
 		}
@@ -108,164 +106,6 @@ func TestAntigravityMCP(t *testing.T) {
 	got, _ = targetByID("agy").MCP.read()
 	if len(got) != 1 || got["mine"] == nil || got["mine"].URL != "https://mine.example/mcp" {
 		t.Errorf("after: %+v\n%s", got, read(t, p))
-	}
-}
-
-// Instructions go into ~/.gemini/config/GEMINI.md, which Antigravity alone
-// reads, not Gemini CLI's ~/.gemini/GEMINI.md; skills into its skills.
-func TestAntigravityInstructionsAndSkills(t *testing.T) {
-	h, cfg := antigravity(t)
-	shared := "Use tabs."
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{"agy"}}))
-	if s := read(t, filepath.Join(cfg, "GEMINI.md")); s != blockBegin+"\nUse tabs.\n"+blockEnd+"\n" {
-		t.Errorf("~/.gemini/config/GEMINI.md:\n%q", s)
-	}
-	if s := read(t, filepath.Join(h, ".gemini", "GEMINI.md")); s != "" {
-		t.Errorf("Gemini CLI's GEMINI.md was written:\n%q", s)
-	}
-
-	src := filepath.Join(h, "src/skills")
-	skill(t, filepath.Join(src, "pdf"), "pdf", "Read PDFs")
-	ok(t)(InstallSkills(src, []string{"pdf"}, []string{"agy"}))
-	if _, err := os.Stat(filepath.Join(cfg, "skills", "pdf", "SKILL.md")); err != nil {
-		t.Error(err)
-	}
-	ok(t)(RemoveSkill("pdf"))
-	if _, err := os.Lstat(filepath.Join(cfg, "skills", "pdf")); !os.IsNotExist(err) {
-		t.Error("the skill is still there")
-	}
-}
-
-// xuanwo on X: the Antigravity app, an agent of its own beside agy, is a
-// target too, reading the same ~/.gemini/config (antigravity.google/docs/
-// skills, /mcp: the App and the CLI share it).
-func TestAntigravityAppTarget(t *testing.T) {
-	h := sandbox(t)
-	write(t, filepath.Join(h, ".gemini/antigravity/agyhub_summaries_proto.pb"), "x")
-	cfg := filepath.Join(h, ".gemini", "config")
-	a, err := agent.Find("antigravity")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tg := targetOf(a)
-	if tg == nil || tg.MCP == nil || tg.MCP.Path != filepath.Join(cfg, "mcp_config.json") ||
-		tg.Skills != filepath.Join(cfg, "skills") || tg.Instructions != filepath.Join(cfg, "GEMINI.md") {
-		t.Fatalf("target: %+v", tg)
-	}
-	if ProjectSkillsDir("antigravity") != ".agents/skills" {
-		t.Errorf("project skills: %q", ProjectSkillsDir("antigravity"))
-	}
-}
-
-// #8390: agy reads ~/.agents/skills from 1.5.16 (its CHANGELOG), and the
-// Antigravity app from 2.36.0 at the latest (the reporter's). A skill kept
-// there is theirs whatever is ticked, and no second link is made in
-// ~/.gemini/config/skills; an older or unknown one is given its own as
-// before.
-func TestAntigravityReadsSharedSkillsFromItsVersion(t *testing.T) {
-	h, cfg := antigravity(t)
-	os.RemoveAll(filepath.Join(h, ".config/goose"))
-	os.Remove(filepath.Join(h, "bin/goose"))
-	os.Remove(filepath.Join(h, "bin/goose.exe"))
-	write(t, filepath.Join(h, ".gemini/antigravity/agyhub_summaries_proto.pb"), "x")
-	if targetByID("antigravity") == nil {
-		t.Fatalf("the Antigravity app isn't a target: %v", ids(Targets()))
-	}
-	versions := map[string]string{"agy": "1.5.15", "antigravity": "2.35.9"}
-	was := agyVersion
-	agyVersion = func(a *agent.Agent) string { return versions[a.ID] }
-	t.Cleanup(func() { agyVersion = was })
-	skill(t, filepath.Join(h, ".agents/skills", "orch"), "orch", "Orchestrate")
-	own := filepath.Join(cfg, "skills", "orch")
-
-	ok(t)(ImportSkill("orch"))
-	ok(t)(SkillAgents("orch", []string{"claude", "agy", "antigravity"}))
-	if !ours(own, "orch") {
-		t.Error("agy before it read ~/.agents/skills hasn't its own link")
-	}
-	if a := alwaysOf(t, "orch"); slices.Contains(a, "agy") || slices.Contains(a, "antigravity") {
-		t.Errorf("always before: %v", a)
-	}
-
-	// the app alone at its version keeps the link an older agy reads in
-	// the same folder
-	versions["antigravity"] = "2.36.0"
-	ok(t)(Sync())
-	if !ours(own, "orch") {
-		t.Error("an older agy lost its link to the app's version")
-	}
-	if a := alwaysOf(t, "orch"); slices.Contains(a, "agy") || slices.Contains(a, "antigravity") {
-		t.Errorf("always with only the app at its version: %v", a)
-	}
-
-	versions["agy"] = "1.5.16"
-	ok(t)(Sync())
-	if _, err := os.Lstat(own); !os.IsNotExist(err) {
-		t.Errorf("agy reads ~/.agents/skills now, yet keeps a second link: %v", err)
-	}
-	if a := alwaysOf(t, "orch"); !slices.Contains(a, "agy") || !slices.Contains(a, "antigravity") || slices.Contains(a, "claude") {
-		t.Errorf("always: %v", a)
-	}
-
-	// a version not known is taken as an older one, as before
-	versions["agy"], versions["antigravity"] = "", ""
-	ok(t)(Sync())
-	if !ours(own, "orch") || slices.Contains(alwaysOf(t, "orch"), "agy") {
-		t.Error("an agy of no known version isn't as before")
-	}
-}
-
-// vizmoe42 on X: agy switched on in Instructions, and no GEMINI.md in
-// ~/.gemini/config. The Antigravity app, here too and switched off, reads
-// the same file, and its write took agy's part out again at once. One
-// switched on keeps the file it shares with one switched off, whichever
-// comes first; the one off doesn't call the part "edited"; and a file the
-// old write left empty is written again by the next sync, the switch left
-// as it was.
-func TestAntigravitySharedInstructionsFile(t *testing.T) {
-	for _, on := range []string{"agy", "antigravity"} {
-		t.Run(on, func(t *testing.T) {
-			h, cfg := antigravity(t)
-			write(t, filepath.Join(h, ".gemini/antigravity/agyhub_summaries_proto.pb"), "x")
-			p := filepath.Join(cfg, "GEMINI.md")
-			for _, id := range []string{"agy", "antigravity"} {
-				if tg := targetByID(id); tg == nil || tg.Instructions != p {
-					t.Fatalf("%s: %+v", id, tg)
-				}
-			}
-			want := blockBegin + "\nUse tabs.\n" + blockEnd + "\n"
-			shared := "Use tabs."
-			ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{on}}))
-			if s := read(t, p); s != want {
-				t.Fatalf("after the switch:\n%q", s)
-			}
-			ok(t)(Sync())
-			if s := read(t, p); s != want {
-				t.Fatalf("after a sync:\n%q", s)
-			}
-			v, err := ReadInstructions()
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, a := range v.Agents {
-				if (a.Agent == "agy" || a.Agent == "antigravity") && (a.Edited || a.On != (a.Agent == on)) {
-					t.Errorf("row %+v", a)
-				}
-			}
-
-			// as the old write left it: the part taken out, the file empty
-			write(t, p, "")
-			ok(t)(Sync())
-			if s := read(t, p); s != want {
-				t.Fatalf("a sync didn't write the emptied file again:\n%q", s)
-			}
-
-			// both off: the part goes
-			ok(t)(SaveInstructions(InstructionsChange{Agents: []string{}}))
-			if s := read(t, p); s != "" {
-				t.Errorf("both off:\n%q", s)
-			}
-		})
 	}
 }
 

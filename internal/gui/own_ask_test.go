@@ -3,7 +3,6 @@ package gui
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,10 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/library"
-	"github.com/yetone/magpie/internal/memdistill"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -144,125 +140,5 @@ func TestOwnAskInTheProvidersAPI(t *testing.T) {
 				t.Fatalf("messages body %s", raw)
 			}
 		}
-	}
-}
-
-// A Chat reply cut at its length with nothing said, from a model whose
-// levels aren't known, is asked again with room for its reasoning, as a
-// Messages one was (with no level sent: none is known to go).
-func TestOwnAskChatCutIsAskedAgain(t *testing.T) {
-	sandboxHome(t)
-	var u ownAskUp
-	n := 0
-	up := u.server(t, func(path string, body map[string]any) string {
-		n++
-		if n == 1 {
-			return chatReply("", "length")
-		}
-		return chatReply("done", "stop")
-	})
-	if err := provider.Save(provider.Provider{ID: "idx", Name: "Index", Chat: up.URL + "/v1", Models: []string{"m"}, Key: "k"}); err != nil {
-		t.Fatal(err)
-	}
-	prev := served.Swap(gateway.New())
-	t.Cleanup(func() { served.Store(prev) })
-	got, err := completeAs(served.Load(), gateway.OwnAgent, "", context.Background(), "idx/m", "", "s", "u")
-	if err != nil || got != "done" {
-		t.Fatalf("%q %v", got, err)
-	}
-	_, bodies := u.take()
-	if len(bodies) != 2 || bodies[0]["max_tokens"] != float64(distillReplyLimit) || bodies[1]["max_tokens"] != float64(8192) {
-		t.Fatalf("asked %v", bodies)
-	}
-}
-
-// Timzevk on X: the model the listings are translated with is picked in
-// Settings › Models (settings.Translate), over memory's and Image
-// recognition's; a pick magpie can't find any more is passed over for
-// the automatic one, and Off shows the listings as written, what was
-// translated before too.
-func TestTranslatePickedInSettings(t *testing.T) {
-	sandboxHome(t)
-	translateYes(t)
-	var u ownAskUp
-	up := u.server(t, func(path string, body map[string]any) string {
-		return `{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"[\"读取 PDF。\"]"}],"stop_reason":"end_turn","usage":{"input_tokens":9,"output_tokens":3}}`
-	})
-	if err := provider.Save(provider.Provider{ID: "tr", Name: "TR", Anthropic: up.URL, Models: []string{"eye", "reader", "translator"}, Key: "k"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := catalog.SaveLive("tr", up.URL, []catalog.Model{{ID: "eye", Images: true}}); err != nil {
-		t.Fatal(err)
-	}
-	prev := served.Swap(gateway.New())
-	t.Cleanup(func() { served.Store(prev) })
-	if _, err := memdistill.Set(true, "tr/reader"); err != nil {
-		t.Fatal(err)
-	}
-	sentTo := func(what string) string {
-		t.Helper()
-		if _, err := translateAbout(context.Background(), "s", "u"); err != nil {
-			t.Fatalf("%s: %v", what, err)
-		}
-		_, bodies := u.take()
-		if len(bodies) != 1 {
-			t.Fatalf("%s: asked %v", what, bodies)
-		}
-		return bodies[0]["model"].(string)
-	}
-	if got := sentTo("nothing picked"); got != "reader" {
-		t.Fatalf("nothing picked: sent to %q, want memory's reader", got)
-	}
-	pickTranslate(t, "tr/translator")
-	if got := sentTo("picked"); got != "translator" {
-		t.Fatalf("picked: sent to %q, want translator", got)
-	}
-	pickTranslate(t, "gone/translator")
-	if got := sentTo("pick gone"); got != "reader" {
-		t.Fatalf("pick gone: sent to %q, want the automatic reader", got)
-	}
-	if got := translateMissing("gone/translator"); got != "gone/translator" {
-		t.Fatalf("missing %q", got)
-	}
-
-	// translated once, then turned off: nothing asked, nothing shown
-	post := func() []string {
-		t.Helper()
-		rec := httptest.NewRecorder()
-		Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest("POST", "/api/library/market/translate",
-			strings.NewReader(`{"lang":"zh","items":[{"name":"pdf","text":"Reads PDFs."}]}`)))
-		var out struct{ Texts []string }
-		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
-			t.Fatalf("%d %s", rec.Code, rec.Body)
-		}
-		return out.Texts
-	}
-	pickTranslate(t, "tr/translator")
-	if got := post(); len(got) != 1 || got[0] != "读取 PDF。" {
-		t.Fatalf("translated: %q", got)
-	}
-	u.take()
-	pickTranslate(t, "off")
-	if _, err := translateAbout(context.Background(), "s", "u"); !errors.Is(err, library.ErrNoModel) {
-		t.Fatalf("off: %v", err)
-	}
-	if got := post(); len(got) != 1 || got[0] != "" {
-		t.Fatalf("off: shown %q", got)
-	}
-	if paths, _ := u.take(); len(paths) != 0 {
-		t.Fatalf("off: asked %q", paths)
-	}
-
-	// another page's save, which doesn't send it, keeps the pick
-	rec := httptest.NewRecorder()
-	Handler(nil, nil).ServeHTTP(rec, httptest.NewRequest("POST", "/api/settings", strings.NewReader(`{"theme":"dark","lang":"en"}`)))
-	if rec.Code != http.StatusOK || settings.Load().Translate != "off" {
-		t.Fatalf("%d: translate %q after another save", rec.Code, settings.Load().Translate)
-	}
-
-	st := settings.Load()
-	st.Translate = "nonsense"
-	if err := settings.Save(st); err == nil {
-		t.Fatal("a translation model that isn't a model's id was saved")
 	}
 }

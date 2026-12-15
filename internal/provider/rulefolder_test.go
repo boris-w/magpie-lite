@@ -2,7 +2,6 @@ package provider
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
@@ -125,35 +124,6 @@ func TestRuleMatchesByFolder(t *testing.T) {
 	}
 }
 
-// folders= is typed as other words are, comma separated, quoted when a
-// folder has a space, and read back the same.
-func TestParseRuleFolders(t *testing.T) {
-	g := Group{ID: "g", Members: []string{"a/m", "b/x"}}
-	r, _, _, err := ParseRule(g, RuleWords(`use=x folders="~/My Project,/srv/oss/" tokens=10k`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(r.Folders, []string{"~/My Project", "/srv/oss"}) {
-		t.Fatalf("folders %q", r.Folders)
-	}
-	line := r.Line()
-	if !strings.Contains(line, `folders="~/My Project,/srv/oss"`) {
-		t.Errorf("line %s", line)
-	}
-	back, _, _, err := ParseRule(g, RuleWords(line))
-	if err != nil || !slices.Equal(back.Folders, r.Folders) {
-		t.Errorf("read back %q: %v", back.Folders, err)
-	}
-	if r, _, _, err := ParseRule(g, RuleWords(`use=x folder=~/a`)); err != nil || r.Line() != "use=b/x folders=~/a" {
-		t.Errorf("%q %v", r.Line(), err)
-	}
-	for _, bad := range []string{`use=x folders=`, `use=x folders=work`, `pause=x folders=/a tokens=1k`, `use=x except-folders=`, `pause=x except-folders=work`} {
-		if _, _, _, err := ParseRule(g, RuleWords(bad)); err == nil {
-			t.Errorf("%s was taken", bad)
-		}
-	}
-}
-
 // #1606 (Ti800): a pause by folder. Outside some folders it holds for
 // every request not known to be in one — another folder, or an agent that
 // doesn't say — so the member is kept for the task there; in some folders
@@ -231,30 +201,5 @@ func TestRuleMatchesExceptFolders(t *testing.T) {
 	both := Rule{Use: "b/m", Folders: []string{"~/work"}, ExceptFolders: []string{"~/work/acme"}}
 	if !both.Matches(RuleRequest{Folder: "/home/me/work/x"}) || both.Matches(RuleRequest{Folder: "/home/me/work/acme/y"}) || both.Matches(RuleRequest{}) {
 		t.Error("in ~/work but not ~/work/acme")
-	}
-}
-
-// pause= takes folders= and except-folders=, typed and read back the same.
-func TestParsePauseByFolder(t *testing.T) {
-	g := Group{ID: "auto-claude-opus-5-5", Members: []string{"claude/claude-opus-5-5", "openrouter/anthropic/claude-opus-5-5"}}
-	r, _, _, err := ParseRule(g, RuleWords(`pause=claude/claude-opus-5-5 except-folders="~/big-task,~/My Task"`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !r.Pause || r.Use != "claude/claude-opus-5-5" || !slices.Equal(r.ExceptFolders, []string{"~/big-task", "~/My Task"}) {
-		t.Fatalf("%+v", r)
-	}
-	line := r.Line()
-	if line != `pause=claude/claude-opus-5-5 except-folders="~/big-task,~/My Task"` {
-		t.Errorf("line %s", line)
-	}
-	if back, _, _, err := ParseRule(g, RuleWords(line)); err != nil || !slices.Equal(back.ExceptFolders, r.ExceptFolders) || !back.Pause {
-		t.Errorf("read back %+v: %v", back, err)
-	}
-	if r, _, _, err := ParseRule(g, RuleWords(`pause=claude/claude-opus-5-5 folders=/tmp agents=claude`)); err != nil || r.Line() != "pause=claude/claude-opus-5-5 agents=claude folders=/tmp" {
-		t.Errorf("%q %v", r.Line(), err)
-	}
-	if _, _, _, err := ParseRule(g, RuleWords(`pause=claude/claude-opus-5-5`)); err == nil {
-		t.Error("a pause with no condition was taken")
 	}
 }

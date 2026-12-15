@@ -37,7 +37,7 @@ import (
 // models (the Token Plans' Wan 3.0 and HappyHorse): not a subscription's
 // account, another magpie or a plugin.
 func filmsDashScope(p provider.Provider) bool {
-	return p.Account == nil && !p.IsPlugin() && !p.IsRemoteMagpie() && dashScope(p) && len(p.PlanVideos()) > 0
+	return !p.IsRemoteMagpie() && dashScope(p) && len(p.PlanVideos()) > 0
 }
 
 // makesDashScopeVideo is whether model is one of p's plan's video models,

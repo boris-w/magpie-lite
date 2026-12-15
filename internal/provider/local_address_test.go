@@ -82,22 +82,3 @@ func TestProviderAtAddress(t *testing.T) {
 		t.Fatalf("refused address: err %v, chat %q", err, p.Chat)
 	}
 }
-
-// The address an editor starts with is the origin of the first URL set.
-func TestAddressOf(t *testing.T) {
-	for _, c := range []struct {
-		urls []string
-		want string
-	}{
-		{nil, ""},
-		{[]string{"", "", ""}, ""},
-		{[]string{"http://localhost:11434/v1", "", "http://localhost:11434"}, "http://localhost:11434"},
-		{[]string{"", "https://box:8000/v1", ""}, "https://box:8000"},
-		{[]string{"", "", "http://[::1]:11434"}, "http://[::1]:11434"},
-		{[]string{"not a url at all", "http://x:1/v1"}, "http://x:1"},
-	} {
-		if got := AddressOf(c.urls...); got != c.want {
-			t.Errorf("AddressOf(%q) = %q, want %q", c.urls, got, c.want)
-		}
-	}
-}

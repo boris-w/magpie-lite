@@ -2,11 +2,9 @@
 .git
 .github
 dist
-site
 build/*
 !build/assetpack
 !build/datapack
-!build/chatpack
 magpie.app
 /*.md
 .DS_Store

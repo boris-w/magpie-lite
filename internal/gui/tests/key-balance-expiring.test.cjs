@@ -66,7 +66,6 @@ function serve(lang, posts, relay) {
     if (url.pathname === "/api/usage") return json({ days: [] });
     if (url.pathname === "/api/lanes") return json({});
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname.startsWith("/api/provider/") && route.request().method() === "POST") {
       const action = url.pathname.slice("/api/provider/".length), body = route.request().postDataJSON();
       posts.push({ action, body, state: posts.state || 0 });

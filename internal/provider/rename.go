@@ -41,15 +41,6 @@ func Rename(from, to string) error {
 		return err
 	}
 	i := slices.IndexFunc(f.Providers, func(p Provider) bool { return p.ID == from })
-	// one of the user's own saved on a subscription's id before that was one
-	// (a "WorkBuddy" key before v0.1.261) can be moved off it; the
-	// subscription itself can't
-	custom := i >= 0 && hasEndpoint(f.Providers[i])
-	_, signedIn := find(Accounts(), from)
-	sub := subscriptionID(from)
-	if (signedIn || sub) && !custom {
-		return fmt.Errorf("%s is a subscription: its id is its agent's", from)
-	}
 	switch {
 	case to == "magpie":
 		return errors.New(`"magpie" is what agents call the gateway itself; pick another id`)
@@ -57,8 +48,6 @@ func Rename(from, to string) error {
 		return errors.New(`"group" starts the ids of routing groups; pick another id`)
 	case to == autoID:
 		return errAutoID
-	case subscriptionID(to):
-		return fmt.Errorf("%q is the id of the %s subscription; pick another", to, to)
 	}
 	if i < 0 {
 		return fmt.Errorf("no provider %q", from)
@@ -74,7 +63,7 @@ func Rename(from, to string) error {
 	p.ID = to
 	// the subscription's id is the subscription's: an old ref to it isn't
 	// taken for this one
-	if !sub && !slices.Contains(p.Was, from) {
+	if !slices.Contains(p.Was, from) {
 		p.Was = append(p.Was, from)
 	}
 	mapModelRefs(&f, func(m string) string { return renamedRef(m, from, to) })
@@ -99,17 +88,6 @@ func Rename(from, to string) error {
 	os.Rename(catalog.LivePath(from), catalog.LivePath(to))
 	os.Rename(catalog.LivePath(decisionsID(from)), catalog.LivePath(decisionsID(to)))
 	if err := store(f); err != nil {
-		return err
-	}
-	// so are its StepFun, Qwen AI platform and Baidu Cloud console
-	// sign-ins, kept by provider id
-	if err := renameStepFun(from, to); err != nil {
-		return err
-	}
-	if err := renameQianwen(from, to); err != nil {
-		return err
-	}
-	if err := renameQianfan(from, to); err != nil {
 		return err
 	}
 	s := settings.Load()
@@ -336,41 +314,6 @@ func (r Renames) Own(id string, at time.Time) string {
 	return id
 }
 
-// ProbeOf is Of for one of magpie's own requests (probelog): one sent
-// while a provider was being added, its Detect or Test before it had an
-// id, is recorded under its host, and is the provider's on that host now.
-// yyddbds on Discord: 大灰狼, on dahuilang.best, was listed twice in the
-// Requests page's providers, once as dahuilang.best for the model lists
-// asked while adding it. A host two providers are on, or none, stays as
-// it is.
-func (r Renames) ProbeOf(id string, at time.Time) string {
-	if to := r.hosts[strings.ToLower(id)]; to != "" {
-		return to
-	}
-	return r.Of(id, at)
-}
-
-// OnHost is whether a provider saved now is on host, one or more.
-func (r Renames) OnHost(host string) bool {
-	_, ok := r.hosts[strings.ToLower(host)]
-	return ok
-}
-
-// OnSite is the provider saved now on a host of host's site (SiteOf),
-// for a probe recorded under a host no provider is on: CyberCaius on
-// Discord, Leee's model list was asked at leee.baby before it was saved
-// on another host of that site, and the Usage page listed leee.baby
-// beside it. on is whether any provider is on that site; id is "" when
-// two are, or host has no site.
-func (r Renames) OnSite(host string) (id string, on bool) {
-	site := SiteOf(host)
-	if site == "" {
-		return "", false
-	}
-	id, on = r.sites[site]
-	return id, on
-}
-
 // SiteOf is the registrable domain of host (a URL's host, with or without
 // its port), lowercased: api.leee.baby:443 is leee.baby. A host on a
 // public suffix's own names (a.vercel.app is vercel.app's tenant a), an
@@ -417,10 +360,6 @@ func (r Renames) Each(id string) []string {
 	slices.Sort(out)
 	return slices.Compact(out)
 }
-
-// RenamesOf are renames of ids to the ones they are now, none given away
-// (for a test).
-func RenamesOf(now map[string]string) Renames { return Renames{now: now} }
 
 // Empty is whether no id is renamed.
 func (r Renames) Empty() bool { return len(r.now) == 0 && len(r.gave) == 0 && len(r.into) == 0 }
@@ -499,10 +438,7 @@ func renamesOf(ps []Provider, deleted []Deleted) Renames {
 			give(d.ID, d.At, to)
 		}
 		for _, w := range d.Was {
-			// the subscription's id is the subscription's (Rename)
-			if !subscriptionID(w) {
-				give(w, d.At, to)
-			}
+			give(w, d.At, to)
 		}
 		for _, g := range d.Gave {
 			give(g.ID, g.Until, to)
@@ -511,7 +447,7 @@ func renamesOf(ps []Provider, deleted []Deleted) Renames {
 	for _, p := range ps {
 		for _, w := range p.Was {
 			// the subscription's id is the subscription's (Rename)
-			if !held[w] && !subscriptionID(w) {
+			if !held[w] {
 				r.now[w] = p.ID
 			}
 		}
@@ -572,23 +508,6 @@ func giveID(ps []Provider, taker int, id string, now time.Time) {
 		ps[j].Gave = append(ps[j].Gave, Gave{ID: id, Until: now})
 	}
 }
-
-// OnAccountIDs are the user's own providers saved on a subscription's id,
-// which hide that subscription once it is signed in (All lists the one
-// saved): made before the id was a subscription's, as a WorkBuddy key was
-// before WorkBuddy's plan was one. MoveOffAccountIDs moves them.
-func OnAccountIDs() []string {
-	var out []string
-	for _, p := range load().Providers {
-		if slices.Contains(accountIDs, p.ID) && hasEndpoint(p) {
-			out = append(out, p.ID)
-		}
-	}
-	return out
-}
-
-// FreeID is id, or id-2, id-3… whichever no provider or subscription has.
-func FreeID(id string) string { return freeID(id) }
 
 // hasEndpoint: a provider of the user's, not a subscription's model picks.
 // Vertex AI's has none of the four: it is asked at its project's address.
@@ -655,4 +574,39 @@ func NameDeleted(id, name string) error {
 		f.Deleted[i].Label = ""
 	}
 	return store(f)
+}
+
+// ProbeOf is Of for one of magpie's own requests (probelog): one sent
+// while a provider was being added, its Detect or Test before it had an
+// id, is recorded under its host, and is the provider's on that host now.
+// yyddbds on Discord: 大灰狼, on dahuilang.best, was listed twice in the
+// Requests page's providers, once as dahuilang.best for the model lists
+// asked while adding it. A host two providers are on, or none, stays as
+// it is.
+func (r Renames) ProbeOf(id string, at time.Time) string {
+	if to := r.hosts[strings.ToLower(id)]; to != "" {
+		return to
+	}
+	return r.Of(id, at)
+}
+
+// OnHost is whether a provider saved now is on host, one or more.
+func (r Renames) OnHost(host string) bool {
+	_, ok := r.hosts[strings.ToLower(host)]
+	return ok
+}
+
+// OnSite is the provider saved now on a host of host's site (SiteOf),
+// for a probe recorded under a host no provider is on: CyberCaius on
+// Discord, Leee's model list was asked at leee.baby before it was saved
+// on another host of that site, and the Usage page listed leee.baby
+// beside it. on is whether any provider is on that site; id is "" when
+// two are, or host has no site.
+func (r Renames) OnSite(host string) (id string, on bool) {
+	site := SiteOf(host)
+	if site == "" {
+		return "", false
+	}
+	id, on = r.sites[site]
+	return id, on
 }

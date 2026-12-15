@@ -71,7 +71,7 @@ func TestOpenRouterUpstreamPick(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return providerInfo(*p, nil)
+		return providerInfo(*p)
 	}
 	upstreamOf := func() string {
 		t.Helper()

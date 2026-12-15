@@ -22,9 +22,7 @@ func spendCapCmd(rest []string) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return fmt.Errorf("%s is a subscription: a spend cap is for an API key (an account's cap is a share of its usage windows, magpie provider account-cap)", p.Name)
-	}
+
 	if len(rest) > 2 {
 		period := ""
 		if len(rest) > 3 {

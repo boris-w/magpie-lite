@@ -149,7 +149,6 @@ func TestForArkSearchScope(t *testing.T) {
 	for _, p := range []provider.Provider{
 		{ID: "openai", Responses: "https://api.openai.com/v1"},
 		{ID: "byteplus", Responses: "https://ark.ap-southeast.bytepluses.com/api/v3"},
-		{ID: "ark-acct", Responses: "https://ark.cn-beijing.volces.com/api/v3", Account: &provider.Account{Agent: "plugin"}},
 	} {
 		if out := forArkSearch(p, in); string(out) != string(in) {
 			t.Errorf("%s: %s, want it as it came", p.ID, out)

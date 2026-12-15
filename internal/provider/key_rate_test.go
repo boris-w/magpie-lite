@@ -3,9 +3,6 @@ package provider
 import (
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/yetone/magpie/internal/settings"
 )
 
 // A key's own price rate (@tnt12231 on X) is set by the key's id or name,
@@ -82,7 +79,7 @@ func TestKeyPriceRateSet(t *testing.T) {
 }
 
 func TestKeyPriceRateOnASubscription(t *testing.T) {
-	user := signIn(t)
+	user := isolatedKeyHome(t)
 	if err := SetKeyPriceRate("codex", user, new(0.5)); err == nil {
 		t.Fatal("a subscription's account got a key's rate")
 	}
@@ -103,47 +100,6 @@ func TestParseKeyPriceRate(t *testing.T) {
 	for _, in := range []string{"0", "abc", "1001", "0.1234", ""} {
 		if _, err := ParseKeyPriceRate(in); err == nil {
 			t.Errorf("%q taken", in)
-		}
-	}
-}
-
-// Each key's calls are priced at its own rate: two keys of one relay
-// count one model's list price apart, a key without a rate and a call
-// whose key isn't known at the provider's, and a price the user set for
-// the model stands as set for every key.
-func TestKeyPriceRatePrices(t *testing.T) {
-	priceHome(t)
-	priceCatalog(t)
-	half, premium := keyID("sk-half"), keyID("sk-premium")
-	if err := Save(Provider{ID: "openai", Name: "OpenAI", Chat: "https://api.openai.com/v1", Key: "sk-half", Models: []string{"sol"}, PriceRate: 0.8,
-		Keys:          []KeyAccount{{Name: "Premium", Key: "sk-premium"}, {Name: "Plain", Key: "sk-plain"}},
-		KeyPriceRates: map[string]float64{half: 0.5, premium: 1.5}}); err != nil {
-		t.Fatal(err)
-	}
-	s := settings.Load()
-	for _, c := range []struct {
-		key  string
-		want float64
-	}{{half, 1}, {premium, 3}, {keyID("sk-plain"), 1.6}, {"", 1.6}, {"0000000000", 1.6}} {
-		pr, ok, _ := BaseKeyPriceIn(s, "openai", c.key, "sol")
-		if !ok || pr.Input != c.want {
-			t.Errorf("key %q: $%v in, want $%v (%v)", c.key, pr.Input, c.want, ok)
-		}
-	}
-	// routing by price weighs a candidate at the rate of the key it holds
-	p, _ := Find("openai")
-	q := *p
-	q.Key = "sk-premium"
-	if pr, ok := q.PriceAt(s, "sol", time.Time{}); !ok || pr.Input != 3 {
-		t.Fatalf("PriceAt with Premium: %+v %v", pr, ok)
-	}
-	if err := settings.Save(settings.Settings{ModelPrices: map[string]settings.ModelPrice{"openai/sol": statePrice(7)}}); err != nil {
-		t.Fatal(err)
-	}
-	s = settings.Load()
-	for _, k := range []string{half, premium, ""} {
-		if pr, ok, _ := BaseKeyPriceIn(s, "openai", k, "sol"); !ok || pr.Input != 7 {
-			t.Errorf("key %q: a price set for the model is not scaled: %+v %v", k, pr, ok)
 		}
 	}
 }

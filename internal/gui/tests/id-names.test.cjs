@@ -41,7 +41,6 @@ function server(lang, posted, start) {
     }
     if (url.pathname === "/api/settings") return json(cur);
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true } });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [], models: [], pools: [] });
     if (url.pathname.startsWith("/api/")) return json({});

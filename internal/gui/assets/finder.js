@@ -122,15 +122,12 @@ const nameText = (n) => {
 // built-in switched off or a provider not there
 function rowShows(n, page) {
   for (let a = n; a && a !== page; a = a.parentElement) if (a.hidden) return false;
-  if (featureHides(n)) return false;
-  const ps = n.agents && (providers || providersEarly?.got)?.providers;
-  return !(ps && !ps.some((x) => n.agents.includes(x.account?.agent)));
+  return true;
 }
 // each part's rows the query finds, and whether each matched at all
 function setRows(fq) {
   const out = [];
   for (const id of SET_TABS) {
-    if (gatewaySkipsTab(id)) continue;
     const page = $("#setPage-" + id), tab = $("#setTab-" + id);
     const part = setText(tab) + (id === "otel" ? " otel" : ""); // not "usage" for Allowances
     let head = "";
@@ -149,9 +146,8 @@ function setRows(fq) {
   return out;
 }
 const setCount = (fq) => setRows(fq).reduce((s, [, , , rows]) => s + rows.filter((r) => r[2]).length, 0)
-  + (window.setFeatsFind?.(fq, true) || 0) + elseFind(fq, true);
+  + elseFind(fq, true);
 window.setFind = function () {
-  if (!provLinksDrawn && setQuery) provLinksDraw();
   const v = $("#view-settings");
   v.classList.add("set-searching");
   // the words themselves, and the settings a concept in them is about;
@@ -184,9 +180,6 @@ window.setFind = function () {
     any ||= hits > 0;
   }
   window.setFolds?.(v); // a hit under a folded Advanced (provlinks.js)
-  // the built-ins that match (setfeats.js)
-  if (window.setFeatsFind) any = setFeatsFind(fq) > 0 || any;
-  else import("./setfeats.js").then(() => setQuery && setFind(), () => {});
   any = elseFind(fq) > 0 || any;
   const none = $("#setNone"), typed = $("#setQ").value.trim();
   none.hidden = any && !near;
@@ -200,7 +193,7 @@ const say = (...s) => s.filter(Boolean).map((x) => x + " " + t(x)).join(" ").toL
 // switched off is not offered
 const pageOn = (v) => {
   const b = $(`#nav button[data-view="${tabOf(v)}"]`);
-  return !!b && !b.hidden && !featureHides(b);
+  return !!b && !b.hidden;
 };
 // a place found lit, once more on a second Open
 function lightUp(n) {
@@ -229,14 +222,13 @@ async function drawn(sel) {
   }
   return null;
 }
-const LIB_TABS = [["instructions", "Instructions"], ["memory", "Memory"], ["mcp", "MCP servers", "mcp"], ["skills", "Skills"], ["hooks", "Hooks"],
-  ["env", "Environment variables", "env"], ["subagents", "Subagents"], ["plugins", "Claude plugins"]];
-const USE_TABS = [["usage", "Overview", "allowances quota"], ["requests", "Requests", "ledger"], ["sessions", "Sessions"], ["context", "Context"]];
+const LIB_TABS = [["mcp", "MCP servers", "mcp"], ["skills", "Skills"]];
+const USE_TABS = [["usage", "Overview", "allowances quota"], ["requests", "Requests", "ledger"]];
 // what a provider's editor sets, and the words a reader may look for it by;
 // when says whether this provider's editor has it
-const PROV_FIELDS = [["Models", "model"], ["Accounts", "keys", (p) => p.account || p.keyList?.length], ["API key", "token", (p) => !p.account && !p.keyList?.length],
-  ["Endpoints", "base url address", (p) => !p.account], ["Proxy"], ["Fallback"], ["Context window"], ["Max output", "tokens", (p) => !p.account],
-  ["Concurrency"], ["Requests per minute", "rpm rate limit"], ["Price rate"], ["Free for me"], ["Headers", "", (p) => !p.account], ["Extra body", "", (p) => !p.account]];
+const PROV_FIELDS = [["Models", "model"], ["Accounts", "keys", (p) => p.keyList?.length], ["API key", "token", (p) => !p.keyList?.length],
+  ["Endpoints", "base url address"], ["Proxy"], ["Fallback"], ["Context window"], ["Max output", "tokens"],
+  ["Concurrency"], ["Requests per minute", "rpm rate limit"], ["Price rate"], ["Free for me"], ["Headers", ""], ["Extra body", ""]];
 
 // every place on the other pages: { page, key, name, sub, own, of, open }.
 // own is the place's own words, of its parent's (a group's or a provider's
@@ -244,48 +236,9 @@ const PROV_FIELDS = [["Models", "model"], ["Accounts", "keys", (p) => p.account 
 // field, not for a group's name alone
 function places() {
   const out = [];
-  for (const v of ["agents", "sessions", "library", "artifacts", "providers", "routing", "groups", "gallery", "gateway", "usage", "masking", "plugins"]) {
+  for (const v of ["library", "providers", "routing", "groups", "gateway", "usage"]) {
     if (!pageOn(v)) continue;
     out.push({ page: v, key: v, name: t(pageName(v)), own: say(pageName(v)) + " " + v, open: () => goTo(v) });
-  }
-  if (pageOn("agents")) {
-    for (const a of state.agents || []) {
-      const row = `#agents .row.agent[data-id="${CSS.escape(a.id)}"]`, of = (a.name + " " + a.id).toLowerCase();
-      out.push({ page: "agents", key: "a:" + a.id, name: a.name, own: of, open: async (go) => {
-        if (await goTo("agents")) landAt($(row), go, "agents");
-      } });
-      // what magpie's own words set on an agent (Codex's sign-in), by its
-      // name and its choices': "始终 magpie" found nothing (yrmkejun on
-      // X). Open lights the row's control and opens its choices. A
-      // connected agent's are in its row opened (connectPanel), which Open
-      // opens; one that can connect and isn't shows none.
-      const conn = connectable(a);
-      if (a.cliMissing || (conn && !a.wired)) continue;
-      for (const f of a.fields || []) {
-        if (!ownWords(f) || !f.options?.length) continue;
-        out.push({ page: "agents", key: "a:" + a.id + ":" + f.key, name: t(f.label), sub: a.name, own: say(f.label, ...f.options.map((o) => o.label)), of, open: async (go) => {
-          if (!await goTo("agents")) return;
-          if (conn && agentExpanded !== a.id) {
-            (await drawn(`${row} > .ag-link`))?.click();
-            if (!await drawn(`${row} > .ag-exp`)) return;
-          }
-          // the list is drawn again as the page comes in: the square that
-          // is still there a moment later
-          const sel = `${row} .field[data-key="${CSS.escape(f.key)}"]`;
-          let b = await drawn(sel);
-          for (let i = 0; i < 10 && b; i++) {
-            await new Promise((r) => setTimeout(r, 100));
-            const m = $(sel);
-            if (m === b) break;
-            b = m;
-          }
-          if (!b || view !== "agents") return;
-          landAt(b, go, "agents");
-          if (!b.classList.contains("open")) b.click();
-        } });
-      }
-    }
-    out.push({ page: "agents", key: "profiles", name: t("Profiles"), own: say("Profiles"), open: async (go) => { if (await goTo("agents")) landAt($("#view-agents .profiles"), go, "agents"); } });
   }
   const tabs = (v, list, sel) => {
     if (!pageOn(v)) return;

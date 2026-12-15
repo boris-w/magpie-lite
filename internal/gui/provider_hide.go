@@ -46,9 +46,7 @@ func presetURLs(pr provider.PresetDef) []string {
 // addressed by magpie or its plugin, so it has none; its accounts are
 // hidden as accounts.
 func hideWords(p provider.Provider) []string {
-	if p.Account != nil {
-		return nil
-	}
+
 	var out []string
 	seen := map[string]bool{}
 	add := func(w string) {

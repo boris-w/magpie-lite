@@ -79,18 +79,6 @@ func servedPath() string { return filepath.Join(filepath.Dir(Path()), "served.js
 // plugin's provider id ("minimax-code@u"), a key by its provider and the
 // key's id ("deepseek#k1a2b3c"), else the provider.
 func ServedID(p Provider) string {
-	if a := p.Account; a != nil {
-		who := loginProvider(Login{Agent: a.Agent})
-		if p.IsPlugin() {
-			// A plugin's accounts are all of the agent "plugin", so that
-			// name finds no card: a plugin's card is its provider's id
-			// (PluginID, which p.ID is while it serves), so its accounts
-			// are named by it, and the menu bar's "account in use"
-			// follows the one that answered last (#5330).
-			who = p.ID
-		}
-		return who + "@" + strings.ToLower(a.User)
-	}
 	if p.Key != "" {
 		return p.ID + "#" + KeyID(p.Key)
 	}

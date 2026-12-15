@@ -38,7 +38,7 @@ func TestProviderModelWindowSaid(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := map[string][2]int{}
-		for _, m := range providerInfo(*p, nil).Models {
+		for _, m := range providerInfo(*p).Models {
 			out[m.ID] = [2]int{m.Context, m.Listed}
 		}
 		served := map[string]int{}

@@ -29,8 +29,6 @@ func fastHome(t *testing.T) {
 
 func TestCanFast(t *testing.T) {
 	fastHome(t)
-	codex := Provider{ID: "codex", Account: &Account{Agent: "codex"}}
-	claude := Provider{ID: "claude", Account: &Account{Agent: "claude"}, Anthropic: "https://api.anthropic.com"}
 	oa, _ := Find("oa")
 	an, _ := Find("an")
 	rl, _ := Find("rl")
@@ -39,8 +37,6 @@ func TestCanFast(t *testing.T) {
 		model string
 		want  bool
 	}{
-		{codex, "gpt-6.1-sol", true},
-		{claude, "claude-opus-5-5", false}, // Claude Code's own
 		{*oa, "gpt-6.1-sol", true},
 		{*oa, "o4-mini", true},
 		{*oa, "text-embedding-3", false},
@@ -86,7 +82,6 @@ func TestOwnFast(t *testing.T) {
 		{preset, "gpt-6.1-sol", false},
 		{Provider{ID: "ra", Anthropic: "https://relay.example", Models: []string{"gpt-6.1-sol"}}, "gpt-6.1-sol", false},
 		{Provider{ID: "br", Chat: "https://bedrock-runtime.us-east-1.amazonaws.com/v1"}, "gpt-6.1-sol", false},
-		{Provider{ID: "codex", Account: &Account{Agent: "codex"}, Chat: "https://relay.example/v1"}, "gpt-6.1-sol", false},
 	} {
 		if got := OwnFast(c.p, c.model); got != c.want {
 			t.Errorf("OwnFast %s/%s: %v, want %v", c.p.ID, c.model, got, c.want)
@@ -139,63 +134,6 @@ func TestSaveGroupFast(t *testing.T) {
 		if err == nil || !(strings.Contains(err.Error(), "no fast mode") || strings.Contains(err.Error(), "takes no :fast")) {
 			t.Errorf("%s: %v", m, err)
 		}
-	}
-}
-
-// The group's own speed is kept as its tier, and its members held at the
-// usual speed (Standard) are kept to its models, none sent fast of its
-// own, each once, and follow a member's rename and the provider's. A
-// member's tier set to the group's ("") lets it follow; SpeedStandard
-// holds it out.
-func TestSaveGroupSpeed(t *testing.T) {
-	fastHome(t)
-	for in, want := range map[string]string{"": "", "standard": "", "Fast": SpeedFast, "priority": SpeedFast, "ultra": SpeedUltra, "ultrafast": SpeedUltra} {
-		if got, err := CleanSpeed(in); err != nil || got != want {
-			t.Errorf("CleanSpeed(%q) = %q, %v", in, got, err)
-		}
-	}
-	if err := SaveGroup(Group{ID: "f", Members: []string{"oa/gpt-6.1-sol:high", "an/claude-opus-5-5", "an/claude-sonnet-5"}, Speed: "fast",
-		Fast: []string{"an/claude-opus-5-5"}, Standard: []string{"an/claude-opus-5-5", "oa/gpt-6.1-sol:high", "oa/gpt-6.1-sol:high", "an/gone"}}); err != nil {
-		t.Fatal(err)
-	}
-	g, ms, _ := FindGroup("group/f")
-	if g.Speed != SpeedFast || !slices.Equal(g.Standard, []string{"oa/gpt-6.1-sol:high"}) {
-		t.Fatalf("speed %q standard %v", g.Speed, g.Standard)
-	}
-	if len(ms) != 3 || ms[0].Fast || !ms[1].Fast || ms[2].Fast {
-		t.Fatalf("resolved %+v", ms)
-	}
-	g.SetMemberTier("oa/gpt-6.1-sol:high", "")
-	if len(g.Standard) != 0 {
-		t.Fatalf("following the group's still held %v", g.Standard)
-	}
-	if fast, ultra := g.MemberSpeed("oa/gpt-6.1-sol:high", ms[0].Provider, ms[0].Model, UltraModels); !fast || ultra {
-		t.Fatalf("follows the group's: fast %v ultra %v", fast, ultra)
-	}
-	g.SetMemberTier("an/claude-opus-5-5", SpeedStandard)
-	if g.IsFast("an/claude-opus-5-5") || !slices.Equal(g.Standard, []string{"an/claude-opus-5-5"}) {
-		t.Fatalf("held: fast %v standard %v", g.Fast, g.Standard)
-	}
-	g.SetMemberTier("an/claude-opus-5-5", SpeedFast)
-	if !g.IsFast("an/claude-opus-5-5") || len(g.Standard) != 0 {
-		t.Fatalf("fast again: fast %v standard %v", g.Fast, g.Standard)
-	}
-	g.SetMemberTier("an/claude-opus-5-5", SpeedStandard)
-	g.RenameMember("an/claude-opus-5-5", "an/claude-opus-5-5:low")
-	if !slices.Equal(g.Standard, []string{"an/claude-opus-5-5:low"}) {
-		t.Fatalf("renamed member's standard %v", g.Standard)
-	}
-	if err := SaveGroup(g); err != nil {
-		t.Fatal(err)
-	}
-	if err := Rename("an", "anthropic"); err != nil {
-		t.Fatal(err)
-	}
-	if g, _, _ = FindGroup("group/f"); !slices.Equal(g.Standard, []string{"anthropic/claude-opus-5-5:low"}) {
-		t.Fatalf("after the rename %v", g.Standard)
-	}
-	if err := SaveGroup(Group{ID: "f", Members: []string{"oa/gpt-6.1-sol"}, Speed: "warp"}); err == nil {
-		t.Error("speed warp saved")
 	}
 }
 

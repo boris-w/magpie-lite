@@ -302,11 +302,7 @@ func (s *Server) keySessions(mux *routeMux, next http.Handler) http.Handler {
 		case sessionOf(r.Header) == "" && strings.TrimSpace(r.Header.Get("x-codex-parent-thread-id")) == "":
 			// no session named: the conversation is told by how it
 			// opens, read from the body, which goes on as it was read
-			var most int64
-			if strings.HasPrefix(r.URL.Path, CodexPath+"/") {
-				most = codexBodyLimit()
-			}
-			b, status, err := readBoundedRequestBody(w, r, requestLimits{body: most})
+			b, status, err := readBoundedRequestBody(w, r, requestLimits{})
 			if err != nil {
 				writeError(w, protoOfPath(r.URL.Path), status, err.Error())
 				return

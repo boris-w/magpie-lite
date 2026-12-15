@@ -123,36 +123,7 @@ func listedFast(p Provider, model string) bool {
 	// the vendor's id: what its rules and lists below name the model by
 	// (pluginModel and RemoteTiers read either)
 	own := p.OwnModelID(model)
-	if p.IsPlugin() {
-		pp, ok := PluginOf(p.ID)
-		if !ok {
-			return false
-		}
-		// a model the plugin says its vendor serves at the priority tier
-		// (serviceTiers, #2514), on its Chat or Responses API, which the
-		// gateway sends service_tier "priority" there (Lovest on Discord:
-		// only Cursor's plugin could be picked fast)
-		m, listed := pluginModel(pp, model)
-		if listed && pluginTierOn(pp.ID, m, "priority") {
-			return true
-		}
-		// Cursor's plugin runs a model as its fast variant when the chat
-		// request says service_tier "priority". From 0.2.2 it lists a model
-		// once per context size (claude-opus-5-5@300k) and says fast on
-		// the ones Cursor has a fast variant of (#1360); 0.1.x listed the
-		// fast one as a model of its own, -fast, as the built-in does
-		if p.PluginProvider() != "cursor" {
-			return false
-		}
-		if listed && m.Fast {
-			return true
-		}
-		if strings.HasSuffix(own, "-fast") {
-			return false
-		}
-		_, ok = pluginModel(pp, own+"-fast")
-		return ok
-	}
+
 	if p.IsRemoteMagpie() {
 		// another magpie's model it offers its own Codex Fast on (its
 		// list's service_tiers, #1234): a pick sent fast here goes on to
@@ -161,23 +132,7 @@ func listedFast(p Provider, model string) bool {
 		// picker had no Fast for a remote magpie's model)
 		return slices.Contains(RemoteTiers(p, model), "priority")
 	}
-	if p.Account != nil {
-		switch p.Account.Agent {
-		case "codex":
-			return strings.HasPrefix(own, "gpt-")
-		case ChatGPTAPIID:
-			// OpenAI's API, where its list for the sign-in says so: the
-			// same "priority" Codex's /fast asks for (#7493)
-			return slices.Contains(siwcTiers(own), "priority")
-		case "cursor":
-			if strings.HasSuffix(own, "-fast") {
-				return false
-			}
-			_, ok := CursorVariants(own + "-fast")
-			return ok
-		}
-		return false
-	}
+
 	if p.IsBedrock() {
 		return false
 	}
@@ -229,7 +184,7 @@ func OwnFast(p Provider, model string) bool {
 // address: no preset, no account, no plugin. The tier an agent asks for
 // goes to it as it was asked (the gateway's OwnTier).
 func (p Provider) AddedByAddress() bool {
-	return p.ID != "" && p.Preset == "" && p.Account == nil && !p.IsPlugin()
+	return p.ID != "" && p.Preset == ""
 }
 
 // modelSlug is a model's id as its own vendor names it, as a provider the
@@ -333,16 +288,6 @@ func cleanFast(entries []Entry, g *Group) error {
 // IsUltra reports whether the group sends member id in the faster mode.
 func (g Group) IsUltra(id string) bool {
 	return slices.Contains(g.Ultra, id) && slices.Contains(g.Fast, id)
-}
-
-// SetMemberFast sends the group's member id fast, or not, where it is in
-// the group.
-func (g *Group) SetMemberFast(id string, fast bool) {
-	tier := ""
-	if fast {
-		tier = "priority"
-	}
-	g.SetMemberTier(id, tier)
 }
 
 // SetMemberTier sends the group's member id at tier: "" as the group's

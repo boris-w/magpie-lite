@@ -3,7 +3,6 @@
 package gui
 
 import (
-	"context"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -24,17 +23,11 @@ import (
 
 	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/applog"
-	"github.com/yetone/magpie/internal/autostart"
-	"github.com/yetone/magpie/internal/ccswitchlink"
-	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/omarchy"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/shortcut"
-	"github.com/yetone/magpie/internal/stats"
-	"github.com/yetone/magpie/internal/update"
 	"github.com/yetone/magpie/internal/webview2env"
 )
 
@@ -170,12 +163,6 @@ func (h *host) MainShown() bool { return application.InvokeSyncWithResult(h.main
 // Import opens the window on an import link, for the user to confirm.
 func (h *host) Import(link string) {
 	view, ok := groupView(link, time.Now())
-	if !ok {
-		view, ok = libView(link, time.Now())
-	}
-	if !ok {
-		view, ok = pluginView(link, time.Now())
-	}
 	if ok {
 		if view != "" {
 			h.whenReady(func() { h.ShowMain(view) })
@@ -218,9 +205,8 @@ func (h *host) OpenURL(url string) error {
 	}
 	return err
 }
-func (h *host) OpenFolder(path string) error   { return openFolder(h.app, path) }
-func (h *host) RevealFolder(path string) error { return revealFolder(h.app, path) }
-func (h *host) Copy(text string) bool          { return copyText(h.app, text) }
+func (h *host) OpenFolder(path string) error { return openFolder(h.app, path) }
+func (h *host) Copy(text string) bool        { return copyText(h.app, text) }
 func (h *host) ChooseFolder(title string) (string, error) {
 	d := h.app.Dialog.OpenFile().CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).SetTitle(title)
 	if w := application.InvokeSyncWithResult(func() *application.WebviewWindow { return h.main }); w != nil {
@@ -375,40 +361,8 @@ func Run(version string, showMain bool, link string) error {
 	if stopBesideElevated() {
 		return nil
 	}
-	// Windows: the app opened from Downloads (or the Desktop, or a zip)
-	// opens the copy installed in the user's programs folder, putting
-	// itself there first, and Open at login opens that one from now on.
-	// The first time, it asks where (installdir_windows.go).
-	if !edition.GatewayOnly {
-		askInstallFolder()
-		if from, to := update.Settle(); to != "" {
-			err := update.Forward(from, to)
-			if err == nil {
-				if err := autostart.Repoint(from, to); err != nil {
-					log.Println("open at login:", err)
-				}
-				return nil
-			}
-			log.Println("install:", err)
-		}
-		// A restart to update on a Mac or Linux started this one beside the
-		// magpie before, which hands it the gateway (handover.go).
-	}
-	startExe, _ = update.Executable()
-	handoverHost.Store(true)
 	pausable.Store(true) // the gateway paused from its menu (gatewaypause.go)
-	before := 0
-	if !edition.GatewayOnly && startExe != "" {
-		before = takeOver(startExe)
-	}
-	// After an update off the Mac, the old process starts this one and then
-	// quits; let it go before looking for the gateway.
-	if !edition.GatewayOnly {
-		update.AwaitPredecessor()
-		// installed from a download just now: what magpie left beside it goes
-		update.Settled()
-		// the Mac's second launch hands over to the magpie already running
-	}
+
 	if runningAlready(showMain || OpenPanel, link) {
 		return nil
 	}
@@ -424,20 +378,7 @@ func Run(version string, showMain bool, link string) error {
 	quietMinimised.Store(quiet && showMain && minimised)
 	// before the first webview, which opens WebKit's data where programName says
 	keepWebData()
-	if !edition.GatewayOnly {
-		go func() {
-			if err := registerScheme(); err != nil {
-				log.Println("magpie:// links:", err)
-			}
-			// Windows has no installer to put magpie in the Start menu
-			shortcut.Ensure()
-			// Open at login as this version writes it (the Mac's, so a restart
-			// to update from a magpie opened at login comes back)
-			if err := autostart.Refresh(); err != nil {
-				log.Println("open at login:", err)
-			}
-		}()
-	}
+
 	// MAGPIE_THEME=light|dark forces the palette; handy for screenshots.
 	theme := ""
 	if t := os.Getenv("MAGPIE_THEME"); t != "" {
@@ -449,24 +390,14 @@ func Run(version string, showMain bool, link string) error {
 	// the app has started (applyZoom)
 	h.textSize.Store(int64(settings.Shared().TextSize))
 	zoom := h.zoom()
-	if !edition.GatewayOnly {
-		go stats.Run(version, "app")
-	}
+
 	handler := devShell(h)
 	ownPage := handler == nil
 	var gw *gateway.Server
 	if ownPage {
 		gw = startBackend()
-		if !edition.GatewayOnly {
-			go rewireAgentsOnStart()
-		}
+
 		handler = Handler(h, gw)
-	}
-	// Linux: the magpie before holds the app's D-Bus name until it quits,
-	// once it has finished its requests; this one serves the gateway
-	// meanwhile, and puts its tray icon up after
-	if before != 0 && runtime.GOOS == "linux" {
-		awaitExit(before, handedOffWait)
 	}
 	// a quiet start joins the Dock once started (below): Wails activates
 	// an app that starts in it
@@ -503,11 +434,6 @@ func Run(version string, showMain bool, link string) error {
 			stopEfficiencyMode()
 			stopServing()
 			proc.EndProbes()
-			if handedOver.Load() {
-				return
-			}
-			finishAgentRoutesOnQuit()
-			updates.install(false)
 		},
 		// Wails exits on some webview errors; say why before it does.
 		ErrorHandler: func(err error) {
@@ -601,34 +527,17 @@ func Run(version string, showMain bool, link string) error {
 			}
 		}()
 	})
-	var ready string // the version waiting for a restart; on the main thread
 	restart.OnClick(func(*application.Context) {
 		// the window comes back if it was open; the tray alone if not
-		if edition.GatewayOnly || updates.json().State != "ready" {
-			// no update: magpie as it is (restart.go), its requests
-			// handed over where the gateway can be
-			go func() {
-				if restartSelfNow(false, h.MainShown(), "") {
-					leave(h.app.Quit)
-				}
-			}()
-			return
-		}
-		now := func() bool {
-			if restartToUpdate(false, h.MainShown(), "") {
-				leave(h.app.Quit)
-				return true
+		go func() {
+			if restartSelfNow(false, h.MainShown(), "") {
+				h.app.Quit()
 			}
-			return false
-		}
-		updates.restartAsked(now)
+		}()
 	})
 	quit.OnClick(func(*application.Context) { go h.AskQuit() })
 	relabel := func() {
-		l := trayMenuLabels(trayLang(settings.Shared().Lang, systemLang), version, ready, pausedNow())
-		if waiting, b := updates.waitingFor(); waiting && ready != "" {
-			l.restart = trayRestartNow(trayLang(settings.Shared().Lang, systemLang), b)
-		}
+		l := trayMenuLabels(trayLang(settings.Shared().Lang, systemLang), version, "", pausedNow())
 		open.SetLabel(l.open)
 		pause.SetLabel(l.pause)
 		ver.SetLabel(l.version)
@@ -641,47 +550,7 @@ func Run(version string, showMain bool, link string) error {
 	}
 	onLang = func() { application.InvokeSync(relabel) }
 	onPaused = onLang
-	updates.onReady = func(v string) {
-		application.InvokeSync(func() {
-			ready = v
-			relabel()
-		})
-	}
-	updates.onWait = func() { application.InvokeSync(relabel) }
-	// Settings' AutoRestart, and the other restarts nobody clicked: back
-	// as the window is now, behind the app in front (restartBySelf), and
-	// not while it is full screen (heldAt)
-	fullscreen := h.mainFullscreen
-	inFullscreen.Store(&fullscreen)
-	if !edition.GatewayOnly {
-		updates.autoRestart = func() bool {
-			if restartBySelf(h.mainAsLeft()) {
-				leave(h.app.Quit)
-				return true
-			}
-			return false
-		}
-		updates.start()
-		news.start()
-		// the library written into the agents again, once: one installed or
-		// updated since (or an edit by hand) gets it without a visit to the page
-		go func() {
-			if res, err := library.Sync(); err != nil {
-				log.Println("library sync:", err)
-			} else {
-				for _, p := range res.Problems {
-					log.Println("library sync:", p.Agent, p.What, p.Error)
-				}
-			}
-			// a set kept in a file of the user's (~/.agents/AGENTS.md) is
-			// edited outside magpie: the agents get each change, until this
-			// one hands the gateway to the new version (#4938, reaching.go)
-			keepReaching(func(ctx context.Context) { library.KeepLinked(ctx, 30*time.Second) })
-		}()
-
-		// before the item is made, which starts as hidden as AppKit kept it
-	}
-	hiddenAtStart := bringTrayBack()
+	bringTrayBack()
 	h.tray = h.app.SystemTray.New()
 	// the Mac's clicks on the item go to its action from the first one
 	// (mpOwnClicks). Installed with the panel, which is made the first
@@ -719,27 +588,8 @@ func Run(version string, showMain bool, link string) error {
 	// before Wails removes the item as the app quits, which would forget
 	// where the user put the icon (trayshown_darwin.go; nothing elsewhere)
 	h.app.OnShutdown(func() { keepTrayPlace() })
-	// a Mac that handed the gateway to the new version (handover.go)
-	// leaves the menu bar to it while it finishes its requests: one bird
-	if runtime.GOOS == "darwin" {
-		onHandedOver = h.leaveMenuBar
-		// the copy it ran from goes once it has quit (#8280)
-		go clearOnceGone(before, bundleOf())
-		// a magpie before this fix hid its item for good as it handed
-		// over (leaveMenuBar): once it has quit, bring the icon back
-		if before != 0 && !hiddenAtStart {
-			go func() {
-				awaitExit(before, handedOffWait)
-				<-h.ready
-				if forgetTrayHidden() > 0 {
-					log.Println("tray: brought back the menu bar icon the magpie before hid")
-				}
-				h.tray.Show()
-			}()
-		}
-	}
 	h.watchTrayUsage()
-	h.startPanelKey(before)
+	h.startPanelKey()
 	// Omarchy's bar shows magpie once: as its widget (Settings → Bar
 	// icon) or as the tray's item, not both
 	onBarIcon = h.setTrayInBar
@@ -850,16 +700,6 @@ func Run(version string, showMain bool, link string) error {
 	// Windows and Linux also report the start's own link as an event.
 	var skip sync.Once
 	h.app.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(e *application.ApplicationEvent) {
-		// a ccswitch:// link the Mac's Launch Services still sends here, from
-		// an older magpie's claim: CC Switch opens it and has its scheme back
-		if l := e.Context().URL(); ccswitchlink.Is(l) {
-			go func() {
-				if err := ccswitchlink.Forward(l); err != nil {
-					log.Println("ccswitch:// link:", err)
-				}
-			}()
-			return
-		}
 		u := ImportLink([]string{e.Context().URL()})
 		dup := false
 		if u == link {
@@ -1060,28 +900,6 @@ func plainOpenInTray(showMain, plain, quiet bool, s settings.Settings) bool {
 // and SIGTERM itself (it starts listening as it runs, before the app is
 // said to have started); until then a signal is magpie's to handle.
 var Started func()
-
-// leaveMenuBar is a Mac's magpie that handed the gateway to the new
-// version leaving the menu bar, panel, window and Dock to it while it
-// finishes its requests: one bird. Hidden, the item's visibility is kept by
-// AppKit for the app, the new version's item and every later one too, so it
-// is forgotten once the hide is made. Hiding forgets where the item sits
-// too ("NSStatusItem Preferred Position Item-0"), the place the new
-// version's item shares, so the item is renamed first, as on a quit
-// (keepTrayPlace): every update put the icon back at the default spot,
-// in Ice's hidden section (imty42 on X, #3873).
-func (h *host) leaveMenuBar() {
-	application.InvokeSync(func() {
-		keepTrayPlace()
-		h.tray.Hide()
-		forgetTrayHiddenLater()
-		hideWebview(h.panel)
-		hideWebview(h.main)
-		setDock(false, false)
-		// and its shortcut, for the new version to bind
-		go h.dropPanelKey()
-	})
-}
 
 // setTrayInBar has the tray's item leave the bar's tray while magpie's icon
 // is in Omarchy's bar as its widget, and come back once it isn't. The item

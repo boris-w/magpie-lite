@@ -365,20 +365,3 @@ func TestFetchPrivateEntries(t *testing.T) {
 		t.Fatalf("hostOf: %q", got)
 	}
 }
-
-// The dialler checks the address it connects to, whatever name led there.
-func TestPrivateDialerRefusesPrivateAddresses(t *testing.T) {
-	srv, hits := secret(t, "")
-	for _, addr := range []string{srv.Listener.Addr().String(), "[::1]:9"} {
-		c, err := privateDialer.DialContext(context.Background(), "tcp", addr)
-		if err == nil {
-			c.Close()
-		}
-		if !errors.Is(err, errPrivateAddress) {
-			t.Errorf("%s: %v", addr, err)
-		}
-	}
-	if hits.Load() != 0 {
-		t.Fatal("the private service was asked")
-	}
-}

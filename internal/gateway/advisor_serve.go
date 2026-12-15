@@ -124,19 +124,6 @@ func advisorAsked(from provider.Protocol, body []byte) string {
 	return adv
 }
 
-// advisedInBridge tells whether magpie runs the advisor of a Messages
-// request a Claude subscription serves through Claude Code: the run's
-// agent is offered magpie's tools only, never Anthropic's server tool, so
-// magpie answers it whenever it serves the advisor's model.
-func advisedInBridge(r *http.Request, from provider.Protocol, body []byte) bool {
-	adv := advisorNamed(r, advisorAsked(from, body))
-	if adv == "" {
-		return false
-	}
-	_, _, ok := provider.Resolve(adv)
-	return ok
-}
-
 // advisorToolDef is the tool the model is offered for the advisor. It
 // names no vendor and no gateway: it goes upstream as the client's tools
 // do.

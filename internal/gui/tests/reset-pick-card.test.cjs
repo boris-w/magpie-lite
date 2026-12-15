@@ -44,7 +44,6 @@ function serve(lang, posted, user) {
     if (url.pathname === "/api/usage/quotas") return json(quotas.filter((q) => q.user === user));
     if (url.pathname === "/api/usage/codex-reset") { posted.push(JSON.parse(req.postData() || "{}")); return json({ code: "reset", windows: 2 }); }
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);
     const contentType = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];

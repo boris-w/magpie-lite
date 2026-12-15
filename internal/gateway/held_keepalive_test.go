@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"bufio"
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -128,55 +127,5 @@ func TestHeldThinkingKeepsTheAgentAlive(t *testing.T) {
 	code, body = ask(t, New(), heard)
 	if code != 200 || !strings.Contains(body, "user wants") || !strings.Contains(body, `"stop_reason":"refusal"`) || strings.Count(body, "event: message_start") != 1 {
 		t.Fatalf("refused, nobody left: %d %q", code, body)
-	}
-}
-
-// A stream's last event written after the agent went away reached nobody:
-// the reply isn't whole, and the request is recorded as canceled (499), not
-// as a 200 done (#751, a Claude Code run stopped by Alma's timeout).
-func TestClientGoneRecordedAsCanceled(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	h := newHoldWriter(httptest.NewRecorder(), false)
-	h.ctx = ctx
-	h.Header().Set("Content-Type", "text/event-stream")
-	h.Write([]byte(sse(`event: message_start` + "\n" + `data: {"type":"message_start","message":{"id":"m"}}`)))
-	cancel()
-	h.Write([]byte(sse(`event: message_stop` + "\n" + `data: {"type":"message_stop"}`)))
-	if h.ended {
-		t.Fatal("a stream ended after its agent left taken as whole")
-	}
-
-	// Claude Code's run stopped mid-reply, written to the holdWriter the
-	// gateway gives it. Its stream ends one of two ways, whichever comes
-	// first: abort closes the run's segment and relay ends the stream it
-	// was encoding (message_stop), or Claude Code's output reaches its end
-	// first, its reply unended, and it ends with an error event (#4822).
-	// Neither is the reply made whole.
-	fakeClaudeCalling(t)
-	s := New()
-	t.Cleanup(s.subscription.abortAll)
-	ctx, cancel = context.WithCancel(context.Background())
-	defer cancel()
-	rec := saidOn("thinking it over")
-	go func() {
-		// its reply under way: its words reached the client
-		select {
-		case <-rec.said:
-		case <-time.After(10 * time.Second):
-		}
-		cancel()
-	}()
-	h = newHoldWriter(rec, false)
-	h.ctx = ctx
-	p := provider.Provider{ID: "claude", Account: &provider.Account{Agent: "claude", User: "u"}}
-	body := `{"model":"claude-sonnet-5","max_tokens":100,"stream":true,"messages":[{"role":"user","content":"hang on"}]}`
-	var u Usage
-	s.serveClaudeSubscription(h, httptest.NewRequest("POST", "/v1/messages", strings.NewReader(body)).WithContext(ctx), provider.Anthropic, p, "claude-sonnet-5", []byte(body), &u)
-	got := rec.Body.String()
-	if !strings.Contains(got, "thinking it over") || !strings.Contains(got, "event: message_stop") && !strings.Contains(got, "ended by magpie before it ended its reply") {
-		t.Fatalf("the run's reply: %q", got)
-	}
-	if h.ended {
-		t.Fatal("a Claude Code run stopped as its agent left taken as a whole reply, recorded as a 200")
 	}
 }

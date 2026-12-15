@@ -38,16 +38,9 @@ var codexOutTypes = []string{"usage_limit_reached", "usage_not_included"}
 // backend saying p's account has nothing left for Codex, answered on the
 // Responses API it came on.
 func codexOutRefusal(p provider.Provider, proto provider.Protocol, status int, b []byte) bool {
-	if proto != provider.Responses || p.Account == nil || p.Account.Agent != "codex" || status != http.StatusTooManyRequests && status != http.StatusForbidden {
-		return false
-	}
-	t := topGet(b, "error").Get("type").String()
-	for _, o := range codexOutTypes {
-		if t == o {
-			return true
-		}
-	}
+
 	return false
+
 }
 
 // writeCodexOut answers a codexOutRefusal as the backend did: its error

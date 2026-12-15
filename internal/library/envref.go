@@ -258,10 +258,6 @@ func hasRef(m map[string]string) bool {
 	return false
 }
 
-// HasEnvRefs says whether the server's headers or environment reference
-// a variable.
-func (s *Server) HasEnvRefs() bool { return hasRef(s.Headers) || hasRef(s.Env) }
-
 // errNoEnvRef is why an agent that reads no reference isn't given a
 // server with one.
 var errNoEnvRef = errors.New("it reads no environment variable from its MCP config, so a server with ${NAME} in its headers or environment isn't given to it: written there, the token would be in its file as plain text")

@@ -31,7 +31,7 @@ const claudeSessionHeader = "X-Magpie-Claude-Session"
 
 // claudeUserSession is the session a Messages body's metadata.user_id
 // names, in either of Claude Code's forms; "" when it names none, or one
-// no header could carry (validPluginID: empty, over 128 bytes, a control
+// no header could carry (validSessionID: empty, over 128 bytes, a control
 // character).
 func claudeUserSession(body []byte) string {
 	// a long body is split once (topMember) for every member asked of it,
@@ -64,7 +64,7 @@ func userIDSession(user string) string {
 		if json.Unmarshal([]byte(user), &v) == nil {
 			var s string
 			if json.Unmarshal(v.Session, &s) == nil {
-				if id := validPluginID(s); id != "" {
+				if id := validSessionID(s); id != "" {
 					return id
 				}
 			}
@@ -77,7 +77,7 @@ func userIDSession(user string) string {
 	if i < 0 || !strings.Contains(user[:i], "_account_") {
 		return ""
 	}
-	return validPluginID(user[i+len("_session_"):])
+	return validSessionID(user[i+len("_session_"):])
 }
 
 // claudeBodySession is r with the session its Messages body names
@@ -101,4 +101,29 @@ func claudeBodySession(r *http.Request, from provider.Protocol, body []byte) *ht
 		named = named.WithContext(context.WithValue(named.Context(), callerCtx{}, c))
 	}
 	return named
+}
+
+// validSessionID trims raw and rejects empty strings, values over 128 bytes
+// (so truncation cannot alias two ids), and ASCII control characters
+// (C0 and DEL) that a header must not carry.
+func validSessionID(raw string) string {
+	v := strings.TrimSpace(raw)
+	if v == "" || len(v) > 128 {
+		return ""
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < 0x20 || v[i] == 0x7f {
+			return ""
+		}
+	}
+	return v
+}
+
+func rawNativeSession(in http.Header) string {
+	for _, h := range sessionHeaders {
+		if v := sessionIn(in, h); v != "" {
+			return v
+		}
+	}
+	return ""
 }

@@ -64,9 +64,6 @@ func TestAliPlanSite(t *testing.T) {
 			t.Errorf("%s: %v %q", url, ok, s.region)
 		}
 	}
-	if _, ok := aliPlanSite(Provider{Chat: "https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1", Account: &Account{}}); ok {
-		t.Error("an account is a plan's")
-	}
 	for _, id := range []string{"bailian-token-plan", "alibaba-token-plan"} {
 		p, err := FromPreset(id)
 		if err != nil || AccessKeyVendor(p) != "alibaba" {

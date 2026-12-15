@@ -41,7 +41,7 @@ import (
 // account, another magpie or a plugin) of a DashScope provider whose plan
 // names the model, or names it qwen-audio-…-tts/-asr.
 func dashScopeAudio(p provider.Provider, model, kind string) bool {
-	if p.Account != nil || p.IsPlugin() || p.IsRemoteMagpie() || !dashScope(p) {
+	if p.IsRemoteMagpie() || !dashScope(p) {
 		return false
 	}
 	listed := p.PlanSpeakers()

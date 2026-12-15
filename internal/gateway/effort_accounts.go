@@ -11,84 +11,26 @@ package gateway
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/yetone/magpie/internal/lazyre"
 )
-
-// effortRemember is how long an account's refusal of a level is kept: a
-// plan upgraded is asked again after it.
-const effortRemember = time.Hour
-
-var effortRefusals = struct {
-	sync.Mutex
-	m map[string]effortRefusal // who|model → what it said
-}{m: map[string]effortRefusal{}}
-
-type effortRefusal struct {
-	refused []string // levels it turned away
-	takes   []string // the levels it said it takes, when it said
-	at      time.Time
-}
-
-func effortKey(c candidate) string { return c.who() + "|" + c.model }
-
-// noteEffortRefused remembers c turning e away, with the levels it said
-// it takes.
-func noteEffortRefused(c candidate, e string, takes []string) {
-	effortRefusals.Lock()
-	defer effortRefusals.Unlock()
-	k := effortKey(c)
-	n := effortRefusals.m[k]
-	if time.Since(n.at) > effortRemember {
-		n = effortRefusal{}
-	}
-	if !slices.Contains(n.refused, e) {
-		n.refused = append(n.refused, e)
-	}
-	if len(takes) > 0 {
-		n.takes = takes
-	}
-	n.at = time.Now()
-	effortRefusals.m[k] = n
-}
 
 // takesEffort says whether c's account may be asked for reasoning e on its
 // model, as far as magpie knows: not when it turned e away within the hour,
 // or its own model list gives the model levels without e.
 func takesEffort(c candidate, e string) bool {
-	if e == "" || c.p.Account == nil {
-		return true
-	}
-	effortRefusals.Lock()
-	n, ok := effortRefusals.m[effortKey(c)]
-	effortRefusals.Unlock()
-	if ok && time.Since(n.at) <= effortRemember {
-		if slices.Contains(n.refused, e) || len(n.takes) > 0 && !slices.Contains(n.takes, e) {
-			return false
-		}
-		if slices.Contains(n.takes, e) {
-			return true
-		}
-	}
-	// the account's list names its models by the vendor's id, not one the
-	// user lists one by (SetModelID)
-	if levels, ok := c.p.Account.Levels(c.p.OwnModelID(c.model)); ok && !slices.Contains(levels, e) {
-		return false
-	}
+
 	return true
+
 }
 
 // effortMate is the first of left that is another account of c's member —
 // its provider and model, at its fixed effort — that may take e, or -1.
 func effortMate(left []candidate, c candidate, e string) int {
 	return slices.IndexFunc(left, func(x candidate) bool {
-		return x.p.Account != nil && x.p.ID == c.p.ID && x.model == c.model && x.effort == c.effort &&
-			x.who() != c.who() && takesEffort(x, e)
+		return false
 	})
 }
 
@@ -152,28 +94,6 @@ func effortRefused(body []byte, sent string) (takes []string, ok bool) {
 	return takes, true
 }
 
-// modelTakes says whether c's model is known to have level e, or its
-// levels aren't known: a level the model has, turned away, is the
-// account's plan, not the request.
-func modelTakes(c candidate, e string) bool {
-	levels := c.p.Efforts(c.model)
-	return len(levels) == 0 || slices.Contains(levels, e)
-}
-
-// effortError is what the agent is told when the account left turned the
-// level away and none that takes it could answer.
-func effortError(c candidate, e string, takes []string, vendor string) string {
-	msg := fmt.Sprintf("%s doesn't take reasoning effort %q on %s", c.label(), e, c.model)
-	if len(takes) > 0 {
-		msg += " (it takes " + strings.Join(takes, ", ") + ")"
-	}
-	msg += ", and no other account that does could answer; pick a lower effort or another account"
-	if vendor != "" {
-		msg += ": " + vendor
-	}
-	return msg
-}
-
 // askedTier is the service tier a Responses request asks for.
 func askedTier(body []byte) string {
 	var q struct {
@@ -187,11 +107,9 @@ func askedTier(body []byte) string {
 // its model: not when its own model list says which tiers the model has
 // and t isn't one.
 func takesTier(c candidate, t string) bool {
-	if c.p.Account == nil {
-		return true
-	}
-	tiers, ok := c.p.Account.Tiers(c.p.OwnModelID(c.model)) // by the vendor's id, as Levels
-	return !ok || slices.Contains(tiers, t)
+
+	return true
+
 }
 
 // tierMate is the first of left that is another account of c's member
@@ -201,10 +119,8 @@ func takesTier(c candidate, t string) bool {
 // account without Ultrafast while another of its accounts had it.
 func tierMate(left []candidate, c candidate, t string) int {
 	return slices.IndexFunc(left, func(x candidate) bool {
-		if x.p.Account == nil || x.p.ID != c.p.ID || x.model != c.model || x.effort != c.effort || x.who() == c.who() {
-			return false
-		}
-		tiers, ok := x.p.Account.Tiers(x.p.OwnModelID(x.model))
-		return ok && slices.Contains(tiers, t)
+
+		return false
+
 	})
 }

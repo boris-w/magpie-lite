@@ -124,8 +124,4 @@ func TestKimiCodeListPrice(t *testing.T) {
 	if got := PricedNameFor("kimi-code-cn", "k3.1-pro-highspeed"); got != "kimi-k3.1-pro-highspeed" {
 		t.Errorf("PricedNameFor(kimi-code-cn, k3.1-pro-highspeed) = %q", got)
 	}
-	// free on a ChatGPT sign-in, so priced as nothing else (codexReviewFree)
-	if got := PricedNameFor("codex", "codex-auto-review"); got != "codex-auto-review" {
-		t.Errorf("PricedNameFor(codex, codex-auto-review) = %q", got)
-	}
 }

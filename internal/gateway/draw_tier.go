@@ -29,16 +29,13 @@ package gateway
 // the agent is the size, over any tier.
 
 import (
-	"bytes"
 	"fmt"
-	"image"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 )
 
 // tierOf is s as a resolution tier, "1K", "2K" or "4K", in any case; "" for
@@ -80,26 +77,6 @@ func (d *drawing) settleTier(resolution string) error {
 	}
 	d.Tier = t
 	return nil
-}
-
-// ImageTier is the resolution the image MCP asks the images API for: the
-// one the agent named (arg: 1K, 2K, 4K, or auto for none), else, unless
-// the agent gave a size of its own (WIDTHxHEIGHT, or a tier as size),
-// Settings › Images › Resolution's. "" asks for none.
-func ImageTier(arg, size string) (string, error) {
-	arg = strings.TrimSpace(arg)
-	switch {
-	case strings.EqualFold(arg, "auto"):
-		return "", nil
-	case tierOf(arg) != "":
-		return tierOf(arg), nil
-	case arg != "":
-		return "", fmt.Errorf("resolution is 1K, 2K or 4K (or auto for the model's own), not %q", arg)
-	}
-	if size = strings.TrimSpace(size); size != "" && !strings.EqualFold(size, "auto") && !strings.Contains(size, ":") {
-		return "", nil
-	}
-	return tierOf(settings.Shared().ImageResolution), nil
 }
 
 // tierEdge is the long side, in pixels, a tier names.
@@ -364,58 +341,4 @@ func chatImageConfig(model string, d drawing) map[string]string {
 // model's own size.
 func tierRefused(d drawing, code int, err error) bool {
 	return d.Tier != "" && err != nil && (code == 400 || code == 422)
-}
-
-// PixelsOf is an image's WIDTHxHEIGHT, read from its header; "" when it
-// can't be read.
-func PixelsOf(img []byte) string {
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(img))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
-		return ""
-	}
-	return fmt.Sprintf("%dx%d", cfg.Width, cfg.Height)
-}
-
-// PixelsSaid is the line a tool result says the images' sizes in, so what
-// came back can be checked against the resolution asked (tier): which
-// sizes, and when one is well under the tier, that the model drew it at
-// its own. "" for no sizes.
-func PixelsSaid(sizes []string, tier string) string {
-	var known []string
-	small := false
-	for _, px := range sizes {
-		if px == "" {
-			continue
-		}
-		known = append(known, px)
-		w, h, _ := strings.Cut(px, "x")
-		x, _ := strconv.Atoi(w)
-		y, _ := strconv.Atoi(h)
-		if e := tierEdge(tier); e > 0 && max(x, y) < e*3/4 {
-			small = true
-		}
-	}
-	if len(known) == 0 {
-		return ""
-	}
-	what := "The image is"
-	if len(sizes) > 1 {
-		what = "The images are"
-	}
-	line := fmt.Sprintf("%s %s pixels", what, strings.Join(known, ", "))
-	if small {
-		line += fmt.Sprintf(", under the %s asked: the model drew at the largest size it gives", tier)
-	} else if tier != "" {
-		line += fmt.Sprintf(" (%s asked)", tier)
-	}
-	return line + ".\n"
-}
-
-// AskedTier is the tier an image MCP asks a drawing at, for PixelsSaid:
-// the one sent as resolution, else one given as size ("4K").
-func AskedTier(tier, size string) string {
-	if tier != "" {
-		return tier
-	}
-	return tierOf(size)
 }

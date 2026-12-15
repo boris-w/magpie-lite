@@ -20,17 +20,10 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/catalog"
-	"github.com/yetone/magpie/internal/daemon"
-	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/gui"
-	"github.com/yetone/magpie/internal/library"
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
-	"github.com/yetone/magpie/internal/stats"
 	"github.com/yetone/magpie/internal/termsafe"
 )
 
@@ -329,12 +322,7 @@ func keyColumn(p provider.Provider) string {
 	switch {
 	case p.Off:
 		return faint.Render("○ switched off")
-	case p.Account != nil && signedOut(p):
-		// every account in use refused: listed to be signed in again,
-		// as the app's row says, never "signed in"
-		return amber.Render("○ "+p.AccountShown(p.Account.User)+" is signed out") + muted.Render(" · sign in again")
-	case p.Account != nil:
-		return green.Render("●") + " " + muted.Render("signed in as "+p.AccountShown(p.Account.User))
+
 	case p.IsVertex() && !p.Ready():
 		// no project an address can be made of (providers.json edited
 		// by hand): nothing is asked, as the app's row says
@@ -358,29 +346,25 @@ func keyColumn(p provider.Provider) string {
 	}
 }
 
-// signedOut is Provider.SignedOut, for a test to stand in for.
-var signedOut = provider.Provider.SignedOut
-
 // providers: `magpie providers`
 func providers() error {
 	all := provider.All()
 	// a providers.json that can't be read is not "no providers yet": what
 	// is listed is then the signed-in accounts alone, and it ends in why
 	bad := provider.FileError()
-	if len(all) == 0 && len(provider.Excluded()) == 0 {
+	if len(all) == 0 {
 		if bad != nil {
 			return bad
 		}
 		fmt.Println(muted.Render("no providers yet ·"), "magpie provider add deepseek sk-…", muted.Render("· magpie presets lists the vendors"))
 		return nil
 	}
-	uses := usesByProvider()
 	type row struct{ name, id, host, key, models, uses string }
 	var rows []row
 	w := [5]int{}
 	for _, p := range all {
 		r := row{name: bold.Render(p.Name), id: muted.Render(p.ID), host: p.Host()}
-		if p.Preset == "" && p.Account == nil {
+		if p.Preset == "" {
 			r.name += " " + faint.Render("custom")
 		}
 		r.key = keyColumn(p)
@@ -390,16 +374,10 @@ func providers() error {
 		} else {
 			r.models = fmt.Sprintf("%d models", n)
 		}
-		if u := uses[p.ID]; len(u) > 0 {
-			r.uses = green.Render("← " + strings.Join(u, ", "))
-		}
 		if p.Off {
 			// the user's own switch, kept as they set it: how to undo it
 			// is said beside it, never done for them
 			r.uses = strings.TrimSpace(muted.Render("magpie provider on "+p.ID) + "  " + r.uses)
-		}
-		if e := p.ListError(); e != "" {
-			r.uses += amber.Render("  ! couldn't list its models: " + e)
 		}
 		if len(p.Fallback) > 0 {
 			r.uses += muted.Render("  ⤷ " + strings.Join(p.Fallback, " → "))
@@ -412,44 +390,7 @@ func providers() error {
 	for _, r := range rows {
 		fmt.Printf("  %s  %s  %s  %s  %s  %s\n", pad(r.name, w[0]), pad(r.id, w[1]), pad(r.host, w[2]), pad(r.key, w[3]), pad(r.models, w[4]), r.uses)
 	}
-	for _, x := range provider.Excluded() {
-		name := x.Agent
-		if x.Name != "" {
-			name = x.Name
-		} else if a, err := agent.Find(x.Agent); err == nil {
-			name = a.Name
-		}
-		fmt.Println()
-		if x.SignedOut {
-			fmt.Println(" ", amber.Render("!"), name+"'s saved accounts are not offered: "+x.Why)
-			continue
-		}
-		back := ""
-		if x.Provider != "" {
-			back = " · magpie provider add " + x.Provider + " brings it back"
-		}
-		fmt.Println(" ", muted.Render(name+" is signed in but not offered: "+x.Why+back))
-	}
 	return bad
-}
-
-// usesByProvider maps provider ids to the agents currently routed to them.
-func usesByProvider() map[string][]string {
-	out := map[string][]string{}
-	for _, a := range agent.Detected() {
-		if len(a.Fields) == 0 {
-			continue
-		}
-		v := a.Fields[0].Get()
-		v = strings.TrimPrefix(v, "magpie/")
-		if provider.IsGroupRef(v) {
-			continue // a routing group, of no one provider
-		}
-		if pid, _, ok := strings.Cut(v, "/"); ok {
-			out[pid] = append(out[pid], a.Name)
-		}
-	}
-	return out
 }
 
 // presets: `magpie presets`
@@ -459,22 +400,13 @@ func presets() error {
 		have[p.ID], have[p.Preset] = true, true
 	}
 	kind := provider.Kind("")
-	// partners first, as the app lists them: their heading says they pay
-	all := []provider.PresetDef{}
-	var shown []string
-	for _, pa := range provider.PartnersNow(3 * time.Second) {
-		all = append(all, pa.PresetDef)
-		shown = append(shown, pa.ID)
-	}
-	provider.CountPartner(provider.PartnerShown, shown...)
-	provider.NoticePartners(shown...)
-	for _, pr := range append(all, provider.Presets()...) {
+	for _, pr := range provider.Presets() {
 		if pr.Kind != kind {
 			kind = pr.Kind
-			fmt.Println(faint.Render("  " + map[provider.Kind]string{provider.KindPartner: "partners (sponsors)", provider.KindVendor: "vendors", provider.KindRelay: "relays", provider.KindLocal: "local", provider.KindRemote: "another computer's magpie"}[kind]))
+			fmt.Println(faint.Render("  " + map[provider.Kind]string{provider.KindVendor: "vendors", provider.KindRelay: "relays", provider.KindLocal: "local", provider.KindRemote: "another computer's magpie"}[kind]))
 		}
 		name := bold.Render(pr.Name)
-		if pr.Sponsored && pr.Kind != provider.KindPartner {
+		if pr.Sponsored {
 			name += " " + faint.Render("sponsored")
 		}
 		state := muted.Render("magpie provider add " + pr.ID + " <key>")
@@ -497,26 +429,10 @@ func presets() error {
 func models(args []string) error {
 	entries := provider.Catalog()
 	bad := provider.FileError() // as in providers: said, not "no models yet"
-	var hidden []provider.Entry
-	agentID := ""
-	if len(args) > 0 {
-		q := strings.TrimPrefix(args[0], "--agent=")
-		if q == "--agent" && len(args) > 1 {
-			q = args[1]
-		}
-		a, err := agent.Find(q)
-		if err != nil {
-			return err
-		}
-		agentID = a.ID
-		entries, hidden = provider.CatalogFor(agentID)
+	if len(args) != 0 {
+		return fmt.Errorf("usage: magpie models")
 	}
-	if _, only := provider.PickedModels(agentID); len(entries) == 0 && agentID != "" && only {
-		fmt.Println(amber.Render("!"), agentID, "is shown none of them: it is shown only the models picked for it, and none is", muted.Render("· tick some in its list on the Agents page, or magpie visible "+agentID+" --show-new"))
-	} else if len(entries) == 0 && agentID != "" {
-		names, _ := provider.VisibleTo(agentID)
-		fmt.Println(amber.Render("!"), agentID, "is shown none of them: nothing is in", strings.Join(names, ", "), muted.Render("· magpie visible "+agentID+" all shows it every model"))
-	} else if len(entries) == 0 && bad != nil {
+	if len(entries) == 0 && bad != nil {
 		return bad
 	} else if len(entries) == 0 {
 		fmt.Println(muted.Render("no models yet · add a provider first:"), "magpie provider add deepseek sk-…")
@@ -526,9 +442,6 @@ func models(args []string) error {
 	for _, e := range entries {
 		w = max(w, len(e.ID))
 	}
-	// turned off for every agent on the Gateway page: still served, through
-	// a routing group or a request that names it
-	off := provider.AgentsOff()
 	last := ""
 	for _, e := range entries {
 		head, name := e.Provider.ID, e.Provider.Name
@@ -546,13 +459,7 @@ func models(args []string) error {
 		if len(e.Efforts) > 0 {
 			line += faint.Render("  " + strings.Join(e.Efforts, "/"))
 		}
-		if agentID == "" && off[e.ID] {
-			line += faint.Render("  off for agents")
-		}
 		fmt.Println(line)
-	}
-	if agentID != "" {
-		explainHidden(agentID, hidden)
 	}
 	// the models a provider's list has that it doesn't expose, which a
 	// group naming one finds "not served" (MOMO on Discord: 35 of 37)
@@ -663,22 +570,16 @@ func providerCmd(args []string) error {
 			return err
 		}
 		if to != from {
-			moved, err := agent.RenameProvider(from, to)
+			err := provider.Rename(from, to)
 			if err != nil {
 				return err
 			}
 			p.ID = to
-			if len(moved) > 0 {
-				fmt.Println(green.Render("✓"), strings.Join(moved, ", "), "moved to", to+"/…")
-			}
 		}
 		fmt.Println(green.Render("✓"), "saved", p.Name, muted.Render("("+p.ID+")"))
 		if !slices.Equal(before.Models, p.Models) {
 			// models= replaces the picks, as provider models does
 			printPicksChange(before, *p, nil, groupsByModel)
-			if err := joinPicks(*p, &before); err != nil {
-				return err
-			}
 		}
 		return nil
 	case "key":
@@ -707,7 +608,7 @@ func providerCmd(args []string) error {
 		if err != nil {
 			return err
 		}
-		if p.Account != nil || p.Preset != "" {
+		if p.Preset != "" {
 			return fmt.Errorf("%s has its own icon; only a custom provider takes one", p.Name)
 		}
 		p.Icon = rest[1]
@@ -766,12 +667,11 @@ func providerCmd(args []string) error {
 		if err != nil {
 			return err
 		}
-		moved, err := agent.Reseat(func() error { return provider.Delete(p.ID) })
+		err = provider.Delete(p.ID)
 		if err != nil {
 			return err
 		}
 		fmt.Println(green.Render("✓"), "removed", p.Name)
-		printMoved(moved)
 		return nil
 	case "test":
 		// with models named, a request to each of them; else one per endpoint
@@ -825,8 +725,6 @@ func providerCmd(args []string) error {
 		return accountModelsCmd(rest)
 	case "account-cap", "account-caps":
 		return accountCapCmd(rest)
-	case "pool":
-		return poolCmd(rest)
 	case "account-concurrency", "account-limit":
 		return accountConcurrencyCmd(rest)
 	case "key-balance", "key-balances":
@@ -907,25 +805,6 @@ func providerCmd(args []string) error {
 			fmt.Println(green.Render("✓"), p.Name, muted.Render("its models are listed"))
 		}
 		return nil
-	case "this-device":
-		// yes: sync neither sends the provider out nor lets another
-		// computer's copy replace or remove it (treydtw on X)
-		if len(rest) != 2 || (rest[1] != "yes" && rest[1] != "no") {
-			return fmt.Errorf("magpie provider this-device <id> yes|no")
-		}
-		p, err := provider.Find(rest[0])
-		if err != nil {
-			return err
-		}
-		if err := provider.SetThisDevice(p.ID, rest[1] == "yes"); err != nil {
-			return err
-		}
-		if rest[1] == "yes" {
-			fmt.Println(green.Render("✓"), p.Name, muted.Render("stays on this device: sync doesn't send it out or change it"))
-		} else {
-			fmt.Println(green.Render("✓"), p.Name, muted.Render("syncs with your other computers"))
-		}
-		return nil
 	case "off", "on":
 		// off: kept with its keys, but agents are given none of its
 		// models and no request goes to it; with --for, for that long,
@@ -950,16 +829,15 @@ func providerCmd(args []string) error {
 		if err != nil {
 			return err
 		}
-		moved, err := agent.Reseat(func() error {
+		err = func() error {
 			if offFor > 0 {
 				return provider.SetOffFor(p.ID, time.Now().Add(offFor))
 			}
 			return provider.SetOff(p.ID, verb == "off")
-		})
+		}()
 		if err != nil {
 			return err
 		}
-		defer printMoved(moved)
 		if offFor > 0 {
 			fmt.Println(green.Render("✓"), p.Name, muted.Render("is switched off until "+time.Now().Add(offFor).Format("Jan 2 15:04")+", then on again by itself"))
 		} else if verb == "off" {
@@ -1001,12 +879,9 @@ func providerCmd(args []string) error {
 				return err
 			}
 			printPicksChange(before, *p, rest[1:], groupsByModel)
-			if err := joinPicks(*p, &before); err != nil {
-				return err
-			}
 			return showProvider(*p)
 		}
-		ctx, cancel := context.WithTimeout(plugin.UserRefresh(context.Background()), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		before, had := p.ListedIDs()
 		ms, dropped, taken, err := p.RefetchTaking(ctx)
@@ -1045,13 +920,6 @@ func providerCmd(args []string) error {
 func addProvider(rest []string) error {
 	if len(rest) == 0 {
 		return fmt.Errorf("magpie provider add <preset> <key>   or   magpie provider add <name> k=v…\n\n%s", providerUsage)
-	}
-	if len(rest) == 1 && slices.ContainsFunc(provider.Excluded(), func(x provider.Exclusion) bool { return x.Provider == strings.ToLower(rest[0]) }) {
-		// a signed-in account the user removed comes back with its picks
-		if err := provider.ShowAccount(strings.ToLower(rest[0])); err != nil {
-			return err
-		}
-		return announce(strings.ToLower(rest[0]))
 	}
 	var p provider.Provider
 	if pr, err := provider.FromPreset(strings.ToLower(rest[0])); err == nil {
@@ -1110,36 +978,6 @@ func keyArg(v, usage string) (string, error) {
 	return v, nil
 }
 
-// saveNew saves a provider the user just added, then asks the vendor for
-// its models.
-func saveNew(p provider.Provider) error {
-	if err := provider.Save(p); err != nil {
-		return err
-	}
-	id := p.ID
-	if _, err := provider.Find(id); err != nil {
-		id = p.Name
-	}
-	return announce(id)
-}
-
-// joinPicks ticks p's models picked since before for the agents shown
-// only their picks that take a provider's in (eiyuuzaki2333 on X), and
-// says which.
-func joinPicks(p provider.Provider, before *provider.Provider) error {
-	if q, err := provider.Find(p.ID); err == nil {
-		p = *q // as saved: a remote magpie's pick its list dropped is set aside (goneKeptAside)
-	}
-	joined, err := provider.JoinPicks(p, before)
-	if err != nil {
-		return err
-	}
-	if len(joined) > 0 {
-		fmt.Println(green.Render("✓"), "picked for", strings.Join(joined, ", "), "too")
-	}
-	return nil
-}
-
 // announce says a provider was added and asks the vendor for its models.
 func announce(id string) error {
 	saved, err := provider.Find(id)
@@ -1147,9 +985,6 @@ func announce(id string) error {
 		return err
 	}
 	fmt.Println(green.Render("✓"), "added", saved.Name, muted.Render("("+saved.ID+")"))
-	if err := joinPicks(*saved, nil); err != nil {
-		return err
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if saved.ListsOff() {
@@ -1183,25 +1018,9 @@ func announce(id string) error {
 // it, the user's own hub, takes its MCP servers, skills and prompts, as
 // the app's editor does (library.AddedRemote, starballl on X).
 func addedRemote(id string) {
-	if edition.GatewayOnly {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	mcp, shared := library.AddedRemote(ctx, id, true, true)
-	cancel()
-	if mcp {
-		fmt.Println(green.Render("✓"), "its MCP servers are in the Library")
-	}
-	if !shared {
-		return
-	}
-	ctx, cancel = context.WithTimeout(context.Background(), 2*provider.RemoteLibraryWait)
-	defer cancel()
-	if r, err := library.UseRemoteLibrary(ctx, id); err != nil {
-		fmt.Println(amber.Render("!"), "its skills and prompts:", muted.Render(err.Error()))
-	} else {
-		fmt.Println(green.Render("✓"), "its skills and prompts are in the Library", muted.Render(fmt.Sprintf("(%d)", len(r.Added))))
-	}
+
+	return
+
 }
 
 func showProvider(p provider.Provider) error { return showProviderAsking(p, true) }
@@ -1212,14 +1031,14 @@ func showProvider(p provider.Provider) error { return showProviderAsking(p, true
 func showProviderAsking(p provider.Provider, ask bool) error {
 	kv := func(k, v string) {
 		// a plugin's provider is reached through the plugin, not a URL
-		if v != "" && !strings.HasPrefix(v, "plugin://") {
+		if v != "" {
 			// v may hold a vendor's or plugin's words (the account's
 			// plan): it can't drive the terminal
 			fmt.Printf("  %s %s\n", muted.Render(pad(k, 10)), termsafe.Frame(v))
 		}
 	}
 	name := bold.Render(p.Name) + muted.Render("  "+p.ID)
-	if p.Preset == "" && p.Account == nil {
+	if p.Preset == "" {
 		name += faint.Render("  custom")
 	}
 	fmt.Println(" ", name)
@@ -1274,19 +1093,7 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 		kv("socket", "auto (default)")
 	}
 	switch {
-	case p.Account != nil:
-		who := p.AccountShown(p.Account.User)
-		if p.Account.Plan != "" {
-			who += muted.Render("  " + p.Account.Plan)
-		}
-		from := p.Account.Agent + "'s own sign-in"
-		if p.IsPlugin() {
-			from = p.Name + "'s sign-in"
-			if provider.PluginServes(p.ID) {
-				from = p.ID + "'s own sign-in" // as the built-in said
-			}
-		}
-		kv("account", who+muted.Render("  from "+from))
+
 	case p.IsVertex():
 		// no key: where its requests go, and the Google credentials that
 		// sign them
@@ -1399,9 +1206,6 @@ func showProviderAsking(p provider.Provider, ask bool) error {
 			line += muted.Render("  " + m.Name)
 		}
 		fmt.Println(line)
-	}
-	if u := usesByProvider()[p.ID]; len(u) > 0 {
-		kv("used by", green.Render(strings.Join(u, ", ")))
 	}
 	return nil
 }
@@ -1652,7 +1456,7 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			// with a base URL of the user's own (acezan on Discord); empty
 			// clears them. A preset's, a subscription's and a plugin's
 			// address is its vendor's.
-			if p.Account != nil || p.IsVertex() || p.Preset != "" && !p.IsRemoteMagpie() {
+			if p.IsVertex() || p.Preset != "" && !p.IsRemoteMagpie() {
 				return fmt.Errorf("addresses are a Remote magpie's or a provider's added with its own base URL; %s is neither", p.ID)
 			}
 			p.Addresses = strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' })
@@ -1761,11 +1565,10 @@ func applyPairs(p *provider.Provider, pairs []string) error {
 			default:
 				return fmt.Errorf("user-agent=agent|magpie, not %q", v)
 			}
-			if on && p.Account != nil {
-				return fmt.Errorf("%s signs in as its own client, which sends the User-Agent it does; user-agent= is for a provider with an API key", p.Name)
+			{
 			}
 			// an account goes as its own client either way
-			p.MagpieUserAgent = !on && p.Account == nil
+			p.MagpieUserAgent = !on
 		case "search":
 			// yes: the vendor searches the web by itself, a web search a
 			// client offers going to it as it was sent, Codex's web.run
@@ -2181,23 +1984,6 @@ func ago(t time.Time) string {
 	}
 }
 
-// refreshLive re-fetches the model list of every ready provider not
-// switched off; `magpie sync` calls it after the catalog download. A list
-// that changed says how, as `magpie provider <id> models` does.
-func refreshLive(ctx context.Context) {
-	var names []string
-	for _, l := range provider.RefreshLists(ctx) {
-		n := fmt.Sprint(l.Models)
-		if c := l.Change; c != nil && len(c.Added)+len(c.Removed) > 0 {
-			n += " · " + listChangeNote(c)
-		}
-		names = append(names, fmt.Sprintf("%s (%s)", l.ID, n))
-	}
-	if len(names) > 0 {
-		fmt.Println(green.Render("✓"), "model lists:", strings.Join(names, ", "))
-	}
-}
-
 // keyNote says who the gateway takes any key from: this machine (in a
 // container, the container) alone. Shared from Settings, or put on the
 // network by MAGPIE_ADDR (a server, a Docker image), it takes others with
@@ -2275,23 +2061,14 @@ func advertisedURL() string {
 // serve: `magpie serve` — the gateway alone, in the foreground.
 func serve() error {
 	s := gateway.New()
-	if !edition.GatewayOnly {
-		go stats.Run(version, "serve")
-	}
+
 	catalog.Seed()         // the shipped copy, when models.dev can't be reached
 	go catalog.KeepFresh() // new models' prices, in a gateway left running
 	// ListenAndServe fetches missing account lists while serving, including
 	// accounts signed in by another process after startup (#7945)
 	// Codex's background app-server, restarted when it has the list from
 	// before a change and no codex session is on it
-	if !edition.GatewayOnly {
-		go agent.KeepCodexDaemonCurrent(context.Background())
-		go agent.KeepCodexRolloutsPortable(context.Background())
-		// the Antigravity app's WSL mode follows its row (Windows only)
-		go agent.KeepAntigravityWSLFollowed(context.Background())
-		// a launch agent an older magpie wrote, brought up to date (#2961)
-		daemon.Mend()
-	}
+
 	public := advertisedURL()
 	fmt.Println(green.Render("●"), "magpie gateway on", bold.Render(gateway.URL()))
 	fmt.Println(muted.Render("  OpenAI  "), public+"/v1/chat/completions", muted.Render("·"), public+"/v1/responses")
@@ -2312,38 +2089,12 @@ func serve() error {
 	} else {
 		fmt.Printf("  %d models · %s\n", n, muted.Render("magpie models"))
 	}
-	for _, x := range provider.Excluded() {
-		if x.SignedOut {
-			fmt.Println(amber.Render("!"), x.Agent+":", x.Why)
-		}
-	}
 	// an update put in where this runs from is restarted into
 	// (serve_follow.go)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	var follow *serveFollow
-	if !edition.GatewayOnly {
-		follow = newServeFollow(s, stop)
-		if follow != nil {
-			gateway.SetRestarter(follow.answer)
-			gateway.SetForceRestarter(follow.answerNow)
-			go follow.run(ctx)
-		}
-		// another magpie using this one updated (serve_update.go), and this
-		// one's own Remote magpies follow it
-		gateway.SetUpdater(serveUpdateAsked(follow))
-		gateway.SetPusher(servePusher{follow}) // an update pushed to it
-		go provider.KeepRemotesUpdated(ctx, version)
-		// the models a Remote magpie's agents are on, as the app follows them
-		go agent.KeepFollowingRemote(ctx, 30*time.Second)
-		// and the skills and prompts of a Remote magpie whose Library is
-		// used here, as the app's KeepLinked reads them (frankittee)
-		go library.KeepBorrowing(ctx, 30*time.Second)
-		// memory kept as the app's backend keeps it: conversations read and
-		// the nightly tidy through this gateway, retention, and memories read
-		// for search by meaning; Docker's default runs this (#7399)
-		serveMemory = gui.KeepMemory(ctx, s)
-	}
+
 	drained := make(chan struct{})
 	// a SIGTERM (Kubernetes', Docker's, a service manager's) finishes the
 	// requests in flight first (serve_drain.go)
@@ -2356,75 +2107,10 @@ func serve() error {
 	close(drained)
 	finish()
 	if exe := follow.restartTo(); exe != "" {
-		// the plugin hosts end, waited for, first, as magpie web's
-		// reexec does (#3285)
-		plugin.EndHosts()
 		log.Printf("magpie serve: restarting into %s", exe)
 		return serveReexec(exe, os.Args[1:], os.Environ())
 	}
 	return err
-}
-
-// serveMemory is closed once the memory workers serve started have
-// returned, after it stops; a variable for tests.
-var serveMemory <-chan struct{}
-
-// importCmd adds the provider a magpie://import link describes, after
-// showing it: magpie import [-y] <link>.
-func importCmd(args []string) error {
-	yes := false
-	var link string
-	for _, a := range args {
-		switch a {
-		case "-y", "--yes":
-			yes = true
-		default:
-			link = a
-		}
-	}
-	if link == "" {
-		return errors.New("magpie import [-y] 'magpie://import?…'")
-	}
-	// a routing group shared on usemagpie.ai is added as a group, a copy
-	// the user can change or remove like any of theirs
-	if u, err := url.Parse(link); err == nil && strings.EqualFold(u.Scheme, provider.Scheme) && strings.EqualFold(u.Host, "group") {
-		return groupImportCmd([]string{link})
-	}
-	// a plugin link installs nothing by itself, here too: it says how
-	if plugin.IsLink(link) {
-		name, err := plugin.ParseLink(link)
-		if err != nil {
-			return err
-		}
-		fmt.Println("The link names the plugin " + name + ". Read what it does, then install it with:")
-		fmt.Println("  magpie plugin add " + name)
-		return nil
-	}
-	p, err := provider.ParseImport(link)
-	if err != nil {
-		return err
-	}
-	if err := showProviderAsking(p, false); err != nil {
-		return err
-	}
-	if old, err := provider.Find(p.ID); err == nil {
-		fmt.Println(amber.Render("!"), "replaces your", old.Name)
-	}
-	if !yes {
-		if st, err := os.Stdin.Stat(); err != nil || st.Mode()&os.ModeCharDevice == 0 {
-			return errors.New("not a terminal: add -y to import without asking")
-		}
-		fmt.Print("Add it? [y/N] ")
-		var answer string
-		_, _ = fmt.Scanln(&answer)
-		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
-			return errors.New("nothing added")
-		}
-	}
-	if p.Key == "" && !p.Ready() {
-		fmt.Println(amber.Render("!"), "the link has no key · magpie provider key", p.ID, "<key>")
-	}
-	return saveNew(p)
 }
 
 // fetchedFrom is where a provider's models were fetched: its API's host, or
@@ -2495,20 +2181,7 @@ func accountLabels(p provider.Provider) map[string]string {
 	for _, k := range p.KeyList() {
 		label[k.ID] = keyLabel(k)
 	}
-	if p.Account != nil {
-		for _, a := range p.AccountIDs() {
-			shown, ids := p.AccountShown(a.User), []string{}
-			if shown != a.User {
-				ids = append(ids, a.User)
-			}
-			if p.IsPlugin() {
-				ids = append(ids, a.ID)
-			}
-			if len(ids) > 0 {
-				label[a.User] = shown + " " + muted.Render(strings.Join(ids, " · "))
-			}
-		}
-	}
+
 	return label
 }
 
@@ -2738,46 +2411,9 @@ func accountWeightCmd(rest []string) error {
 	if err != nil {
 		return err
 	}
-	if p.Account == nil {
-		return fmt.Errorf("%s has keys, not subscription accounts: a key's weight is set beside it in the app", p.Name)
-	}
-	if len(rest) > 2 {
-		w, err := provider.ParseWeight(rest[2])
-		if err != nil {
-			return err
-		}
-		if err := provider.SetAccountWeight(p.ID, rest[1], w); err != nil {
-			return err
-		}
-		if p, err = provider.Find(p.ID); err != nil {
-			return err
-		}
-	}
-	refs := p.AccountRefs()
-	if len(rest) > 1 {
-		ref, ok := p.AccountRefOf(rest[1])
-		if !ok {
-			return fmt.Errorf("%s has no account %q", p.Name, rest[1])
-		}
-		refs = []string{ref}
-	}
-	if len(refs) == 0 {
-		fmt.Println(muted.Render(p.Name + " has no account"))
-		return nil
-	}
-	label := accountLabels(*p)
-	for _, r := range refs {
-		name := cmp.Or(label[r], r)
-		if w := p.AccountWeight(r); w > 1 {
-			fmt.Printf("%s · weight %d\n", name, w)
-		} else {
-			fmt.Println(name, muted.Render("· weight 1"))
-		}
-	}
-	if p.Routing != provider.Weighted {
-		fmt.Println(muted.Render("Weights count with routing=weight: magpie provider set " + p.ID + " routing=weight"))
-	}
-	return nil
+
+	return fmt.Errorf("%s has keys, not subscription accounts: a key's weight is set beside it in the app", p.Name)
+
 }
 
 // queueCmd shows, or sets, how many requests may wait for each of a
@@ -3144,18 +2780,6 @@ func restWords(d time.Duration) string {
 	return plural(int(d/time.Minute), "minute")
 }
 
-// printMoved says which agents a change moved off models it stopped
-// serving (agent.Reseat).
-func printMoved(moved []agent.Move) {
-	for _, m := range moved {
-		if m.Error != "" {
-			fmt.Println("!", m.String())
-			continue
-		}
-		fmt.Println(green.Render("✓"), "moved", m.String())
-	}
-}
-
 // editPicks works out a provider's picks from `magpie provider models <id>
 // args…`: plain ids replace them, all (or -) gives the default back, and
 // +id / -id add one to or take one out of the models exposed now, so a
@@ -3416,4 +3040,18 @@ func listChangeNote(c *provider.ListChange) string {
 		return "same as last time"
 	}
 	return strings.Join(parts, " · ")
+}
+
+// parseOffFor reads how long --for keeps an account off: a Go duration
+// (90m, 12h) or whole days (7d).
+func parseOffFor(v, usage string) (time.Duration, error) {
+	v = strings.TrimSpace(strings.ToLower(v))
+	if n, ok := strings.CutSuffix(v, "d"); ok {
+		if d, err := strconv.Atoi(n); err == nil && d > 0 {
+			return time.Duration(d) * 24 * time.Hour, nil
+		}
+	} else if d, err := time.ParseDuration(v); err == nil && d > 0 {
+		return d, nil
+	}
+	return 0, fmt.Errorf("--for %q: a time like 1h, 1d, 7d or 30d\n%s", v, usage)
 }

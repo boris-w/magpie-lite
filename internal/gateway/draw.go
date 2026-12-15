@@ -99,13 +99,6 @@ func drawer() (string, bool) {
 	return m, m != ""
 }
 
-// Drawer is the model a request that names none draws with (drawer), as
-// provider/model: "" when image generation is off or no provider draws.
-func Drawer() string {
-	m, _ := drawer()
-	return m
-}
-
 // DrawerMissing is the model Settings › Models › Image generation names
 // when magpie can't find it any more, so that AutoDrawer's draws in its
 // place, as VisionMissing is Image recognition's. "" when none is named,
@@ -246,7 +239,7 @@ func drawsFamily(p provider.Provider, id string) bool {
 		return strings.HasPrefix(id, codexDrawerFamily)
 	case drawsMuse(p):
 		return strings.HasPrefix(id, "muse-image")
-	case p.Account == nil && p.Base(provider.Responses) != "" && strings.HasPrefix(id, codexDrawerFamily):
+	case p.Base(provider.Responses) != "" && strings.HasPrefix(id, codexDrawerFamily):
 		return slices.ContainsFunc(Drawers(p), func(m catalog.Model) bool {
 			return strings.HasPrefix(m.ID[strings.LastIndexByte(m.ID, '/')+1:], codexDrawerFamily)
 		})
@@ -318,14 +311,14 @@ var grokDrawers = []catalog.Model{
 // API of the backend Grok Build talks to: the built-in's, or the Grok
 // plugin's, which signs what it is sent there as the built-in does.
 func drawsGrok(p provider.Provider) bool {
-	return p.Account != nil && (p.Account.Agent == "grok" || p.PluginProvider() == "grok") && p.Base(provider.Responses) != ""
+	return false
 }
 
 // drawsCopilot is whether p is a GitHub Copilot account, whose image models
 // (its /models entries that make images) draw at {api}/images/generations
 // and /images/edits, as Copilot CLI's image_generation tool does.
 func drawsCopilot(p provider.Provider) bool {
-	return p.Account != nil && p.Account.Agent == "copilot"
+	return false
 }
 
 // museDrawer is Meta's image model (Muse Image), which the Muse Code
@@ -338,13 +331,13 @@ const museDrawer = "muse-image-1.0"
 // plugin signs POST /responses only, so it draws on that, not on the
 // images endpoints.
 func drawsMuse(p provider.Provider) bool {
-	return p.Account != nil && p.PluginProvider() == "muse" && p.Base(provider.Responses) != ""
+	return false
 }
 
 // drawsCodex is whether p is a ChatGPT account, which draws at its Codex
 // backend's images API.
 func drawsCodex(p provider.Provider) bool {
-	return p.Account != nil && p.Account.Agent == "codex" && p.Base(provider.Responses) != ""
+	return false
 }
 
 // Drawers are the models a provider can draw with: its catalogs' models
@@ -396,35 +389,12 @@ func DrawersOf(p provider.Provider, avail func() []catalog.Model) []catalog.Mode
 		}
 		return out
 	}
-	if p.IsPlugin() {
-		// a plugin in front of an OpenAI-compatible API: the image models
-		// its list names that draw on the images API, sent through its
-		// fetch under the base its chat goes to (01huadalang on Discord:
-		// the SenseNova plugin's sensenova-u1.5-lite)
-		// A model the plugin speaks Gemini's API to (@ai-sdk/google) draws
-		// as a Google sign-in's do, on generateContent asking for images,
-		// when it says it gives images or is named for them (XYenon's
-		// Google AI Studio plugin).
-		var out []catalog.Model
-		for _, m := range avail() {
-			if k := p.ModelKind(m.ID); k != "" && k != provider.KindImage {
-				continue
-			}
-			// or one the plugin says gives images alone, whatever its name
-			// (maonekone on Discord)
-			if (catalog.DrawsID(m.ID) && catalog.ImagesAPI(m.ID) || imagesOnly(m.OutputModalities)) && p.PluginOpenAICompatible(m.ID) ||
-				pluginDrawsGemini(p, m.ID) && (catalog.DrawsID(m.ID) || slices.Contains(m.OutputModalities, "image")) {
-				m.Provider = p.ID
-				out = append(out, m)
-			}
-		}
-		return out
-	}
+
 	// any other subscription is asked through its agent's own API, which
 	// draws nothing magpie can ask for yet. A Responses-only relay (a Codex
 	// backend such as sub2api) has no chat base but serves the images API
 	// under the same root as its Responses endpoint, so it draws all the same.
-	if p.Account != nil || (p.Base(provider.Chat) == "" && p.Base(provider.Responses) == "" && !p.IsVertex()) {
+	if p.Base(provider.Chat) == "" && p.Base(provider.Responses) == "" && !p.IsVertex() {
 		return nil
 	}
 	if p.VertexExpress() {
@@ -885,8 +855,7 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 			grp = groupRef(g, ms)
 		}
 		side := s.beginSide(r, start, call.Model, p.ID, grp)
-		side.masked(noteMasked(r, "image", hits, d.Prompt, side.id(), p.ID, call.Model))
-		noteRulesAlone(r, hits)
+		side.masked(hits.summary())
 		call.Provider, call.To = p.ID, provider.Chat
 		ctx, cancel := drawWithin(withSide(r.Context(), side), drawTimeout())
 		defer cancel()
@@ -922,7 +891,7 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 			call.Status = code
 		}
 		providerKeyID, providerKeyName := "", ""
-		if p.Account == nil && p.Key != "" {
+		if p.Key != "" {
 			providerKeyID, providerKeyName = provider.KeyID(p.Key), p.KeyName
 		}
 		side.end(p, model, call.Status, err, Usage{Input: out.Input, Output: out.Output})
@@ -1335,21 +1304,10 @@ func viaFor(p provider.Provider, model string) drawVia {
 			return viaImages
 		}
 		return viaChat
-	case catalog.ImagesAPI(model), p.IsPlugin() && pluginImagesOnly(p, model):
+	case catalog.ImagesAPI(model), false:
 		return viaImages
 	}
 	return viaChat
-}
-
-// imagesOnly is whether a model's output modalities are images and no text.
-func imagesOnly(out []string) bool {
-	return slices.Contains(out, "image") && !slices.Contains(out, "text")
-}
-
-// pluginImagesOnly is whether p, a plugin, lists model as giving images
-// alone: it draws at the images API, as one named for it does.
-func pluginImagesOnly(p provider.Provider, model string) bool {
-	return slices.ContainsFunc(p.Available(), func(m catalog.Model) bool { return m.ID == model && imagesOnly(m.OutputModalities) })
 }
 
 // answersInImages is whether p's fetched list says model answers with images
@@ -1379,7 +1337,7 @@ func answersInImages(p provider.Provider, model string) bool {
 // one only another lists; with every key or account set not to serve the
 // model, it is refused with why, as a chat is.
 func (s *Server) drawOnAccounts(ctx context.Context, r *http.Request, p provider.Provider, model string, d drawing) (provider.Provider, drawn, int, time.Time, error) {
-	if p.Account == nil && p.Key == "" {
+	if p.Key == "" {
 		// no key and no account (a local ollama): nothing to go over
 		tried := sideOf(ctx).try(candidateOf(p, model))
 		heardReply(ctx, p, nil)
@@ -1480,37 +1438,9 @@ func (s *Server) drawingAccounts(r *http.Request, p provider.Provider, model, as
 // key, a request refused, a vendor down; nor does any on a provider set
 // never to rest for a limit (LimitRestOff).
 func restDrawer(c candidate, code int, msg string) {
-	if c.p.Account == nil || c.p.LimitRestOff || c.model == "" || c.off {
-		return
-	}
-	now := time.Now()
-	agent, user := c.p.Account.UsageAgent(), c.p.Account.User
-	// the image window a ChatGPT account's reply told (#6412)
-	heard, told := imageHeardOf(agent, user, now)
-	told = told && strings.HasPrefix(c.model, codexDrawerFamily)
-	if failure(code, []byte(msg)) != failQuota && (code != http.StatusTooManyRequests || !told || heard.Used < 100) {
-		// a 429 whose words read as a short rate limit ("image limit
-		// reached") is the allowance's when the headers said it is full
-		return
-	}
-	r := Rest{Why: failQuota, Status: code, By: "quota", Key: c.restID(), Model: c.model,
-		agent: agent, user: user, said: msg}
-	d := quotaRest
-	if w := resetsAt([]byte(msg), now); w > 0 {
-		d, r.By = min(w, longestQuota), "resets"
-	} else if told {
-		// a ChatGPT image refusal whose body names no reset: its window's,
-		// as the reply's headers told it, not quotaRest's guess
-		d, r.By = min(heard.Resets.Sub(now), longestQuota), "resets"
-	}
-	if most := c.p.LimitRestMost(); most > 0 {
-		d = min(d, most) // the most the user set a limit rests it (#1421)
-	}
-	r.Until = onWall(now.Add(d))
-	restingUntil.Lock()
-	restingUntil.m[r.Key] = r.Until
-	restingUntil.note[r.Key] = r
-	restingUntil.Unlock()
+
+	return
+
 }
 
 // saidStatus is the status an error said inside a drawing's 200 stands
@@ -1704,7 +1634,6 @@ func (s *Server) sendWith(ctx context.Context, p provider.Provider, method, url,
 	if drawsCodex(p) {
 		// the image window a ChatGPT account's reply tells, a 200's too,
 		// for its card and a refusal's rest (#6412)
-		heardCodexImage(p, res.Header)
 	}
 	answered := time.Since(asked)
 	rb := &tracked{r: res.Body, last: time.Now()}
@@ -2473,7 +2402,7 @@ func (s *Server) drawGemini(ctx context.Context, p provider.Provider, model stri
 // draws on :predict: such a model draws through the plugin's fetch as a
 // Google sign-in's draws, on drawCodeAssist.
 func pluginDrawsGemini(p provider.Provider, model string) bool {
-	return p.IsPlugin() && !catalog.ImagesAPI(model) && slices.Equal(p.APIs(model), []provider.Protocol{provider.CodeAssist})
+	return false
 }
 
 // drawCodeAssist asks an image model on a Google sign-in to draw, as it is

@@ -78,7 +78,7 @@ import (
 // plan's windows (an OpenCode Go key's 5 hours, week and month, a sub2api
 // key's limits: key_allowance.go). A key's cap is set and kept as an
 // account's, by the key's id, and read from the key's windows as last read.
-func (p Provider) TakesUsageCap() bool { return p.Account != nil || readsKeyWindows(p) }
+func (p Provider) TakesUsageCap() bool { return readsKeyWindows(p) }
 
 // MinCap and MaxCap bound an account's cap, in percent, one decimal place
 // at most: none is no cap.
@@ -136,15 +136,6 @@ func (p Provider) AccountCap(user string) float64 {
 	}
 	k := accountKey(user)
 	return capFrom(caps[k], pm[k])
-}
-
-// AccountCapOf is AccountCap of the provider id, 0 when there is none.
-func AccountCapOf(id, user string) float64 {
-	if s, ok := storedPicks(id); ok {
-		k := accountKey(user)
-		return capFrom(s.AccountCaps[k], s.AccountCapsPermille[k])
-	}
-	return 0
 }
 
 // CapShares are p's account caps and windows' own caps as shares, by
@@ -346,14 +337,6 @@ func (p Provider) CapsOf(user string) WindowCaps {
 // capsOfKey is the caps p keeps for the account k (accountKey).
 func capsOfKey(p Provider, k string) WindowCaps {
 	return WindowCaps{All: capFrom(p.AccountCaps[k], p.AccountCapsPermille[k]), Windows: p.AccountWindowCaps[k], Permille: p.AccountWindowCapsPermille[k], Amounts: p.AccountWindowAmounts[k]}
-}
-
-// AccountCapsOf is CapsOf of the provider id.
-func AccountCapsOf(id, user string) WindowCaps {
-	if s, ok := storedPicks(id); ok {
-		return capsOfKey(s, accountKey(user))
-	}
-	return WindowCaps{}
 }
 
 // SetWindowCap sets the share of the window named window of the account ref
@@ -812,96 +795,4 @@ func (a Allowance) extraCapped(model string, caps WindowCaps, now time.Time) Win
 		return caps
 	}
 	return caps
-}
-
-// NearCap says whether an allowance, as last known, has some window
-// counting model within points of its own share of caps (or past it) at
-// now, not renewed since: a careful provider reads such an account again
-// before it is sent a request (Provider.CapCareful). No caps are near
-// nothing.
-func (a Allowance) NearCap(model string, caps WindowCaps, points float64, now time.Time) bool {
-	if !caps.Holds() {
-		return false
-	}
-	model = strings.ToLower(model)
-	caps = a.extraCapped(model, caps, now)
-	for _, l := range a.capLimits(model) {
-		share, _, amount := caps.limitShare(l.Name, l.Of, l.aside)
-		if share <= 0 || l.Used < share-points && (amount <= 0 || l.Amount < amount) {
-			continue
-		}
-		if !l.Resets.IsZero() && !l.Resets.After(now) {
-			continue // renewed since it was read
-		}
-		return true
-	}
-	return false
-}
-
-// capReached says whether an account's windows that stop it for every
-// model are, one of them, at or past its own share of caps at now —
-// usedPast at the share, those renewed since they were read left out. No
-// caps reach nothing.
-func capReached(q SubscriptionQuota, caps WindowCaps, now time.Time) bool {
-	for _, w := range q.Windows {
-		share, _, amount := caps.limitShare(w.Name, w.Limit, false)
-		if w.Aside || w.Model != "" || !past(share, amount, w.Used, w.Amount) {
-			continue
-		}
-		if w.ResetsAt != nil && !w.ResetsAt.After(now) {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
-// capNear says whether one of the windows capReached reads is within
-// points of its cap at now, or past it.
-func capNear(q SubscriptionQuota, caps WindowCaps, points float64, now time.Time) bool {
-	for _, w := range q.Windows {
-		share, _, _ := caps.limitShare(w.Name, w.Limit, false)
-		if w.Aside || w.Model != "" || w.Unlimited || w.Text || share <= 0 || w.Used < share-points {
-			continue
-		}
-		if w.ResetsAt != nil && !w.ResetsAt.After(now) {
-			continue
-		}
-		return true
-	}
-	return false
-}
-
-// WithCapped is m with Capped set on each window an account's usage cap
-// counts, for the GUI to mark the cap and say an account is held at it as
-// routing does — a window one model's own counts for that model, so it is
-// marked as the rest are; the windows are copied, the cache's left as they
-// are.
-func WithCapped(m map[string]SubscriptionQuota) map[string]SubscriptionQuota {
-	out := make(map[string]SubscriptionQuota, len(m))
-	for u, q := range m {
-		ws := make([]QuotaWindow, len(q.Windows))
-		for i, w := range q.Windows {
-			// a pool's own window holds its models (allowanceOf)
-			pool := w.PoolWindow() && len(PoolMembers(q.Windows, w)) > 0
-			w.Capped = (!w.Aside || pool) && !w.Unlimited
-			w.CapsSome = w.Capped && (w.Model != "" || w.matches != nil || pool)
-			// set aside, it still holds at a cap the user set on it
-			// before (allowanceOf), and at no other
-			w.OwnCap = w.Aside && !w.Unlimited && !w.Text && w.Model == "" && !pool
-			w.Capped = w.Capped || w.OwnCap
-			if w.Capped {
-				w.CapID = WindowCapID(w.Name)
-			}
-			if pool {
-				w.CapID = WindowCapID(w.LineName())
-			}
-			ws[i] = w
-		}
-		if q.Windows != nil {
-			q.Windows = ws
-		}
-		out[u] = q
-	}
-	return out
 }

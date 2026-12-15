@@ -196,24 +196,6 @@ func modelsNamed(body string, stream bool) []string {
 	return out
 }
 
-// An event's model is put in place, the rest of the line as it was; a
-// line that names none, or isn't JSON, is untouched.
-func TestMemberLine(t *testing.T) {
-	for in, want := range map[string]string{
-		"data: {\"model\":\"glm\",\"x\":1}\n":                   "data: {\"model\":\"b/glm\",\"x\":1}\n",
-		"data:{\"message\":{\"model\":\"glm\"}}\r\n":            "data:{\"message\":{\"model\":\"b/glm\"}}\r\n",
-		"data: {\"response\":{\"id\":\"r\",\"model\":\"glm\"}}": "data: {\"response\":{\"id\":\"r\",\"model\":\"b/glm\"}}",
-		"data: {\"modelVersion\":\"glm\"}\n":                    "data: {\"modelVersion\":\"b/glm\"}\n",
-		"data: [DONE]\n":                                        "data: [DONE]\n",
-		"event: message_start\n":                                "event: message_start\n",
-		"data: {\"delta\":{\"text\":\"\\\"model\\\":\"}}\n":     "data: {\"delta\":{\"text\":\"\\\"model\\\":\"}}\n",
-	} {
-		if got := string(memberLine([]byte(in), "b/glm")); got != want {
-			t.Errorf("%q: got %q, want %q", in, got, want)
-		}
-	}
-}
-
 // A reply names the model the agent asked for whenever the request went
 // out under another name, since agents compare the two and warn when they
 // differ (issennknight on Discord: deepseek-v4.1-flash, which the user

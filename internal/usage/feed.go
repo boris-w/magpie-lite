@@ -44,7 +44,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/sessions"
 )
 
 // FeedKeep is how long a tombstone is kept, and so how long a client may be
@@ -163,14 +162,6 @@ const feedMemoFor = 2 * time.Second
 // FeedPath is the journal.
 func FeedPath() string { return filepath.Join(filepath.Dir(provider.Path()), "usage-feed.jsonl") }
 
-// ResetFeedForTest forgets what is loaded, as a restart does.
-func ResetFeedForTest() {
-	feed.Lock()
-	defer feed.Unlock()
-	feed.loaded, feed.entries, feed.memo = false, nil, nil
-	feed.base, feed.byTime, feed.order = nil, nil, nil
-}
-
 // feedAgent is the agent that made a row's call, as its record had it
 // before the user counted a client as another agent.
 func feedAgent(r *Row) string {
@@ -192,12 +183,7 @@ func feedKey(r *Row) string {
 		}
 	}
 	n := func(i int64) string { return strconv.FormatInt(i, 10) }
-	if r.Source == "log" {
-		// read from an agent's own file: when, whose, and the ids it gave
-		w("n", feedAgent(r), n(r.Time.UnixNano()), r.Session, r.Subagent, r.RequestID, r.ResponseID, r.MessageID)
-	} else {
-		w("g", r.Computer, r.Source, feedAgent(r), n(r.Time.UnixNano()), n(r.RouteID), r.Operation, r.Session, n(r.Millis), r.Endpoint, r.RequestID, r.ResponseID, r.Via)
-	}
+	w("g", r.Computer, r.Source, feedAgent(r), n(r.Time.UnixNano()), n(r.RouteID), r.Operation, r.Session, n(r.Millis), r.Endpoint, r.RequestID, r.ResponseID, r.Via)
 	return b.String()
 }
 
@@ -223,7 +209,7 @@ func feedVersion(r *Row) uint64 {
 	w(n(r.Input), n(r.Output), n(r.CacheRead), n(r.CacheWrite), n(r.CacheWrite1h), n(r.Reasoning), n(r.Status),
 		r.Error, r.ErrType, r.Model, r.Served, r.Requested, r.Provider, r.Account(), r.Agent, r.Source, r.CallerKeyID,
 		strconv.FormatInt(r.Millis, 10), strconv.FormatInt(r.TTFT, 10), n(r.Tries), strconv.FormatBool(r.HandedOn),
-		strconv.FormatBool(r.Rejected), r.Effort, r.Kind, r.SessionRole, r.NativeSession)
+		strconv.FormatBool(r.Rejected), r.Effort, r.Kind, r.NativeSession)
 	if r.OwnCost != nil {
 		w(strconv.FormatFloat(*r.OwnCost, 'g', -1, 64))
 	}
@@ -237,11 +223,6 @@ func feedVersion(r *Row) uint64 {
 }
 
 func hexOf(v uint64) string { return strconv.FormatUint(v, 16) }
-
-// FeedRead answers one read of the feed.
-func FeedRead(req FeedRequest) (FeedPage, error) {
-	return FeedReadContext(context.Background(), req)
-}
 
 // Reads of the feed take turns, one at a time: each read the whole ledger
 // under the feed's lock, and those waiting for it waited on with no end,
@@ -289,15 +270,12 @@ func FeedReadContext(ctx context.Context, req FeedRequest) (FeedPage, error) {
 	// and a cursor at the newest change (or now) is answered from the
 	// journal alone. Once something changed, what changed is read
 	// (feed_window.go), and the rows of the changes the page lists.
-	st, stated := feedState()
-	key := ""
-	if stated {
-		key = st.key
-	}
+	st := readRequestState(Clock())
+	key := st.key
 	var rows map[string]*Row
 	from := int64(feedNone)
 	if key == "" || key != feed.scanned || !feedCaughtUp(req.Cursor) {
-		if rows, from, err = feedRefresh(follows, st, stated, feedNeed(req, fp, limit, false)); err != nil {
+		if rows, from, err = feedRefresh(follows, st, feedNeed(req, fp, limit, false)); err != nil {
 			return FeedPage{}, err
 		}
 	} else {
@@ -328,7 +306,7 @@ func FeedReadContext(ctx context.Context, req FeedRequest) (FeedPage, error) {
 	if short {
 		// a filter left out more rows than the page's first changes
 		// held: the rows of every change after the cursor
-		if rows, from, err = feedRefresh(-2, st, stated, feedNeed(req, fp, limit, true)); err != nil {
+		if rows, from, err = feedRefresh(-2, st, feedNeed(req, fp, limit, true)); err != nil {
 			return FeedPage{}, err
 		}
 		out, last, _ = feedPage(req, after, limit, rows, from, false)
@@ -470,17 +448,6 @@ func feedParse(c string) (epoch string, seq int64, fp string, ok bool) {
 	return parts[0], seq, parts[2], true
 }
 
-// feedState is what the ledger is read from now (the gateway's log, the
-// session files, other computers' days, the settings and names they are
-// read under; readRequestState), and false when a reader of the tests
-// stands in for the session files, which it doesn't know.
-func feedState() (requestState, bool) {
-	if LogCalls != nil {
-		return requestState{}, false
-	}
-	return readRequestState(Clock()), true
-}
-
 // feedCaughtUp says a read of cursor needs no rows: it asks for what comes
 // after now, or for the changes after the newest one there is.
 func feedCaughtUp(cursor string) bool {
@@ -497,7 +464,7 @@ func feedCaughtUp(cursor string) bool {
 // false for none), kept once what changed is journaled. What changed
 // since the last read is read from the time it begins (feedChanged), or
 // from need if that is earlier, the time from which a page needs rows.
-func feedRefresh(follows int64, st requestState, stated bool, need int64) (map[string]*Row, int64, error) {
+func feedRefresh(follows int64, st requestState, need int64) (map[string]*Row, int64, error) {
 	if m := feed.memo; m != nil && m.next == follows && time.Since(m.at) < feedMemoFor {
 		if m.from <= need {
 			return m.rows, m.from, nil
@@ -507,10 +474,7 @@ func feedRefresh(follows int64, st requestState, stated bool, need int64) (map[s
 		need = feedAll
 	}
 	now := Clock()
-	ch := feedChange{whole: true}
-	if stated {
-		ch = feedChanged(feed.base, st)
-	}
+	ch := feedChanged(feed.base, st)
 	from := int64(feedAll)
 	if !ch.whole && need != feedAll {
 		from = min(ch.since, need)
@@ -519,12 +483,10 @@ func feedRefresh(follows int64, st requestState, stated bool, need int64) (map[s
 		}
 	}
 	var rows []Row
-	var logs []sessions.Call
 	if from != feedNone {
-		since, recsSince := time.Time{}, time.Time{}
+		since := time.Time{}
 		if from != feedAll {
 			since = time.Unix(0, from-int64(feedMargin))
-			recsSince = since.Add(-24 * time.Hour) // calls ending across since, as ledgerOfAt reads
 		}
 		readCleared() // the user's clears, which keepsRow leaves out
 		snapshot := st.snapshot
@@ -532,13 +494,8 @@ func feedRefresh(follows int64, st requestState, stated bool, need int64) (map[s
 			snapshot = readLogSnapshot()
 		}
 		var recs []Record
-		snapshot.visit(recsSince, func(r Record) { recs = append(recs, r) })
-		reader := LogCalls
-		if reader == nil {
-			reader = sessions.Calls
-		}
-		logs = reader(since)
-		rows, _, _, _ = ledgerWithShared(since, time.Time{}, Filter{}, recs, logs, sharedRecords(since))
+		snapshot.visit(since, func(r Record) { recs = append(recs, r) })
+		rows, _, _, _ = ledgerRows(since, time.Time{}, Filter{}, recs)
 	}
 	byID := make(map[string]*Row, len(rows))
 	seen := map[string]int{}
@@ -608,15 +565,7 @@ func feedRefresh(follows int64, st requestState, stated bool, need int64) (map[s
 			feed.byTime = append(feed.byTime[:cut], timed...)
 		}
 	}
-	switch {
-	case !stated:
-		feed.base = nil
-	case ch.whole:
-		feed.base = feedBaseOf(st, logs, rows)
-	default:
-		feed.base.moveTo(st, ch)
-		feed.base.noteActors(rows, from)
-	}
+	feed.base = &feedBase{root: st.root, meta: st.meta, snapshot: st.snapshot}
 	feed.scanned = st.key
 	feedPrune(now)
 	feed.memo = &feedMemo{at: time.Now(), rows: byID, from: from, next: -1}

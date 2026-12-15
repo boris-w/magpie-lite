@@ -188,7 +188,6 @@ func TestUserAgentFor(t *testing.T) {
 	}{
 		{"key", provider.Provider{Chat: "https://api.example.com/v1"}, pi},
 		{"key, as magpie", provider.Provider{Chat: "https://api.example.com/v1", MagpieUserAgent: true}, magpie},
-		{"account", provider.Provider{Chat: "https://api.z.ai/api/coding/paas/v4", Account: &provider.Account{Agent: "zcode"}}, magpie},
 		{"opencode", provider.Provider{Chat: "https://opencode.ai/zen/v1"}, magpie},
 		{"cline", provider.Provider{Preset: "clinepass", Chat: "https://api.cline.bot/api/v1"}, magpie},
 		{"kilo", provider.Provider{Preset: "kilo", Chat: "https://api.kilo.ai/api/gateway"}, magpie},
@@ -197,13 +196,6 @@ func TestUserAgentFor(t *testing.T) {
 		if got := userAgentFor(tt.p, pi); got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
-	}
-	// an account's own request headers are its signing's: stampUA leaves
-	// them as they are
-	h := http.Header{}
-	stampUA(t.Context(), provider.Provider{Account: &provider.Account{Agent: "zcode"}}, h)
-	if h.Get("User-Agent") != "" {
-		t.Errorf("an account's request was stamped %q", h.Get("User-Agent"))
 	}
 }
 

@@ -8,53 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"slices"
 	"testing"
-	"time"
 
-	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
-
-// Claude's cards can show Anthropic's A\ in the menu bar in place of
-// Claude's logo (settings.TrayAnthropicMark, qingnianxiaozhe on X): the
-// mark, a black glyph in the bar's colour, goes on Claude Code's card and a
-// plugin's with Claude's logo, and every other card keeps its own.
-func TestTrayAnthropicMark(t *testing.T) {
-	cards := append(trayCards(), provider.SubscriptionQuota{Provider: "anthropic-plugin", Name: "Anthropic", Icon: "claudecode-color",
-		Windows: []provider.QuotaWindow{{Name: "5-hour", Used: 3, Span: 5 * time.Hour}}})
-	cells, _, _ := trayUsageView(cards, time.Now(), false, false)
-	marked := trayAnthropic(cells)
-	if len(marked) != len(cells) {
-		t.Fatalf("%d cells, want %d", len(marked), len(cells))
-	}
-	for i, c := range marked {
-		claude := cells[i].Logo == "claude-color" || cells[i].Logo == "claudecode-color"
-		if claude != (i == 0 || i == len(cells)-1) {
-			t.Fatalf("cell %d's logo %q", i, cells[i].Logo)
-		}
-		if claude {
-			if !bytes.Equal(c.Icon, trayAnthropicMark) || !c.Mono {
-				t.Errorf("cell %d (%s): mono %v, %d bytes, not the A\\ mark", i, c.ID, c.Mono, len(c.Icon))
-			}
-		} else if !bytes.Equal(c.Icon, cells[i].Icon) || c.Mono != cells[i].Mono {
-			t.Errorf("cell %d (%s) lost its own logo", i, c.ID)
-		}
-		if c.ID != cells[i].ID || c.Letter != cells[i].Letter || !slices.Equal(c.Rows, cells[i].Rows) {
-			t.Errorf("cell %d changed beside its logo: %+v", i, c)
-		}
-		// the cells drawn with Claude's logo are left as they were
-		if claude && bytes.Equal(cells[i].Icon, trayAnthropicMark) {
-			t.Errorf("cell %d: the cells given were changed", i)
-		}
-	}
-	// without logos there is none to swap
-	for i, c := range trayAnthropic(trayPlain(cells)) {
-		if c.Icon != nil || c.Mono {
-			t.Errorf("plain cell %d got a logo", i)
-		}
-	}
-}
 
 // The mark is an SVG AppKit reads (the menu bar's NSImage) and the page
 // draws: well-formed, square, filled black, nothing fetched.

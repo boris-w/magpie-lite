@@ -102,15 +102,6 @@ func TestUsageAliasRefusesSelfAndLoops(t *testing.T) {
 	}
 }
 
-// A loop written into settings.json by hand counts each model under its
-// own id rather than spinning or picking one.
-func TestUsageAliasHandWrittenLoop(t *testing.T) {
-	a := UsageAliasIn(map[string]string{"x-model": "y-model", "y-model": "x-model", "p-model": "q-model", "self": "SELF"})
-	if a("x-model") != "x-model" || a("y-model") != "y-model" || a("p-model") != "q-model" || a("self") != "self" {
-		t.Fatal(a("x-model"), a("y-model"), a("p-model"), a("self"))
-	}
-}
-
 // A settings.json that can't be read is unknown, not "no aliases": usage
 // keeps the aliases last read, and nothing is written over the file.
 func TestUsageAliasUnreadSettings(t *testing.T) {

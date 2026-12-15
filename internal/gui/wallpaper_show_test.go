@@ -155,7 +155,7 @@ func TestWallOverlaysStayOpaque(t *testing.T) {
 			}
 		}
 	}
-	if found < 20 {
+	if found < 18 { // overlays in the retained pages
 		t.Fatalf("found only %d overlays: the stylesheets moved", found)
 	}
 }
@@ -213,7 +213,7 @@ func TestWallGroundsFollowThePicture(t *testing.T) {
 			}
 		}
 	}
-	if found < 7 {
+	if found < 6 { // ground rules in the retained pages
 		t.Fatalf("found only %d grounds: the stylesheets moved", found)
 	}
 }

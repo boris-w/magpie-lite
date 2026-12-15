@@ -215,38 +215,7 @@ func (p Provider) RateWindowsForModel(model string) []RateWindow {
 	return rateWindowsForModels(p.RateWindows, ids)
 }
 
-// RateAtModel is RateAt for the windows that apply to model.
-func RateAtModel(ws []RateWindow, model string, t time.Time) float64 {
-	return RateAt(RateWindowsForModel(ws, model), t)
-}
-
-// RateWindowsOf is the rate windows of the provider with id, or of the one
-// renamed from it, none for a provider not known: for a caller holding
-// a base price to read each call's time against (#2463).
-func RateWindowsOf(id string) []RateWindow {
-	p, ok := byIDOrWas(id)
-	if !ok {
-		return nil
-	}
-	return p.RateWindows
-}
-
-// RateWindowsForModelOf is RateWindowsOf narrowed to the model whose call is
-// priced, or none for an unknown provider.
-func RateWindowsForModelOf(id, model string) []RateWindow {
-	p, ok := byIDOrWas(id)
-	if !ok {
-		return nil
-	}
-	return p.RateWindowsForModel(model)
-}
-
 // RateAt is the rate the provider's windows bill at at t, 0 for none.
 func (p Provider) RateAt(t time.Time) float64 {
 	return RateAt(p.RateWindows, t)
-}
-
-// RateAtModel is the rate of p's windows that apply to model at t.
-func (p Provider) RateAtModel(model string, t time.Time) float64 {
-	return RateAt(p.RateWindowsForModel(model), t)
 }

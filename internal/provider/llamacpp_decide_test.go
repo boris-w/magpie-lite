@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -80,56 +79,6 @@ func TestLlamaCppSavedProviderGetsDecisionAPI(t *testing.T) {
 	}
 	if p, err := Find("llamacpp-2"); err != nil || p.Decide != "http://192.168.1.9:9931/v1" {
 		t.Fatalf("user's System One URL: %+v %v", p, err)
-	}
-}
-
-// The models llama-server marks as decision models are the provider's
-// decision models, kept out of the agents' chat models, and asked at
-// /v1/systemone.
-func TestLlamaCppDecisionModels(t *testing.T) {
-	detectHome(t)
-	base, asked := fakeLlamaCpp(t)
-	listed, err := listedLlamaCppDecide(llamaCppFixture(t, "llamacpp-decisions-models.json"))
-	if err != nil || len(listed) != 1 || listed[0].ID != "tinylaya" {
-		t.Fatalf("llama.cpp list parser: %+v %v", listed, err)
-	}
-	p := Provider{ID: "llamacpp", Name: "llama.cpp", Preset: "llamacpp", Chat: base + "/v1", Decide: base + "/v1"}
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.Fetch(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	found, err := Find("llamacpp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	p = *found
-	if !p.DecidesModel("tinylaya") || p.DecidesModel("chat-gguf") {
-		t.Fatalf("decision models: decision=%v chat=%v", p.DecidesModel("tinylaya"), p.DecidesModel("chat-gguf"))
-	}
-	if got := p.DecisionModels(); len(got) != 1 || got[0].ID != "tinylaya" || ListedWindow(got[0]) != 4096 {
-		t.Fatalf("listed decision models: %+v", got)
-	}
-	var deciders []string
-	for _, e := range Deciders() {
-		deciders = append(deciders, e.ID)
-	}
-	if !slices.Equal(deciders, []string{"llamacpp/tinylaya"}) {
-		t.Fatalf("deciders: %v", deciders)
-	}
-	var agents []string
-	for _, e := range providerEntries() {
-		agents = append(agents, e.Model)
-	}
-	if len(agents) != 0 {
-		t.Fatalf("agents' models: %v", agents)
-	}
-	if err := p.AskSystemOne(context.Background(), "tinylaya"); err != nil {
-		t.Fatal(err)
-	}
-	if got := asked(); !slices.Equal(got, []string{"tinylaya"}) {
-		t.Fatalf("System One requests: %v", got)
 	}
 }
 

@@ -62,7 +62,7 @@ var projectMarks = []string{"package.json", "pyproject.toml", "setup.py", "deno.
 // serverPlaces is where the code s runs is on this computer, as far as
 // its settings say: nothing for a server magpie serves itself.
 func serverPlaces(s *Server) []place {
-	if s.Remote() || s.Plugin != "" || s.Bridge != "" || ownCommand(s.Command) {
+	if s.Remote() || s.Bridge != "" || ownCommand(s.Command) {
 		return nil
 	}
 	if r, ok := skillscan.Runner(s.Command, s.Args); ok {
@@ -368,7 +368,7 @@ func uvCached(r skillscan.Run) (place, bool) {
 // scanServer is s's check: its settings, then the code it runs.
 func scanServer(s *Server) *skillscan.Report {
 	sc := skillscan.New()
-	if s.Plugin != "" || s.Bridge != "" {
+	if s.Bridge != "" {
 		return sc.Report()
 	}
 	sc.Put(skillscan.Server(skillscan.Config{Command: s.Command, Args: s.Args, Env: s.Env, URL: s.URL, Headers: s.Headers})...)
@@ -395,11 +395,11 @@ var serverMemo = struct {
 
 func serverStamp(s *Server) string {
 	b, _ := json.Marshal(struct {
-		C, U    string
-		A       []string
-		E, H    map[string]string
-		P, B, N string
-	}{s.Command, s.URL, s.Args, s.Env, s.Headers, s.Plugin, s.Bridge, s.Name})
+		C, U string
+		A    []string
+		E, H map[string]string
+		B, N string
+	}{s.Command, s.URL, s.Args, s.Env, s.Headers, s.Bridge, s.Name})
 	var st strings.Builder
 	st.Write(b)
 	for _, p := range serverPlaces(s) {

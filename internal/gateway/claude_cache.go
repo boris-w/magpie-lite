@@ -3,7 +3,6 @@ package gateway
 import (
 	"encoding/json"
 	"fmt"
-	"hash"
 	"net/http"
 	"strings"
 	"time"
@@ -28,7 +27,6 @@ type clientCache struct {
 	// the words with none of their marks (claudetui's userPieces), and
 	// keeps its own prompt caching (startRun): every mark but the tools'
 	// is dropped
-	pasted bool
 	// print: the run is claude -p though the interactive mode is on
 	// (Request.tuiRefused)
 	print bool
@@ -37,66 +35,8 @@ type clientCache struct {
 	report func()
 }
 
-// marksPrintAt is how much of a request's history its client's cache
-// marks keep before claude -p is cheaper than the interactive mode for it
-// (keptByPrint). The interactive mode is pasted the words with no marks,
-// and Claude Code marks only the end of what it is pasted, so a fresh run
-// writes everything after Claude Code's own prompt again, at 2x for an
-// hour's cache (about 0.1·S + 2·M a call, S its prompt and M the marked
-// history). -p is counted at about twice the five-hour allowance a token,
-// but keeps the client's marks, so a call reads what the last one wrote
-// and writes only what is new (about 2·(0.1·(S+M) + 2·D), D the new part).
-// With S ≈ 69K tokens and D ≈ 5K the two meet at M ≈ 15–20K tokens, about
-// 64KB of text (#5585, #5655).
-const marksPrintAt = 64 << 10
-
-// markedHistory is the bytes of req's messages up to the last part a
-// client's cache mark ends (Part.cache): what a run that keeps the marks
-// reads again instead of writing.
-func markedHistory(req *Request) int {
-	n, marked := 0, 0
-	for _, m := range req.Messages {
-		for _, p := range m.Parts {
-			n += len(p.Text) + len(p.Args) + len(p.Data)
-			if p.cache != "" {
-				marked = n
-			}
-		}
-	}
-	return marked
-}
-
-// keptByPrint is whether req runs as claude -p though the interactive
-// mode is on, for its client's cache marks: Claude Code's auto mode
-// classifier, asked afresh each call with the transcript so far, marking
-// more history than marksPrintAt. Pasted, each call wrote that history
-// again and read only Claude Code's own prompt (#5585, #5655); a
-// conversation's turns go on in their run, which keeps its own cache, and
-// stay in the interactive mode.
-func keptByPrint(req *Request) bool {
-	return req.clientCache != nil && autoModeClassifier(req) && markedHistory(req) >= marksPrintAt
-}
-
-// keptAsPrint reports whether the run is claude -p for the marks' sake.
-func (c *clientCache) keptAsPrint() bool {
-	return c != nil && c.kept
-}
-
 func wantsClientCache(r *http.Request, from provider.Protocol) bool {
 	return from == provider.Anthropic && r.Header.Get("X-Magpie-Cache-Marks") == "client"
-}
-
-// classifierClientCache reports whether a Messages body is Claude Code's
-// auto mode classifier carrying cache marks of its own. Desktop's
-// classifier marks its blocks but knows nothing of magpie's private header
-// (#3835): its marks are kept like an opted-in client's, validated as
-// theirs are. The bytes are looked at before the request is parsed, and
-// only a classifier-shaped body carrying a cache_control field is parsed
-// for its marks.
-func classifierClientCache(from provider.Protocol, body []byte) bool {
-	return from == provider.Anthropic &&
-		bodyHas(body, "cache_control") &&
-		autoModeClassifierAsk(body)
 }
 
 // selected reports the mapping as soon as run selection is known. Starting
@@ -106,7 +46,6 @@ func (c *clientCache) selected(fresh bool) {
 		return
 	}
 	c.fresh = fresh
-	c.pasted = claudeTUIOn() && !c.print
 	if c.report != nil {
 		c.report()
 	}
@@ -120,17 +59,6 @@ func cacheReportTry(hw *holdWriter, req *Request) {
 	if req != nil {
 		hw.alive.cacheReportUntil = time.Now().Add(2 * time.Second)
 		cacheDropped(hw, req)
-	}
-}
-
-func cacheReportReady(w http.ResponseWriter, req *Request) {
-	cacheDropped(w, req)
-	if hw, ok := w.(*holdWriter); ok {
-		hw.mu.Lock()
-		if hw.alive != nil {
-			hw.alive.cacheReportUntil = time.Time{}
-		}
-		hw.mu.Unlock()
 	}
 }
 
@@ -210,20 +138,6 @@ func askedCacheTTL(a *aRequest) (ttl string, bare bool) {
 	return ttl, ttl == "5m" && named == ""
 }
 
-// bareMarksNoPick reports whether req's marks ask five minutes only by
-// naming no ttl, from a client whose marks say no pick by that: one that
-// isn't Claude Code and didn't opt in to place its own (X-Magpie-Cache-
-// Marks). Claude Code names a ttl only for an hour, so its bare marks may
-// be its user's 5m pick (Linka); another client's are the API's default,
-// written by whoever wrote the client, and its run keeps Claude Code's own
-// subscription default, an hour, or this computer's pick (claudeRunTTL).
-// freebattle (#8260, wingxcn on X): a desktop assistant's
-// {"type":"ephemeral"} gave every run CLAUDE_CODE_PROMPT_CACHE_TTL=5m, and
-// a chat paused past five minutes wrote its whole prompt again.
-func bareMarksNoPick(r *http.Request, req *Request) bool {
-	return req.bareTTL && req.clientCache == nil && !claudeCodeAsks(r) && callerOf(r).agent != "claude"
-}
-
 func renderedCacheBlock(b aBlock) bool {
 	switch b.Type {
 	case "text":
@@ -249,19 +163,6 @@ func partMark(ttl string) map[string]string {
 		return nil
 	}
 	return cacheMark(ttl)
-}
-
-func shorterTTL(a, b string) string {
-	if a == "" {
-		return b
-	}
-	if b == "" {
-		return a
-	}
-	if a == "5m" || b == "5m" {
-		return "5m"
-	}
-	return "1h"
 }
 
 // readClientCache validates the request in Anthropic's tools, system,
@@ -357,19 +258,6 @@ func readClientCache(a aRequest) (*clientCache, error) {
 	return c, nil
 }
 
-// cacheIdentity adds no bytes for ordinary requests, preserving their keys.
-func cacheIdentity(h hash.Hash, req *Request) {
-	if c := req.clientCache; c != nil {
-		fmt.Fprintf(h, "\x00client-cache:%v", c.system)
-	}
-	// a run started with the caller's instructions as its system prompt
-	// was never told Claude Code's, and one started with Claude Code's has
-	// them in its first message: neither goes on with the other's turns
-	if req.leanPrompt {
-		fmt.Fprint(h, "\x00lean-prompt")
-	}
-}
-
 func cacheDropped(w http.ResponseWriter, req *Request) {
 	c := req.clientCache
 	if c == nil {
@@ -382,12 +270,6 @@ func cacheDropped(w http.ResponseWriter, req *Request) {
 	system, messages := c.droppedSystem, c.messages
 	if c.fresh {
 		messages = c.droppedMessages
-	}
-	if c.pasted {
-		system, messages = c.systemMarks, c.messages
-		if c.tail != "" {
-			messages++
-		}
 	}
 	if system > 0 {
 		fields = append(fields, fmt.Sprintf("system:%d", system))
@@ -403,44 +285,4 @@ func cacheDropped(w http.ResponseWriter, req *Request) {
 			w.Header().Set("X-Magpie-Cache-Marks-Dropped", value)
 		}
 	}
-}
-
-// cachePrefix is immutable after launch and survives shelving. A new tail
-// must fit the marks already stored in Claude Code's first user message.
-type cachePrefix struct {
-	count int
-	floor string
-	// ttl is how long the run's Claude Code keeps its cache, as its
-	// first message's marks (claudeRunTTL); "" is a session saved before
-	// it was kept, an hour's
-	ttl string
-}
-
-func (p cachePrefix) runTTL() string {
-	if p.ttl == "" {
-		return "1h"
-	}
-	return p.ttl
-}
-
-func (p cachePrefix) accepts(tail string) bool {
-	return tail == "" || (p.count < 4 && !(p.floor == "5m" && tail == "1h"))
-}
-
-func (r *Request) cacheTail() string {
-	if r.clientCache != nil {
-		return r.clientCache.tail
-	}
-	return ""
-}
-
-func promptCachePrefix(blocks []map[string]any) cachePrefix {
-	var p cachePrefix
-	for _, b := range blocks {
-		if cc, ok := b["cache_control"].(map[string]string); ok {
-			p.count++
-			p.floor = shorterTTL(p.floor, cacheTTL(cc))
-		}
-	}
-	return p
 }

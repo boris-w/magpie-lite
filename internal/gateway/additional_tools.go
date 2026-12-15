@@ -106,10 +106,7 @@ func liteKept(p provider.Provider, to provider.Protocol, codex bool, model strin
 	if to != provider.Responses {
 		return false
 	}
-	return p.Account != nil && p.Account.Agent == "codex" ||
-		strings.HasSuffix(p.VendorHost(), "openai.com") ||
-		p.CodexAsSent && p.Account == nil && codex ||
-		p.IsRemoteMagpie() && codexModel(model)
+	return strings.HasSuffix(p.Host(), "openai.com") || p.CodexAsSent && codex || p.IsRemoteMagpie() && codexModel(model)
 }
 
 // codexModel is a magpie's ChatGPT account model: one named codex/<model>,

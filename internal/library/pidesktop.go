@@ -41,33 +41,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yetone/magpie/internal/appdir"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
 )
-
-// piDesktopAgentsDir is PI-Desktop's user-wide folder for the home folder
-// h, or why it isn't known: a relative $PI_DESKTOP_AGENTS_DIR is read from
-// wherever PI-Desktop was started.
-func piDesktopAgentsDir(h string) (string, error) {
-	env := appdir.Getenv("PI_DESKTOP_AGENTS_DIR")
-	if env == "" {
-		env = os.Getenv("PI_DESKTOP_AGENTS_DIR")
-	}
-	if d := strings.TrimSpace(env); d != "" {
-		if !filepath.IsAbs(d) {
-			return "", fmt.Errorf("PI_DESKTOP_AGENTS_DIR is a relative folder (%s), which PI-Desktop resolves from where it was started", d)
-		}
-		return filepath.Clean(d), nil
-	}
-	return filepath.Join(h, ".agents"), nil
-}
 
 // piDesktopIDRe is an id PI-Desktop reads a server by (valid_id).
 var piDesktopIDRe = lazyre.New(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
@@ -253,4 +236,21 @@ func piDesktopDel(dir, name string) error {
 		return err
 	}
 	return nil
+}
+
+// piDesktopAgentsDir is PI-Desktop's user-wide folder for the home folder
+// h, or why it isn't known: a relative $PI_DESKTOP_AGENTS_DIR is read from
+// wherever PI-Desktop was started.
+func piDesktopAgentsDir(h string) (string, error) {
+	env := appdir.Getenv("PI_DESKTOP_AGENTS_DIR")
+	if env == "" {
+		env = os.Getenv("PI_DESKTOP_AGENTS_DIR")
+	}
+	if d := strings.TrimSpace(env); d != "" {
+		if !filepath.IsAbs(d) {
+			return "", fmt.Errorf("PI_DESKTOP_AGENTS_DIR is a relative folder (%s), which PI-Desktop resolves from where it was started", d)
+		}
+		return filepath.Clean(d), nil
+	}
+	return filepath.Join(h, ".agents"), nil
 }

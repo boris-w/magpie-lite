@@ -1,17 +1,3 @@
-// Settings › General › Advanced, drawn by app.js's renderSettings through
-// modDraw, so it weighs nothing on the core.
-
-// the Settings row's name says enough on its own (1ooogle on X): a line
-// under Provider in model names only for an agent it changes nothing in
-window.sayNoNamesInSettings = function sayNoNamesInSettings() {
-  const who = $("#plainNamesSegs").parentElement.querySelector(".who"), said = noNamesSaid();
-  who.querySelector(".no-names")?.remove();
-  if (said) who.append(el("div", "sub no-names", said));
-};
-
-// The fallback font (oceanpku on X): a family drawn after the chosen ones,
-// for the glyphs they lack, a Nerd Font's icons in a session's title,
-// while CJK keeps its own font (fonts.js). One family for both stacks,
 // picked from the same list as Interface font; none by default.
 window.drawFallbackFont = function drawFallbackFont(s) {
   const row = $("#fallbackFontRow"), pick = row.querySelector(".pick");
@@ -37,7 +23,6 @@ window.drawFallbackFont = function drawFallbackFont(s) {
 };
 
 window.drawGeneralMore = function drawGeneralMore(s, keep) {
-  sayNoNamesInSettings();
   // Linux's app alone: whether WebKitGTK draws on the GPU, read at the
   // next start (webkit_linux.go; ZDegress on X). Unchosen it follows
   // magpie's pick, and a choice equal to it is saved as none, so a
@@ -63,32 +48,8 @@ window.drawGeneralMore = function drawGeneralMore(s, keep) {
     writingPrefs(api("settings/open-window", { on }))
       .then((ns) => { prefs = state.settings = ns; renderSettings(); })
       .catch(settingsErr)));
-  // Model IDs as names (#8645): the agents' lists name each model by the
-  // id it is asked for by, "openai/sol", a name the user gave as they
-  // wrote it (provider.SuffixID). It is set over Provider in model names,
-  // which keeps its choice for when this is off again, and a pick there
-  // turns this off. Gone with that row in gateway mode.
-  const ids = suffixMode(s) === "id";
-  $("#idNamesRow").hidden = gatewayMode;
-  $("#idNamesSegs").replaceChildren(segsOO(ids, (on) =>
-    writingPrefs(api("settings/plain-names", { mode: on ? "id" : suffixMode({ ...s, idNames: false, providerFirst: false }) }))
-      .then((ns) => { prefs = state.settings = ns; renderSettings(); redrawSuffix(); })
-      .catch(settingsErr)));
-  // Provider before model names (Sinian__ on X): "DeepSeek · DeepSeek V4",
-  // so an agent's picker sorting by name keeps each provider's together
-  // (provider.SuffixFirst); set over Provider in model names as IDs are,
-  // and the two turn each other off
-  const first = suffixMode(s) === "first";
-  $("#firstNamesRow").hidden = gatewayMode;
-  $("#firstNamesSegs").replaceChildren(segsOO(first, (on) =>
-    writingPrefs(api("settings/plain-names", { mode: on ? "first" : suffixMode({ ...s, idNames: false, providerFirst: false }) }))
-      .then((ns) => { prefs = state.settings = ns; renderSettings(); redrawSuffix(); })
-      .catch(settingsErr)));
-  // Savings on group cards: the line under each routing group's Tokens
-  // row, what its last 7 days saved, on its own, the page's panel and the
-  // small cards kept (chen, 12-07); the line's right-click Hide this line
   // turns it off and says to come here. Routing savings Off hides it too
-  const groupsOff = !!s.noGroupSavings && !featuresOff.has("routing") && !featuresOff.has("groups");
+  const groupsOff = !!s.noGroupSavings;
   $("#groupSavingsSegs").replaceChildren(segsOO(!groupsOff, (on) =>
     writingPrefs(api("settings/savings", { groups: on }))
       .then((ns) => { prefs = state.settings = ns; renderSettings(); window.routingSavedShown?.(); })
@@ -96,7 +57,7 @@ window.drawGeneralMore = function drawGeneralMore(s, keep) {
   // Tokens on group cards: every routing group's Tokens row (chen on
   // Discord, 12-09); the row's right-click Hide this line turns it off
   // and says to come here
-  const tokensOff = !!s.noGroupTokens && !featuresOff.has("routing") && !featuresOff.has("groups");
+  const tokensOff = !!s.noGroupTokens;
   $("#groupTokensSegs").replaceChildren(segsOO(!tokensOff, (on) =>
     writingPrefs(api("settings/group-tokens", { on }))
       .then((ns) => { prefs = state.settings = ns; renderSettings(); window.routingSavedShown?.(); })
@@ -104,5 +65,5 @@ window.drawGeneralMore = function drawGeneralMore(s, keep) {
   // the fallback font's row is in every mode, so the fold is too
   const fallback = drawFallbackFont(s);
   $("#generalMore").hidden = false;
-  if (((ids || first) && !gatewayMode) || fallback || groupsOff || tokensOff || tray) $("#generalMore").open = true;
+  if (fallback || groupsOff || tokensOff || tray) $("#generalMore").open = true;
 };

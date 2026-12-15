@@ -37,7 +37,7 @@ func (p Provider) KeyPriceRate(keyID string) (rate float64, own bool) {
 // provider's top-up rate and the key's factor, when it has a top-up rate
 // and a rate was read.
 func (p Provider) readKeyPriceRate(keyID string) (float64, bool) {
-	if p.TopUpRate <= 0 || p.Account != nil || keyID == "" {
+	if p.TopUpRate <= 0 || keyID == "" {
 		return 0, false
 	}
 	g, ok := readKeyRate(p.ID, keyID)
@@ -83,9 +83,7 @@ func SetKeyRateFactor(id, ref string, f *float64) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return fmt.Errorf("%s is a subscription: a factor is for an API key's read rate", p.Name)
-	}
+
 	r, ok := p.accountRef(ref)
 	if !ok {
 		return fmt.Errorf("%s has no key %q", p.Name, ref)
@@ -203,9 +201,7 @@ func SetKeyPriceRate(id, ref string, rate *float64) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return fmt.Errorf("%s is a subscription: a price rate of its own is for an API key (the provider's is in its editor)", p.Name)
-	}
+
 	r, ok := p.accountRef(ref)
 	if !ok {
 		return fmt.Errorf("%s has no key %q", p.Name, ref)

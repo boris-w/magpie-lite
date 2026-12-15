@@ -16,10 +16,8 @@ import (
 var errPanelKeyFailed = errors.New("magpie couldn't take this shortcut")
 
 // startPanelKey binds the saved shortcut once the app has started, and
-// has Settings bind each one recorded after. A magpie this one took over
-// from (before, its pid) may hold it until it has quit: refused, it is
-// tried again then.
-func (h *host) startPanelKey(before int) {
+// has Settings bind each one recorded after.
+func (h *host) startPanelKey() {
 	onPanelShortcut = h.bindPanelKey
 	go func() {
 		<-h.ready
@@ -27,12 +25,7 @@ func (h *host) startPanelKey(before int) {
 		if s == "" || !panelKeysState().Can {
 			return
 		}
-		if h.bindPanelKey(s) != nil && before != 0 {
-			awaitExit(before, handedOffWait)
-			if settings.Shared().PanelShortcut == s {
-				_ = h.bindPanelKey(s)
-			}
-		}
+		_ = h.bindPanelKey(s)
 	}()
 }
 
@@ -68,17 +61,6 @@ func (h *host) bindPanelKey(s string) error {
 	}
 	panelKeyTaken.Store("")
 	return nil
-}
-
-// dropPanelKey lets the shortcut go, for a Mac's magpie leaving the menu
-// bar to the version it handed over to.
-func (h *host) dropPanelKey() {
-	h.keyMu.Lock()
-	defer h.keyMu.Unlock()
-	if h.panelKey != "" {
-		_ = h.app.GlobalShortcut.Unregister(h.panelKey)
-		h.panelKey = ""
-	}
 }
 
 // panelKeyPressed opens the quick panel, or closes it, as a click on the

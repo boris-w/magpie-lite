@@ -103,34 +103,6 @@ func TestGroupEntriesBuiltOnceWhileHeld(t *testing.T) {
 	}
 }
 
-// Each group's members (membersIn) asked whether the user disabled them,
-// and that parsed settings.json each time: a catalog of found groups
-// parsed it once a group, on each of the several looks a request makes.
-func TestGroupLooksParseNoSettingsPerGroupWhileHeld(t *testing.T) {
-	groupHeldFixture(t)
-	release := Hold()
-	defer release()
-	Served() // the first look builds what is held
-	const looks = 50
-	before := settings.Parses()
-	for range looks {
-		Served()
-		Groups()
-		if _, _, ok := FindGroup(GroupPrefix + "g4"); !ok {
-			t.Fatal("no group g4")
-		}
-	}
-	if n := settings.Parses() - before; n >= looks {
-		t.Fatalf("settings.json parsed %d times in %d looks at the groups under one Hold", n, looks)
-	}
-	// and a model disabled is still left out
-	for _, e := range Served() {
-		if e.ID == "p11/m9" {
-			t.Fatal("a disabled model was served")
-		}
-	}
-}
-
 // BenchmarkGroupEntries is the groups' entries of a catalog of 30
 // providers serving the same 60 models (60 groups magpie finds, of 30
 // members each), built afresh: what each request built several times.

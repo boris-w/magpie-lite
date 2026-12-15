@@ -3,6 +3,7 @@ package gui
 import (
 	"errors"
 	"fmt"
+	"github.com/yetone/magpie/internal/gateway"
 	"io/fs"
 	"net/http"
 	"os"
@@ -73,7 +74,7 @@ func repairConfig(prompt bool) error {
 			}
 			q := update.ShellQuote(b)
 			script := fmt.Sprintf("chown %s%d:%d %s && chmod u+rwx %s", recurse, os.Getuid(), os.Getgid(), q, q)
-			if !prompt || !canElevate() {
+			if !prompt || !update.CanElevate() || gateway.InContainer() {
 				return fmt.Errorf("%s belongs to another user, and no administrator prompt can be shown here: run `sudo %s` in a terminal", b, script)
 			}
 			if err := asAdmin("magpie needs "+b+" to be yours again to save its settings.", script); err != nil {

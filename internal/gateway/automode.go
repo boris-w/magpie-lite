@@ -99,47 +99,8 @@ func AutoModeReviewed(p provider.Provider, model string) bool {
 	if provider.HostOf(p.Base(provider.Anthropic)) == "api.anthropic.com" {
 		return true
 	}
-	if p.Account != nil {
-		return p.Account.Agent == "claude"
-	}
+
 	return anthropicModel.MatchString(model)
-}
-
-// AutoModeReviewable reports whether Claude Code, asking for model at p
-// through magpie, can have its actions reviewed: AutoModeReviewed, on a
-// route that reaches the Messages API. A Claude model p serves only on
-// Chat or Responses (a relay with no Anthropic endpoint, or one the user
-// set to be asked on another API) is asked translated, and a translation
-// carries neither the safeguards nor their results (nexnull on Discord).
-// The agent's wiring asks this before a request is made; serverReview,
-// on the Messages route already, asks AutoModeReviewed.
-func AutoModeReviewable(p provider.Provider, model string) bool {
-	if !AutoModeReviewed(p, model) {
-		return false
-	}
-	if p.Account != nil {
-		return true // the Claude subscription, through Claude Code's own binary
-	}
-	if p.Base(provider.Anthropic) == "" {
-		return false
-	}
-	apis := p.APIs(model)
-	return apis == nil || slices.Contains(apis, provider.Anthropic)
-}
-
-// AutoModeAnswered reports whether Claude Code, asking for model at p
-// through magpie, surely gets the review's results back: AutoModeReviewable
-// on Anthropic's own API, or on the Claude subscription. A relay in front
-// of Anthropic is sent the safeguards (AutoModeReviewed) but may drop the
-// results, which 2.1.322 with its telemetry off reads as no check at all.
-func AutoModeAnswered(p provider.Provider, model string) bool {
-	if !AutoModeReviewable(p, model) {
-		return false
-	}
-	if p.Account != nil {
-		return p.Account.Agent == "claude"
-	}
-	return provider.HostOf(p.Base(provider.Anthropic)) == "api.anthropic.com"
 }
 
 // classifierRoom is what a model that reasons is given on top of the
@@ -161,17 +122,6 @@ func autoModeClassifier(req *Request) bool {
 			if p.Kind == Text && strings.HasPrefix(strings.TrimSpace(p.Text), "<transcript>") {
 				return true
 			}
-		}
-	}
-	return false
-}
-
-// hasReply reports whether msgs hold a reply: without one, a request is
-// a one-off ask however many user messages it comes in.
-func hasReply(msgs []Message) bool {
-	for _, m := range msgs {
-		if m.Role == "assistant" {
-			return true
 		}
 	}
 	return false

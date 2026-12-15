@@ -40,34 +40,3 @@ func TestCostInByProvider(t *testing.T) {
 		t.Fatal("bad total currency accepted")
 	}
 }
-
-// The menu bar's currency is set apart from the totals' (onkashiko on X):
-// unset it follows them, set it is its own, and it stays on this computer.
-func TestTrayCostIn(t *testing.T) {
-	for _, c := range []struct {
-		s    Settings
-		want string
-	}{
-		{Settings{}, "usd"},
-		{Settings{Currency: "cny"}, "cny"},
-		{Settings{Currency: CurrencyByProvider, TotalCurrency: "cny"}, "cny"},
-		{Settings{Currency: "cny", TrayCurrency: "usd"}, "usd"},
-		{Settings{Currency: "usd", TrayCurrency: "cny"}, "cny"},
-		{Settings{Currency: CurrencyByProvider, TotalCurrency: "usd", TrayCurrency: "cny"}, "cny"},
-	} {
-		if got := c.s.TrayCostIn(); got != c.want {
-			t.Errorf("currency %q, totals %q, menu bar %q: TrayCostIn() = %s, want %s", c.s.Currency, c.s.TotalCurrency, c.s.TrayCurrency, got, c.want)
-		}
-	}
-	if Save(Settings{TrayCurrency: "eur"}) == nil {
-		t.Fatal("bad menu bar currency accepted")
-	}
-	if Save(Settings{TrayCurrency: "provider"}) == nil {
-		t.Fatal("menu bar by provider accepted: its total has no one provider")
-	}
-	from := Settings{TrayCurrency: "usd"}
-	from.KeepOwn(Settings{TrayCurrency: "cny"})
-	if from.TrayCurrency != "cny" {
-		t.Fatalf("a synced file's menu bar currency replaced this computer's: %q", from.TrayCurrency)
-	}
-}

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
-	"github.com/yetone/magpie/internal/provider"
 )
 
 func reportedHome(t *testing.T) {
@@ -72,7 +71,7 @@ func TestIngestReported(t *testing.T) {
 
 	priced := (1e6*4 + 1e5*20 + 1e6*0.2) / 1e6
 	page := QueryPage(All, Filter{}, 0, 50)
-	if page.Total != 5 || page.Reported.Calls != 4 || page.Through.Calls != 1 || page.Direct.Calls != 0 {
+	if page.Total != 5 || page.Reported.Calls != 4 || page.Through.Calls != 1 {
 		t.Fatalf("total %d, reported %+v, through %+v", page.Total, page.Reported, page.Through)
 	}
 	byRID := map[string]Row{}
@@ -165,56 +164,5 @@ func TestIngestReportedConcurrent(t *testing.T) {
 			t.Fatal("written twice:", r.RequestID)
 		}
 		seen[r.RequestID] = true
-	}
-}
-
-// What apps report (#1874), backfilled or not, is shown on the Usage page
-// and nowhere that acts on live traffic: not as a gateway session, not in
-// what a session was routed to, not in a subscription window's holds, and a
-// backfill reaching back doesn't make the log reach back to a window's start.
-func TestReportedTouchesNothingLive(t *testing.T) {
-	reportedHome(t)
-	now := time.Now()
-	gw := Record{Time: now.Add(-time.Hour), Agent: "claude", Provider: "claude", ProviderAccount: "dee@example.com", Model: "claude-opus-5-5", Input: 100, Output: 100, Status: 200, Session: "s-gw"}
-	Append(gw)
-	if took, err := IngestReported([]Record{
-		{Time: now.Add(-30 * 24 * time.Hour), Agent: "claude", Provider: "claude", Model: "claude-opus-5-5", Input: 9000, Output: 9000, Status: 200, RequestID: "old", Session: "s-rep"},
-		{Time: now.Add(-2 * time.Hour), Agent: "claude", Provider: "claude", Model: "claude-opus-5-5", Input: 9000, Output: 9000, Status: 200, RequestID: "new", Session: "s-rep"},
-	}); err != nil || fmt.Sprint(took) != "[true true]" {
-		t.Fatal(took, err)
-	}
-	// a row that says it was reported and names an account, as an older or
-	// hand-made line might
-	Append(Record{Time: now.Add(-3 * time.Hour), Agent: "claude", Provider: "claude", ProviderAccount: "dee@example.com", Model: "claude-opus-5-5", Input: 9000, Output: 9000, Status: 200, RequestID: "acct", Source: SourceReported})
-
-	s := readLogSnapshot()
-	if math.Abs(s.firstOwn.Sub(gw.Time).Seconds()) > 1e-3 {
-		t.Fatalf("the log's own first call %v, want %v", s.firstOwn, gw.Time)
-	}
-	if s.first.After(now.Add(-29 * 24 * time.Hour)) {
-		t.Fatalf("the chart's first call %v is after the backfill", s.first)
-	}
-	for _, g := range GatewaySessions(time.Time{}, nil) {
-		if g.ID == "s-rep" {
-			t.Fatalf("a reported session is a gateway session: %+v", g)
-		}
-	}
-	if v := Vias(time.Time{}).Of("claude|s-rep"); len(v) != 0 {
-		t.Fatalf("a reported session was routed: %+v", v)
-	}
-	if !(Record{Source: SourceReported}).IsReported() || (Record{}).IsReported() {
-		t.Fatal("IsReported")
-	}
-	reset := now.Add(3 * 24 * time.Hour)
-	qs := []provider.SubscriptionQuota{{Provider: "claude", User: "dee@example.com", Windows: []provider.QuotaWindow{
-		{Name: "7 days", Used: 40, ResetsAt: &reset, Span: 7 * 24 * time.Hour}}}}
-	if h := WithWindowHolds(qs, now)[0].Windows[0].Holds; h != nil {
-		t.Fatalf("the gateway's log began an hour ago, and the week was reckoned: %+v", h)
-	}
-	// with the gateway's own log reaching back, the week counts its call only
-	Append(Record{Time: now.Add(-20 * 24 * time.Hour), Agent: "claude", Provider: "claude", Model: "claude-opus-5-5", Input: 1, Output: 1, Status: 200})
-	h := WithWindowHolds(qs, now)[0].Windows[0].Holds
-	if h == nil || h.Routed.Calls != 1 || h.Routed.Tokens != 200 {
-		t.Fatalf("the week holds %+v, want the gateway's one call", h)
 	}
 }

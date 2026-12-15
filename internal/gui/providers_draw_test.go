@@ -30,7 +30,7 @@ func TestProviderInfoListsImageModels(t *testing.T) {
 	if _, err := p.Fetch(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	j := providerInfo(p, nil)
+	j := providerInfo(p)
 	if got := strings.Join(j.DrawIDs, ","); got != "gpt-image-2,flux-kontext-pro" || j.Draws != 2 || j.DrawPicks {
 		t.Fatalf("drawIds %q draws %d, vendor picks %v", got, j.Draws, j.DrawPicks)
 	}
@@ -64,7 +64,7 @@ func TestProviderInfoExcludesHiddenImageModelsFromDraws(t *testing.T) {
 	if _, err := p.Fetch(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	j := providerInfo(p, nil)
+	j := providerInfo(p)
 	if got := strings.Join(j.DrawIDs, ","); got != "gpt-image-2,flux-kontext-pro" || j.Draws != 1 || strings.Join(j.HiddenDrawers, ",") != "flux-kontext-pro" {
 		t.Fatalf("one hidden: drawIds %q draws %d hidden %v", got, j.Draws, j.HiddenDrawers)
 	}
@@ -73,7 +73,7 @@ func TestProviderInfoExcludesHiddenImageModelsFromDraws(t *testing.T) {
 	if err := provider.Save(p); err != nil {
 		t.Fatal(err)
 	}
-	j = providerInfo(p, nil)
+	j = providerInfo(p)
 	if got := strings.Join(j.DrawIDs, ","); got != "gpt-image-2,flux-kontext-pro" || j.Draws != 0 || len(j.HiddenDrawers) != 2 {
 		t.Fatalf("all hidden: drawIds %q draws %d hidden %v", got, j.Draws, j.HiddenDrawers)
 	}
@@ -85,16 +85,4 @@ func TestProviderInfoExcludesHiddenImageModelsFromDraws(t *testing.T) {
 		t.Fatalf("all hidden: json still carries draws: %s", raw)
 	}
 
-	// ChatGPT (vendor-picked drawer): unticking its image model drops Draws
-	// to 0 while DrawPicks stays true for the editor's image-model note.
-	cg := provider.Provider{
-		ID: "openai", Name: "ChatGPT", Preset: "openai",
-		Responses: "https://chatgpt.com/backend-api/codex",
-		Account:   &provider.Account{Agent: "codex", User: "u@example.com"},
-		NoModels:  true, HiddenDrawers: []string{"gpt-image-2"},
-	}
-	j = providerInfo(cg, nil)
-	if len(j.DrawIDs) == 0 || j.Draws != 0 || !j.DrawPicks || len(j.HiddenDrawers) != len(j.DrawIDs) {
-		t.Fatalf("chatgpt hidden: drawIds %v draws %d drawPicks %v hidden %v", j.DrawIDs, j.Draws, j.DrawPicks, j.HiddenDrawers)
-	}
 }

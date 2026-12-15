@@ -2,14 +2,8 @@ package gateway
 
 import (
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
-
-	"github.com/yetone/magpie/internal/usage"
 )
 
 // codemodeStart is how the reporter's calls began (我只会玩单机 on
@@ -148,118 +142,6 @@ func TestLoopGuardLeavesRealArgumentsAlone(t *testing.T) {
 			}
 		}
 	}
-}
-
-// The reporter's route: Pi on /v1/responses, gpt on a Codex account,
-// the ChatGPT backend writing codemode's arguments into blank space. The
-// agent gets the call so far and then the stream's error, which says
-// what happened, within argsBlankMost of the blank space and a read
-// more; the backend's request is let go; nothing rests; usage keeps it
-// as reply_loop. Before, the reply ran on for millions of characters
-// until the agent gave up (499).
-func TestBlankArgumentsEndTheReply(t *testing.T) {
-	for _, custom := range []bool{false, true} {
-		name := "function"
-		if custom {
-			name = "custom"
-		}
-		t.Run(name, func(t *testing.T) {
-			var sent atomic.Int64
-			letGo := make(chan bool, 1)
-			codexUpstreamAt(t, func(w http.ResponseWriter, r *http.Request) {
-				flusher := w.(http.Flusher)
-				send := func(s string) bool {
-					if _, err := w.Write([]byte(s)); err != nil {
-						return false
-					}
-					flusher.Flush()
-					return r.Context().Err() == nil
-				}
-				item := `{"type":"function_call","id":"fc_1","call_id":"call_1","name":"codemode","arguments":""}`
-				ev := blankEvents["responses function"]
-				lead := argsText("responses function", codemodeStart)
-				if custom {
-					item = `{"type":"custom_tool_call","id":"ctc_1","call_id":"call_1","name":"codemode","input":""}`
-					ev = blankEvents["responses custom"]
-					lead = codemodeStart
-				}
-				send(`data: {"type":"response.created","response":{"id":"r1","model":"gpt-6.1-sol"}}` + "\n\n")
-				send(`data: {"type":"response.output_item.added","output_index":1,"item":` + item + `}` + "\n\n")
-				send(ev(lead))
-				// at most 4 million characters, past the reporter's
-				for i := 0; sent.Load() < 4<<20; i++ {
-					p := blankPiece(i)
-					if !custom {
-						b, _ := json.Marshal(p)
-						p = string(b[1 : len(b)-1])
-					}
-					sent.Add(int64(len(p)))
-					if !send(ev(p)) {
-						letGo <- true
-						return
-					}
-				}
-				letGo <- false
-			})
-			server := httptest.NewServer(New().Handler())
-			t.Cleanup(server.Close)
-			got := askStream(t, server.URL+"/v1/responses", `{"model":"codex/gpt-6.1-sol","stream":true,"input":"list the files","tools":[{"type":"function","name":"codemode","parameters":{"type":"object","properties":{"code":{"type":"string"}}}}]}`)
-			if !strings.Contains(got, `"type":"response.failed"`) || !strings.Contains(got, "stuck writing blank space") || strings.Contains(got, `"type":"response.completed"`) {
-				t.Fatalf("the stream doesn't end with the guard's error:\n%s", got[max(len(got)-1500, 0):])
-			}
-			if !strings.Contains(got, "tools.read") {
-				t.Fatal("the call's code before the blank space didn't reach the agent")
-			}
-			select {
-			case gone := <-letGo:
-				if !gone {
-					t.Fatalf("the backend's request was not let go (%d characters sent)", sent.Load())
-				}
-			case <-time.After(30 * time.Second):
-				t.Fatal("the backend's request was not let go")
-			}
-			// what reached the agent of the blank space is argsBlankMost
-			// and at most one read of the backend's stream more, however
-			// far the backend got ahead of the gateway (#1443)
-			if n := blankSent(t, got); n < argsBlankMost-1 || n > argsBlankMost+(64<<10) {
-				t.Fatalf("%d characters of blank space reached the agent", n)
-			}
-			restingUntil.Lock()
-			rests := len(restingUntil.m)
-			restingUntil.Unlock()
-			if rests != 0 {
-				t.Fatal("an account rests for its model's blank space")
-			}
-			var rec usage.Record
-			for i := 0; i < 50; i++ {
-				if recs := usage.Load(time.Time{}); len(recs) > 0 {
-					rec = recs[len(recs)-1]
-					break
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
-			if rec.ErrType != loopErrType || !strings.Contains(rec.Error, "blank space") {
-				t.Fatalf("usage record %+v", rec)
-			}
-		})
-	}
-}
-
-// blankSent counts the blank characters in the arguments the agent got.
-func blankSent(t *testing.T, got string) int {
-	t.Helper()
-	// a JSON string's escapes of blank space are one character each
-	unescape := strings.NewReplacer(`\n`, "\n", `\t`, "\t", `\r`, "\r")
-	n := 0
-	for _, ev := range strings.Split(got, "\n\n") {
-		_, _, args, _ := eventSays([]byte(ev + "\n\n"))
-		for _, c := range unescape.Replace(args) {
-			if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
-				n++
-			}
-		}
-	}
-	return n
 }
 
 // The notice is told apart from an upstream's error in every language, as

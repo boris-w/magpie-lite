@@ -1,3 +1,11 @@
+const MASK_SECRET_KINDS = ["API_KEY", "PRIVATE_KEY", "TOKEN", "PASSWORD", "SECRET"];
+const MASK_PERSONAL_KINDS = ["EMAIL", "PHONE", "ID_CARD", "BANK_CARD", "PERSON", "ADDRESS", "ACCOUNT", "SSN", "PASSPORT", "IBAN", "BIRTHDAY", "MAC", "SERIAL", "USERNAME", "HOSTNAME", "IP", "BUCKET"];
+const MASK_ACT_SUB = {
+  mask: "Goes to the vendor as a placeholder, and comes back as it was",
+  warn: "Goes to the vendor as written, and is recorded below",
+  block: "The request is held back: nothing is sent, and the agent is told why",
+};
+
 // Settings › Privacy's Instead of masking, send to, and Masked words and
 // Never mask as lists, Masked words as dots until Show (the redact
 // plugin's part of Settings). Run after app.js, whose helpers it shares
@@ -28,7 +36,7 @@ function redactRouteRow(s) {
   if (v) b.append(icon(m?.icon || "generic"), el("span", "", m ? `${m.name || m.id} · ${m.providerName}` : v));
   else b.append(el("span", "", t("Off")));
   b.disabled = !models.length && !v;
-  b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "redactRouteTo", label: "model", value: v, options: [
+  b.onclick = (ev) => openPicker({ key: "redactRouteTo", label: "model", value: v, options: [
     { value: "", label: t("Off"), note: t("Masked and sent to the model asked for, as before"), icon: "generic", reset: true },
     ...models.map(modelOpt)],
   onPick: (id) => {
@@ -750,21 +758,6 @@ function ocrRow(s) {
     // masking setting (the scattered settings audit after netube99 on X),
     // and in Settings › Usage before that (nb5p). Gateway mode leaves it
     // out, as it does the other alerts its desktop would show
-    if (acts && !gatewayMode) {
-      const r = el("div", "row pref");
-      r.id = "maskAlertRow";
-      const who = el("div", "who");
-      const sub = el("div", "sub wraps", t("A notification when masking swaps a value for the first time: its kind and how many, never the value itself"));
-      // and why it wouldn't be seen, as Settings › Usage's alerts say it
-      const warn = notifyWarn(s);
-      if (warn) sub.append(" · ", el("span", "warn", warn));
-      who.append(el("div", "name", t("Masking alert")), sub);
-      const v = el("div", "val");
-      v.id = "maskAlertSegs";
-      v.append(segs([["off", t("Off")], ["on", t("On")]], s.maskAlert ? "on" : "off", (x) => savePrefs({ ...keep, maskAlert: x === "on" })));
-      r.append(who, v);
-      acts.prepend(r);
-    }
     if (acts) {
       const al = wordList("allow", s.redactAllow || [], t("ops@company.com, build-01"), t("Never mask"), (allow) => writingPrefs(api("settings/redact-allow", { allow }))
         .then((ns) => { prefs = ns; renderSettings(); status(t("Saved"), "ok", 1500); })
@@ -784,15 +777,6 @@ function ocrRow(s) {
 }
 
 // Plugins › Built-in › Masking's own line (featGo): on, with nothing
-// chosen to mask, it says so beside the way to Settings › Privacy, where
-// what to mask is chosen (the scattered settings audit after netube99 on X)
-featWho.redact = (line, f) => {
-  if (!f.on) return;
-  // Settings' own read: /api/state's has no masking fields
-  const say = () => { const s = prefs; if (s && !(s.redact || s.redactPersonal || s.redactWords?.length)) line.prepend(el("span", "warn", t("Nothing is masked yet")), line.childNodes.length ? " · " : ""); };
-  if (prefs) say(); else loadSettings().then(say, () => {});
-};
-
 // pmModelOption is a local model in privacymodel.js's pmPick menu: a built-in one
 // with what it is, its size and whether it is downloaded; a plugin's
 // (pii/external.go) by the name its options give, its files the user's.

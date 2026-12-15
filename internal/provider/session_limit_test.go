@@ -6,7 +6,7 @@ import "testing"
 // provider, within 0–MaxSessionsLimit, and 0 takes it off; a
 // subscription's is kept with its picks and is every account's of it.
 func TestSetSessions(t *testing.T) {
-	signIn(t)
+	isolatedKeyHome(t)
 	if err := Save(Provider{ID: "or", Name: "OpenRouter", Key: "k", Models: []string{"m"}, Chat: "http://127.0.0.1:9/v1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -37,24 +37,5 @@ func TestSetSessions(t *testing.T) {
 	}
 	if p, _ := Find("or"); p.MaxSessions != 0 || p.SessionLimit() != 0 {
 		t.Fatalf("off: %d", p.MaxSessions)
-	}
-
-	if err := SetSessions("codex", 2); err != nil {
-		t.Fatal(err)
-	}
-	if s, ok := storedPicks("codex"); !ok || s.MaxSessions != 2 {
-		t.Fatalf("codex's picks: %+v", s)
-	}
-	n := 0
-	for _, a := range All() {
-		if a.ID == "codex" && a.Account != nil {
-			n++
-			if a.SessionLimit() != 2 {
-				t.Fatalf("codex account %s: limit %d", a.Account.User, a.SessionLimit())
-			}
-		}
-	}
-	if n == 0 {
-		t.Fatal("no codex account listed")
 	}
 }

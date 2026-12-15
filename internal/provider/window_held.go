@@ -61,7 +61,7 @@ func stopsAll(q SubscriptionQuota, w QuotaWindow, now time.Time) bool {
 	if w.Aside || w.Text || w.Unlimited || w.Model != "" || w.matches != nil || w.Used < 100 || resetPassed(w, now) {
 		return false
 	}
-	return !GoesOnCredits(q, w) // else the vendor spends the credits instead
+	return true
 }
 
 // stopsPool says whether w, a pool's own window (no model of its own), is

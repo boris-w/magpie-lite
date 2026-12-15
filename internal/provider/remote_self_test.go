@@ -117,38 +117,3 @@ func TestRemoteSelfRecord(t *testing.T) {
 		t.Errorf("ThroughSelf after the record went = %q", got)
 	}
 }
-
-// Use it anyway is this computer's own: sync brings the provider from the
-// computer it is not this magpie on, and a backup put back here keeps it.
-func TestMirrorKeepsKeepSelf(t *testing.T) {
-	isolate(t)
-	h := t.TempDir()
-	t.Setenv("HOME", h)
-	t.Setenv("USERPROFILE", h)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(h, ".cache"))
-	if err := Save(Provider{ID: "rem", Name: "Rem", Preset: RemoteMagpiePreset, Chat: "http://192.0.2.1:3425/v1", Key: "k", KeepSelf: true}); err != nil {
-		t.Fatal(err)
-	}
-	other := Provider{ID: "rem", Name: "Rem renamed", Preset: RemoteMagpiePreset, Chat: "http://192.0.2.1:3425/v1", Key: "k"}
-	fresh := Provider{ID: "rem2", Name: "Rem 2", Preset: RemoteMagpiePreset, Chat: "http://192.0.2.2:3425/v1", Key: "k", KeepSelf: true}
-	if err := Mirror([]Provider{other, fresh}, nil); err != nil {
-		t.Fatal(err)
-	}
-	ps, _ := Stored()
-	if len(ps) != 2 || ps[0].Name != other.Name || !ps[0].KeepSelf || ps[1].KeepSelf {
-		for _, p := range ps {
-			t.Logf("%s %q KeepSelf %v", p.ID, p.Name, p.KeepSelf)
-		}
-		t.Fatal("mirrored: want the other's name, this computer's KeepSelf, none on the new one")
-	}
-	if _, _, err := Restore([]Provider{other, {ID: "rem3", Name: "Rem 3", Preset: RemoteMagpiePreset, Chat: "http://192.0.2.3:3425/v1", Key: "k", KeepSelf: true}}); err != nil {
-		t.Fatal(err)
-	}
-	ps, _ = Stored()
-	for _, p := range ps {
-		if p.ID == "rem" && !p.KeepSelf || p.ID == "rem3" && p.KeepSelf {
-			t.Errorf("restored %s: KeepSelf %v", p.ID, p.KeepSelf)
-		}
-	}
-}

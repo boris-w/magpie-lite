@@ -168,9 +168,7 @@ func KeyListed(id, ref string) []string {
 	if err != nil {
 		return nil
 	}
-	if p.IsPlugin() {
-		return pluginAccountListed(*p, ref)
-	}
+
 	seen := keyMarks(id)[strings.ToLower(strings.TrimSpace(ref))]
 	if len(seen) == 0 {
 		return nil
@@ -181,27 +179,4 @@ func KeyListed(id, ref string) []string {
 	}
 	slices.Sort(out)
 	return out
-}
-
-// pluginAccountListed is the models plugin provider p's account ref (its name)
-// has by its plugin's own list, by the ids p lists them by; nil when the
-// plugin keeps none for it (one account has them all) or has no such
-// account.
-func pluginAccountListed(p Provider, ref string) []string {
-	pp, ok := PluginOf(p.ID)
-	if !ok {
-		return nil
-	}
-	for _, l := range pluginLogins(pp) {
-		if accountKey(l.User) != accountKey(ref) || toldList(l.acct) == nil {
-			continue
-		}
-		out := make([]string, 0, len(l.acct.Models))
-		for _, m := range l.acct.Models {
-			out = append(out, p.ListedModelID(m))
-		}
-		slices.Sort(out)
-		return out
-	}
-	return nil
 }

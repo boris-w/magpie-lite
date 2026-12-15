@@ -48,7 +48,6 @@ function serve(lang, tests, cur) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light", textSize: 100 } });
     if (url.pathname === "/api/settings") return json(cur);
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/providers") return json(providers());
     if (url.pathname === "/api/provider/test") {
       const b = req.postDataJSON();

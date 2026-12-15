@@ -66,22 +66,6 @@ func TestAutoDrawerTakesNewestGPTImage(t *testing.T) {
 	}
 }
 
-// A ChatGPT account's one GPT Image is named gpt-image-2, as Codex CLI asks
-// for it, but its backend picks the model itself (#1865): a key's newer GPT
-// Image doesn't supersede it, and the plan's images stay Automatic's choice.
-func TestAutoDrawerKeepsChatGPTsOwnPick(t *testing.T) {
-	codexSignedIn(t)
-	if err := provider.Save(provider.Provider{ID: "oa", Name: "OpenAI", Chat: "http://127.0.0.1:9/v1", Key: "key"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := catalog.SaveLive("oa", "http://127.0.0.1:9/v1", []catalog.Model{{ID: "gpt-image-2.6-sunburst", Draws: true}}); err != nil {
-		t.Fatal(err)
-	}
-	if a := AutoDrawer(); a != "codex/"+codexDrawer {
-		t.Fatalf("automatic draws with %q, want the ChatGPT plan's", a)
-	}
-}
-
 func TestGPTImageGenOrder(t *testing.T) {
 	order := []string{"dall-e-3", "gpt-image-1-mini", "gpt-image-1", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5-flare", "openai/gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst-2026-10-01"}
 	for i := 1; i < len(order); i++ {

@@ -57,8 +57,6 @@ function server(lang, st, posts) {
     }
     if (url.pathname === "/api/library") return json(library(st));
     if (url.pathname === "/api/library/mcp/check") return json({ servers: {} });
-    if (url.pathname === "/api/agents/cli") return json({ agents: {}, pending: false });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });

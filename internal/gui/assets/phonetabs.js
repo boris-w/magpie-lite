@@ -50,7 +50,7 @@ const subKey = (v) => (v === "settings" ? "set" : "seg");
 function subsOf(v) {
   const drawn = navSubItems(v); // app.js
   if (drawn.length) return drawn.map((b) => [b.dataset[subKey(v)] || "", b.textContent.trim().split(" · ")[0], b.classList.contains("on")]).filter(([id]) => id);
-  const list = v === "plugins" ? window.pmTabs?.() : magpie.call(v, "tabs");
+  const list = magpie.call(v, "tabs");
   return Array.isArray(list) ? list.map(([id, name]) => [id, name.split(" · ")[0], false]) : [];
 }
 // every row: a group's name, a page, a page's tab

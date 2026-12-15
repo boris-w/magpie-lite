@@ -1,17 +1,9 @@
 package gateway
 
 import (
-	"context"
-	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
-	"strings"
-	"sync"
 	"testing"
-	"time"
-
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // Zhipu's window refusals as they reached magpie. The 1308's words are
@@ -60,71 +52,5 @@ func TestZhipuWindowSpentIsQuota(t *testing.T) {
 		if got := failure(http.StatusTooManyRequests, []byte(c.body)); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
-	}
-}
-
-// A GLM Coding Plan key refused through the Anthropic endpoint with
-// Zhipu's Chinese 1308 rests out of its window till the time Zhipu
-// named, its windows read again as it is planned; once a reading finds
-// the window renewed (a reset spent on Zhipu's side), the next request
-// asks Zhipu again rather than being refused here till that time.
-func TestZhipuAnthropicWindowRenewedIsAsked(t *testing.T) {
-	fresh(t)
-	provider.ForgetBalances()
-	t.Cleanup(provider.ForgetBalances)
-	old := keyAllowance
-	keyAllowance = provider.KeyAllowance // the key's windows as read, here
-	t.Cleanup(func() { keyAllowance = old })
-	reset := time.Now().Add(3 * time.Hour).Truncate(time.Second)
-	var mu sync.Mutex
-	used := 800
-	reading := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		u := used
-		mu.Unlock()
-		fmt.Fprintf(w, `{"isValid":true,"mode":"quota_limited","status":"active","rate_limits":[{"window":"5h","limit":800,"used":%d,"remaining":%d,"reset_at":%q}]}`, u, 800-u, reset.Format(time.RFC3339))
-	}))
-	defer reading.Close()
-	if err := provider.Save(provider.Provider{ID: "glmz", Name: "GLM", Key: "sk-z", Models: []string{"glm-5.3"},
-		Anthropic: reading.URL, BalanceURL: reading.URL + "/v1/usage"}); err != nil {
-		t.Fatal(err)
-	}
-	saved, err := provider.Find("glmz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := perKey(*saved, "glm-5.3", provider.Anthropic)[0]
-	t.Cleanup(func() { clearRest(c.restKey()) })
-	provider.KeyBalances(context.Background()) // its five hours read: used up
-	s := &Server{}
-	refusal := []byte(anthropicRateError(strings.Replace(zhipu1308Zh, "2026-11-10 16:01:04", reset.In(zhipuZone).Format("2006-01-02 15:04:05"), 1)))
-	r := s.restAfter(c, http.StatusTooManyRequests, http.Header{}, refusal)
-	if r.Why != failQuota || r.By != "resets" {
-		t.Fatalf("refused out of its 5 hours till %s: rests %s by %s", reset.Format(time.TimeOnly), r.Why, r.By)
-	}
-	if d := r.Until.Sub(reset); d < -time.Second || d > time.Second {
-		t.Errorf("rests till %s, want Zhipu's %s", r.Until, reset)
-	}
-	held := func() bool {
-		_, _, ok := timedHeld([]candidate{c})
-		return ok
-	}
-	if !held() {
-		t.Fatal("refused till a named time: not held")
-	}
-	read := func(u int) {
-		mu.Lock()
-		used = u
-		mu.Unlock()
-		provider.ForgetBalances()
-		provider.KeyBalances(context.Background())
-	}
-	read(800)
-	if !held() {
-		t.Fatal("a reading that still finds the window full let the hold go")
-	}
-	read(0) // the window reset on Zhipu's side
-	if held() {
-		t.Fatal("the window read renewed, and the key is still refused here till Zhipu's old time")
 	}
 }

@@ -122,7 +122,7 @@ func stoodStill(now, due time.Time, in bool, since time.Time) time.Duration {
 func unroutedWatched(path string) bool {
 	switch path {
 	case "/v1/chat/completions", "/chat/completions", "/v1/responses", "/responses",
-		"/v1/messages", "/messages", CodexPath + "/responses", interactionsPath:
+		"/v1/messages", "/messages", interactionsPath:
 		return true
 	}
 	return strings.HasPrefix(path, "/v1beta/models/") && (strings.HasSuffix(path, ":generateContent") || strings.HasSuffix(path, ":streamGenerateContent"))
@@ -574,17 +574,6 @@ func (u *unroutedHold) unknownLocked(now time.Time) time.Duration {
 	d := now.Sub(u.f.start) - u.excused - u.ustood
 	if u.waits > 0 {
 		d -= now.Sub(u.since)
-	}
-	return d
-}
-
-// excusedFor is how long the request has been held in a known wait.
-func (u *unroutedHold) excusedFor() time.Duration {
-	u.wmu.Lock()
-	defer u.wmu.Unlock()
-	d := u.excused
-	if u.waits > 0 {
-		d += time.Since(u.since)
 	}
 	return d
 }

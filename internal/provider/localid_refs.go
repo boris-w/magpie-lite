@@ -9,10 +9,6 @@ import (
 
 var modelIDHooks []func(from, to string) error
 
-// OnModelID registers a store that keeps exact model references outside
-// the providers and settings files, notified after SetModelID saves
-func OnModelID(f func(from, to string) error) { modelIDHooks = append(modelIDHooks, f) }
-
 func modelIDMoved(from, to string) error {
 	var errs []error
 	if ModelMoved != nil {

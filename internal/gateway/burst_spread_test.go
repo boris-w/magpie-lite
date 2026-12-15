@@ -1,24 +1,16 @@
 package gateway
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/routes"
-	"github.com/yetone/magpie/internal/testenv"
 )
 
 // #5242 (Moody-Sin, Tericerice): requests sent at the same moment to a
@@ -180,103 +172,6 @@ func TestABurstSpreadsBehindARemoteMagpie(t *testing.T) {
 	for _, k := range []string{"k1", "k2", "k3"} {
 		if h.tried[k] == 0 {
 			t.Errorf("%s got none of %d requests sent at once: %v", k, n, h.tried)
-		}
-	}
-}
-
-// #5242 for a provider a plugin serves: three accounts of the fake plugin
-// (as Factory) through a real plugin host, By pace, sent six at once.
-func TestABurstSpreadsOverAPluginsAccounts(t *testing.T) {
-	const n = 6
-	bun := testenv.Bun(t)
-	fresh(t)
-	t.Setenv("MAGPIE_BUN", bun)
-	t.Setenv("FAKE_ID", "factory")
-	t.Cleanup(plugin.Settle)
-	h := &held{want: n, all: make(chan struct{}), tried: map[string]int{}}
-	up := testenv.FakeVendor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.ReadAll(r.Body)
-		who := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer fresh-r-")
-		h.mu.Lock()
-		h.tried[who]++
-		if h.in++; h.in == h.want {
-			close(h.all)
-		}
-		h.mu.Unlock()
-		select {
-		case <-h.all:
-		case <-time.After(5 * time.Second):
-		}
-		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, `data: {"id":"c","object":"chat.completion.chunk","model":"fake-1","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`+"\n\n")
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	}))
-	defer up.Close()
-	dir := filepath.Dir(provider.Path())
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	mig, _ := json.Marshal(map[string]any{"factory": map[string]any{"state": provider.MovePlugin}})
-	if err := os.WriteFile(filepath.Join(dir, "migrations.json"), mig, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	abs, _ := filepath.Abs("../plugin/testdata/fake/index.js")
-	if _, err := plugin.Add(ctx, abs); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := plugin.Providers(ctx); err != nil {
-		t.Fatal(err)
-	}
-	teams := []string{"a", "b", "c"}
-	for _, team := range teams {
-		st, err := provider.StartPluginSignIn("factory", 1, map[string]string{"where": "work", "team": team})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := provider.SubmitSignInCallback(st.ID, "good"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := plugin.Providers(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if ls := provider.Logins("factory"); len(ls) != len(teams) {
-		t.Fatalf("accounts %+v", ls)
-	}
-	for _, team := range teams {
-		if err := provider.SetLoginOn("factory", team+"@fake", true); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := provider.SetRouting("factory", provider.Pace); err != nil {
-		t.Fatal(err)
-	}
-	if err := provider.SetAffinity("factory", provider.AffinityTurn); err != nil {
-		t.Fatal(err)
-	}
-	s := New()
-	var wg sync.WaitGroup
-	for i := range n {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			rec := httptest.NewRecorder()
-			req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"factory/fake-1","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
-			req.Header.Set(SessionHeader, fmt.Sprintf("s-%d", i))
-			s.Handler().ServeHTTP(rec, req)
-			if rec.Code != 200 {
-				t.Errorf("%d %s", rec.Code, rec.Body.String())
-			}
-		}()
-	}
-	wg.Wait()
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, team := range teams {
-		if h.tried[team] == 0 {
-			t.Errorf("%s@fake got none of %d requests sent at once: %v", team, n, h.tried)
 		}
 	}
 }

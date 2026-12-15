@@ -27,7 +27,6 @@ function serve(lang, seen) {
       if (seen.hold) await seen.hold;
       return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     }
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true } });
     if (url.pathname === "/api/groups") return json({ groups: [], models: [] });
     if (url.pathname.startsWith("/api/")) return json({});

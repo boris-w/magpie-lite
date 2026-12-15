@@ -27,17 +27,6 @@ import (
 // alike. With Vision off, or no model that sees, such an image is turned
 // away as before (textOnlyBody).
 
-// Agents are told a model that can't see takes images while one that can
-// describes them to it.
-func init() {
-	provider.Described = func() bool {
-		// whether one sees, not which account a request goes to
-		defer provider.Unwaited()()
-		_, ok := seer()
-		return ok
-	}
-}
-
 // VisionAgent is the User-Agent of the descriptions magpie asks for.
 const VisionAgent = "magpie-vision/1"
 
@@ -261,20 +250,10 @@ func seersRankedHeld(skip func(string) bool, held string) []rankedSeer {
 		// flagship (Opus, Sonnet, GPT-6.1 Sol): its plan is no reason to
 		// describe every image on it, nor is its hold (#8989). Ranked
 		// with other accounts, after every API key's model, by cost
-		plan := p.Account != nil && (p.Account.Agent == "claude" || p.Account.Agent == "codex")
-		switch {
-		case plan && c.large:
-			return 3
-		case held != "" && p.ID == held:
+		if held != "" && p.ID == held {
 			return -1
-		case p.Account != nil && p.Account.Agent == "claude":
-			return 0
-		case p.Account != nil && p.Account.Agent == "codex":
-			return 1
-		case p.Account == nil:
-			return 2
 		}
-		return 3
+		return 2
 	}
 	type ranked struct {
 		rankedSeer
@@ -450,27 +429,6 @@ func describingEnded() {
 		close(descriptionsOut.idle)
 	}
 	descriptionsOut.Unlock()
-}
-
-// describe is what model says of the image at src, asked once for each
-// image: a request that sends it again, or sends it while it is being
-// described, is given the same description. by is the model that
-// described it: model, or the next that sees when model couldn't
-// (describeWith).
-//
-// A description is kept under the image (sightKey), not the model that
-// was asked: Pkh on Discord had AutoVision's pick change between turns,
-// and every image of a long conversation was described again, one
-// request sending 63 descriptions at once. A new image is asked of
-// model first again, so a pick that failed once is tried on each new
-// image and not given up for good (kelvinjason11 on X).
-//
-// The description is the work of no one request: one that goes away
-// leaves it to the others waiting on it, and the last to go stops it
-// and leaves nothing behind, so the next asks again. Only a failure of
-// the describing itself is handed to those waiting; it isn't kept.
-func (s *Server) describe(ctx context.Context, model, src string) (text, by string, err error) {
-	return s.describeKeyed(ctx, model, src, sightKey(src))
 }
 
 func (s *Server) describeKeyed(ctx context.Context, model, src, key string) (text, by string, err error) {
@@ -691,12 +649,6 @@ func describingInstead(ctx context.Context, failed, first string, err error) con
 	return context.WithValue(ctx, describeForKey{}, f)
 }
 
-// askVision asks model through the gateway itself, as a client would, what
-// the image at src shows.
-func (s *Server) askVision(ctx context.Context, model, src string) (string, error) {
-	return s.askVisionWith(ctx, model, src, visionSystem, "Describe this image.", visionWaitMost)
-}
-
 // askVisionWith asks model about the image at src: system, and the user's
 // text beside the image. most is how long it may take, the waits for a
 // slot or a resting provider with it: what describeWith has left.
@@ -887,17 +839,6 @@ func (s *Server) seenBody(ctx context.Context, proto provider.Protocol, body []b
 		// on its own lines: a translation may join it to the text around it
 		return textBlock(proto, "\n[Image, as "+r.by+" describes it for this model, which can't see images:]\n"+r.text+"\n[End of the image's description]\n"), nil
 	})
-}
-
-// smallModelWhere is smallModel among the provider's models that keep
-// holds, what it costs, and whether it has allowance left (smallReady);
-// "" when there is none. kind names keep (keptSmallCands).
-func smallModelWhere(p provider.Provider, kind string, keep func(catalog.Model) bool) (string, float64, bool) {
-	c, ready := smallReadyOf(p, keptSmallCands(p, kind, keep), provider.Chat)
-	if c.id == "" {
-		return "", 0, false
-	}
-	return c.id, c.cost, ready
 }
 
 // imageRefusedWords are how a vendor turns away an image its model can't

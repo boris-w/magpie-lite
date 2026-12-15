@@ -27,9 +27,6 @@ import (
 // Discord). There they tell nothing, and are kept as unknown (""), never
 // as the default tier. OpenAI's API means them, and they are kept as said.
 func servedTierAt(host, t string) string {
-	if (t == "auto" || t == "default") && host != "" && host == provider.HostOf(provider.CodexBase) {
-		return ""
-	}
 	return t
 }
 
@@ -149,7 +146,7 @@ func stampTier(h http.Header, p provider.Provider, sent string) {
 	if !p.IsRemoteMagpie() {
 		h.Del(tierUnsaidHeader)
 	}
-	if servedTierAt(p.VendorHost(), "default") == "" {
+	if servedTierAt(p.Host(), "default") == "" {
 		h.Set(tierUnsaidHeader, "1")
 	}
 }

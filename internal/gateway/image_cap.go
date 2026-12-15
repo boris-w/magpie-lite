@@ -49,36 +49,25 @@ import (
 // cap, with the cap; copilot is whether only a Copilot account's are
 // read, its words naming no vendor.
 type imageCapRefusal struct {
-	words   *lazyre.RE
-	copilot bool
+	words *lazyre.RE
 }
 
 // imageCapWords are the refusals a cap is learned from, as each vendor
 // says them (the bytes are quoted above).
 var imageCapWords = []imageCapRefusal{
-	{lazyre.New(`(?i)too many images: maximum allowed for model \S+ is (\d+)`), true},
-	{lazyre.New(`100milionseek: At most (\d+) images per request \(MAX_IMAGES\)`), false},
-	{lazyre.New(`Coarena: A request may carry at most (\d+) images\.`), false},
+	{lazyre.New(`100milionseek: At most (\d+) images per request \(MAX_IMAGES\)`)},
+	{lazyre.New(`Coarena: A request may carry at most (\d+) images\.`)},
 }
 
 // imageOverCap stands where an image over the cap was left out. It goes
 // to the vendor, so it names neither magpie nor the vendor.
 const imageOverCap = "[An earlier image was omitted here to keep this request within the model's image limit.]"
 
-// copilotAccount is whether p is a Copilot account, whose refusal of too
-// many images names no vendor.
-func copilotAccount(p provider.Provider) bool {
-	return p.Account != nil && p.Account.Agent == "copilot"
-}
-
 // learnedImageCap is the cap res's body b names for a request over it, as
 // p's vendor words it, 0 for none.
 func learnedImageCap(p provider.Provider, b []byte) int {
 	words := string(wordsOf(b))
 	for _, r := range imageCapWords {
-		if r.copilot && !copilotAccount(p) {
-			continue
-		}
 		if m := r.words.FindStringSubmatch(words); m != nil {
 			if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
 				return n

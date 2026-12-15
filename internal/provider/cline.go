@@ -66,7 +66,7 @@ const ClineKeyHint = "Cline didn't take this provider's API key: it is mistyped,
 // of p's own key, else "". A plugin's or a signed-in account's 401 (an
 // Account) is about its sign-in, which its own code renews and words.
 func (p Provider) clineKeyRefused(status int) string {
-	if status != http.StatusUnauthorized || p.Account != nil || !p.IsCline() {
+	if status != http.StatusUnauthorized || !p.IsCline() {
 		return ""
 	}
 	return ClineKeyHint
@@ -216,7 +216,7 @@ func (p Provider) clineFreeModel(model string) bool {
 // cline.bot, or the Cline plugin's (@magpie-community/opencode-cline-auth),
 // whose requests magpie writes before the plugin sends them on.
 func (p Provider) ClinePinnable() bool {
-	return p.IsCline() || p.PluginProvider() == "cline"
+	return p.IsCline()
 }
 
 // clineMakers maps a model name to its maker's own upstream on the

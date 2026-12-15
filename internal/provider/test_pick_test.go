@@ -3,7 +3,6 @@ package provider
 import (
 	"context"
 	"testing"
-	"time"
 )
 
 // A model's test can be pinned to one of a provider's keys (tmr11235 on
@@ -53,47 +52,6 @@ func TestTestPicksNeedSeveral(t *testing.T) {
 	}
 }
 
-// A pool's test pinned to its second account asks it, though the first
-// is the one routing takes, and names it (twoAccountPlugin's fake vendor
-// answers b@fake alone).
-func TestModelTestPinnedToAnAccount(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	p, wrong := twoAccountPlugin(t, ctx, nil)
-	if got := p.TestPicks(); len(got) != 2 || got[0].ID != "a@fake" || got[1].ID != "b@fake" {
-		t.Fatalf("the picks: %+v", got)
-	}
-	rs := p.TestModels(TestOn(ctx, "b@fake"), []string{"fake-1"})
-	if len(rs) != 1 || !rs[0].OK || rs[0].Account != "b@fake" {
-		t.Fatalf("pinned to b@fake: %+v (others asked %v)", rs, wrong())
-	}
-	rs = p.TestModels(TestOn(ctx, "a@fake"), []string{"fake-1"})
-	if len(rs) != 1 || rs[0].OK || rs[0].Account != "a@fake" {
-		t.Fatalf("pinned to a@fake, which the vendor turns away: %+v", rs)
-	}
-	rs = p.TestModels(TestOn(ctx, "c@fake"), []string{"fake-1"})
-	if len(rs) != 1 || rs[0].OK || rs[0].Error == "" {
-		t.Fatalf("an account that isn't there: %+v", rs)
-	}
-}
-
-// A routing group's member keeps its account as the account's stable id
-// (memberAccountKept), and its row's Test sends that id (#4540): the
-// test is asked of that account, not of the one routing takes first.
-func TestModelTestPinnedToAnAccountsStableID(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	p, wrong := twoAccountPlugin(t, ctx, nil)
-	kept, ok := memberAccountKept(p.ID+"/fake-1", "b@fake")
-	if !ok || kept == "b@fake" {
-		t.Fatalf("b@fake kept in a group as %q (%v), not its stable id", kept, ok)
-	}
-	rs := p.TestModels(TestOn(ctx, kept), []string{"fake-1"})
-	if len(rs) != 1 || !rs[0].OK || rs[0].Account != "b@fake" {
-		t.Fatalf("pinned to b@fake by its id %s: %+v (others asked %v)", kept, rs, wrong())
-	}
-}
-
 // tmr11235 on X: "这个开启就直接上线启用了，但我想先测试能不能用再开". A
 // key that is off is offered for a test too, after those on, and a test
 // pinned to it is answered by it while it stays off: routing still never
@@ -139,49 +97,5 @@ func TestModelTestOnAKeyOff(t *testing.T) {
 	}
 	if got := asked(); got[len(got)-1] == "sk-c:m" {
 		t.Fatalf("unpinned asked %v", got)
-	}
-}
-
-// The same for a signed-in account turned off: offered after those on,
-// marked off; its test goes to it; it stays off and out of AlsoOn, which
-// routing takes its accounts from.
-func TestModelTestOnAnAccountOff(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	p, wrong := twoAccountPlugin(t, ctx, nil)
-	if err := SetLoginOn(pluginAgent(*p.Account.plugin), "b@fake", false); err != nil {
-		t.Fatal(err)
-	}
-	p2, err := Find(p.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p2.AlsoOn()) != 0 {
-		t.Fatalf("b@fake turned off is still on: %d", len(p2.AlsoOn()))
-	}
-	got := p2.TestPicks()
-	if len(got) != 2 || got[0].ID != "a@fake" || got[0].Off || got[1].ID != "b@fake" || !got[1].Off {
-		t.Fatalf("the picks: %+v", got)
-	}
-	rs := p2.TestModels(TestOn(ctx, "b@fake"), []string{"fake-1"})
-	if len(rs) != 1 || !rs[0].OK || rs[0].Account != "b@fake" {
-		t.Fatalf("pinned to b@fake, off: %+v (others asked %v)", rs, wrong())
-	}
-	p3, err := Find(p.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(p3.AlsoOn()) != 0 || len(p3.AccountsOn()) != 1 {
-		t.Fatalf("b@fake after its test: %d also on, %d on", len(p3.AlsoOn()), len(p3.AccountsOn()))
-	}
-	for _, l := range Logins(pluginAgent(*p.Account.plugin)) {
-		if l.User == "b@fake" && l.On {
-			t.Fatal("b@fake was turned on by its test")
-		}
-	}
-	// unpinned, routing's test goes to a@fake, which the vendor turns away
-	rs = p3.TestModels(ctx, []string{"fake-1"})
-	if len(rs) != 1 || rs[0].OK || rs[0].Account != "a@fake" {
-		t.Fatalf("unpinned: %+v", rs)
 	}
 }

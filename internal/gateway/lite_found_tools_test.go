@@ -200,14 +200,3 @@ func TestLiteFoundCurrentToolsCanBeCalled(t *testing.T) {
 		})
 	}
 }
-
-func TestFromLiteWithoutAdditionalToolsKeepsSearchHistory(t *testing.T) {
-	body := []byte(`{"model":"m","tools":[{"type":"function","name":"exec"}],"input":[{"type":"tool_search_call","call_id":"s1","arguments":{"query":"run"}},{"type":"tool_search_output","call_id":"s1","tools":[{"type":"function","name":"run","defer_loading":true}]}]}`)
-	if out := fromLite(body); !bytes.Equal(out, body) {
-		t.Fatalf("a non-Lite request changed: %s", out)
-	}
-	out, offered := searchAsFunction(body)
-	if offered || len(gjson.GetBytes(out, "tools").Array()) != 1 || gjson.GetBytes(out, "tools.0.name").String() != "exec" || strings.Contains(string(out), `"tool_search_output"`) {
-		t.Fatalf("normal search-history handling changed: %s", out)
-	}
-}

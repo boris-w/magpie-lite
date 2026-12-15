@@ -12,7 +12,6 @@ package provider
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -543,49 +542,6 @@ func SplitWords(split []BalancePart) string {
 	}
 	return strings.Join(out, " · ")
 }
-
-// BalanceRepeated is whether q's Balance is what one of its windows has
-// left, the same money told twice (FrankYa25198244 on X: a custom
-// provider's balance beside the quota group read from it; Copilot's
-// premium requests): a window's Limit less its Amount, or a wallet
-// window's Balance, at the balance's decimals and in its currency when
-// both name one. The TUI leaves such a balance out, as the GUI does
-// (balanceRepeated, plugins/usage/page.js); routing reads it as before.
-func BalanceRepeated(q SubscriptionQuota) bool {
-	m := balanceFigure.FindStringSubmatch(q.Balance)
-	if q.Error != "" || len(q.BalanceParts) > 0 || m == nil || balanceScaled.MatchString(m[4]) {
-		return false
-	}
-	n, err := strconv.ParseFloat(strings.ReplaceAll(m[2], ",", "")+"."+cmp.Or(m[3], "0"), 64)
-	if err != nil {
-		return false
-	}
-	near := 0.5/math.Pow(10, float64(len(m[3]))) + 1e-9
-	cur := map[string]string{"$": "USD", "¥": "CNY", "€": "EUR", "£": "GBP"}[strings.TrimSpace(m[1]+m[4])]
-	for _, w := range q.Windows {
-		left := math.NaN()
-		if w.Balance != nil {
-			left = *w.Balance
-		} else if w.Limit > 0 && !w.Text && !w.Unlimited {
-			left = w.Limit - w.Amount
-		}
-		money := w.Unit == "USD" || w.Unit == "CNY" || w.Unit == "EUR" || w.Unit == "GBP"
-		if cur != "" && w.Unit == "requests" {
-			// requests left are never money: OpenRouter's $0.00 beside
-			// its free models' 50 of 50 used is no repeat (#4599)
-			continue
-		}
-		if math.Abs(left-n) <= near && (cur == "" || !money || w.Unit == cur) {
-			return true
-		}
-	}
-	return false
-}
-
-var (
-	balanceFigure = lazyre.New(`^([^\d-]*)(-?\d[\d,]*)(?:\.(\d+))?(\D*)$`)
-	balanceScaled = lazyre.New(`^\s*(?i:[kmb]|万|亿)`)
-)
 
 // readDeepSeekSplit is what each currency's balance is made of: the
 // granted credit apart from the money topped up (wwcraft_ on Discord),
@@ -1834,14 +1790,6 @@ func balanceSegmentOf(raw, path string) (balanceSegment, error) {
 	return s, nil
 }
 
-// Balance asks the vendor what is left on the provider's key in use. ok is
-// false when there is no way to ask it. A key given limits and no quota of
-// its own has what its fullest window has left: what it can spend now.
-func Balance(ctx context.Context, p Provider) (amount string, ok bool, err error) {
-	amount, ok, _, err = BalanceWithGroups(ctx, p)
-	return amount, ok, err
-}
-
 // BalanceWithGroups is Balance, and the windows of p's quota groups as
 // read (quota_groups.go), for the editor's check.
 func BalanceWithGroups(ctx context.Context, p Provider) (amount string, ok bool, groups []QuotaWindow, err error) {
@@ -1943,11 +1891,11 @@ func balanceReadMain(ctx context.Context, p Provider, seen *balanceSeen) (amount
 		p.BalanceURL = u
 		src, ok = balanceSourceOf(p)
 	}
-	if !ok && p.Account == nil && p.Key != "" && openCodeZen(p) {
+	if !ok && p.Key != "" && openCodeZen(p) {
 		// a balance the vendor keeps from the key: said so, not left out
 		return "", nil, nil, nil, false, true, errOpenCodeNoBalance
 	}
-	if !ok || p.Account != nil || p.Key == "" {
+	if !ok || p.Key == "" {
 		return "", nil, nil, nil, false, false, nil
 	}
 	if src.token != "" && p.BalanceURL != "" {
@@ -2269,7 +2217,7 @@ func KeyBalances(ctx context.Context) []SubscriptionQuota {
 	}
 	var jobs []job
 	for _, p := range All() {
-		if p.Hidden || p.Off || p.Account != nil || p.Key == "" {
+		if p.Hidden || p.Off || p.Key == "" {
 			continue
 		}
 		src, ok := balanceSourceOf(p)
@@ -2474,4 +2422,12 @@ func balanceAuthorization(token string) string {
 		return "Bearer " + token
 	}
 	return token
+}
+
+// Balance asks the vendor what is left on the provider's key in use. ok is
+// false when there is no way to ask it. A key given limits and no quota of
+// its own has what its fullest window has left: what it can spend now.
+func Balance(ctx context.Context, p Provider) (amount string, ok bool, err error) {
+	amount, ok, _, err = BalanceWithGroups(ctx, p)
+	return amount, ok, err
 }

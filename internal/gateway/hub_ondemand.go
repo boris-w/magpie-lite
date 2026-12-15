@@ -231,21 +231,11 @@ const (
 	hubAlwaysAgy    = "antigravity/alwaysLoad"
 )
 
-func hubAlwaysLoadMeta() map[string]any {
-	return map[string]any{hubAlwaysClaude: true, hubAlwaysAgy: true}
-}
-
 // hubAlwaysLoaded is whether t's server marks it always loaded.
 func hubAlwaysLoaded(t hubTool) bool {
 	var m map[string]any
 	json.Unmarshal(t.Spec["_meta"], &m)
 	return m[hubAlwaysClaude] == true || m[hubAlwaysAgy] == true
-}
-
-// HubToolName is the name the hub gives server's tool, as hubNamed makes
-// it for a name no other tool shares.
-func HubToolName(server, tool string) string {
-	return cutName(unsafeToolChars.ReplaceAllString(server, "-")+hubSep+unsafeToolChars.ReplaceAllString(tool, "-"), 64)
 }
 
 // hubSpecOf is t as tools/list gives it: its own spec, named as the hub

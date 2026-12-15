@@ -5,9 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -159,17 +157,8 @@ func customVideomakersOf(p provider.Provider, avail func() []catalog.Model) []ca
 	if filmsWorkBuddy(p) {
 		return nil // its config's, at WorkBuddy's own videos API
 	}
-	if p.IsPlugin() && !drawsGrok(p) {
-		var out []catalog.Model
-		for _, m := range avail() {
-			if slices.Contains(m.OutputModalities, "video") {
-				m.Provider = p.ID
-				out = append(out, m)
-			}
-		}
-		return out
-	}
-	if p.Account != nil || p.IsRemoteMagpie() || len(p.PlanVideos()) > 0 || filmsMiniMax(p) || videoBase(p) == "" {
+
+	if p.IsRemoteMagpie() || len(p.PlanVideos()) > 0 || filmsMiniMax(p) || videoBase(p) == "" {
 		return nil
 	}
 	out := catalog.LiveVideomakers(p.ID)
@@ -259,9 +248,7 @@ func arkTasks(p provider.Provider) string {
 // first now. "0" for a provider with no key (a local server); a plugin's
 // account's signer, the vendor keeping it for that account.
 func keyMark(p provider.Provider) string {
-	if p.IsPlugin() {
-		return "a" + signer(p)
-	}
+
 	if p.Key == "" {
 		return "0"
 	}
@@ -277,15 +264,7 @@ func customVideoID(p provider.Provider, theirs string, t time.Time) string {
 // markedKey is p on its key whose mark is by (keyMark), while that key is
 // still on.
 func markedKey(p provider.Provider, by string) (provider.Provider, bool) {
-	if p.IsPlugin() {
-		// the plugin's account that started it, while it is still on
-		for _, q := range append([]provider.Provider{p}, p.AlsoOn()...) {
-			if keyMark(q) == by {
-				return q, true
-			}
-		}
-		return p, false
-	}
+
 	if p.Key == "" {
 		return p, by == "0"
 	}
@@ -311,13 +290,6 @@ func videomaker() (string, bool) {
 	}
 	m := AutoVideomaker()
 	return m, m != ""
-}
-
-// Videomaker is the model a request that names none makes its video with
-// (videomaker), as provider/model: "" when it is off or none can.
-func Videomaker() string {
-	m, _ := videomaker()
-	return m
 }
 
 // VideomakerMissing is the model Settings › Models › Images › Video generation
@@ -853,11 +825,9 @@ func videoID(p provider.Provider, vendorID string, t time.Time) string {
 // signer is a short mark of the account p signs in as, so a video can be
 // told from those of the account signed in before a switch.
 func signer(p provider.Provider) string {
-	if p.Account == nil {
-		return "0"
-	}
-	sum := sha256.Sum256([]byte(p.Account.User))
-	return hex.EncodeToString(sum[:3])
+
+	return "0"
+
 }
 
 // idPart is what a provider id or a vendor's request id is made of; an id
@@ -1000,7 +970,7 @@ func videoMaker(id string) (p provider.Provider, vendorID string, started time.T
 	if ferr != nil || !drawsGrok(*found) && !found.IsRemoteMagpie() && len(found.PlanVideos()) == 0 {
 		return p, "", started, fmt.Errorf("no provider %q makes videos here", pid)
 	}
-	if found.Account == nil && found.PlansMixed() {
+	if found.PlansMixed() {
 		// asked on the key that started it, at its plan's endpoint
 		q, ok := markedKey(*found, by)
 		if !ok {
@@ -1080,7 +1050,7 @@ func filmsOpenAI(p provider.Provider) bool {
 
 // xaiHost is whether p is a provider set up with a key for xAI's own API.
 func xaiHost(p provider.Provider) bool {
-	return p.Account == nil && !p.IsRemoteMagpie() && p.VendorHost() == "api.x.ai"
+	return !p.IsRemoteMagpie() && p.Host() == "api.x.ai"
 }
 
 // filmsXAI is whether p makes model's videos at xAI's own API, as a Grok
@@ -1262,11 +1232,6 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	n := extra.n
 	hits.add(extra)
-	sent := f.Prompt
-	if b, e := json.Marshal(f.Extra); e == nil && extra.n > 0 {
-		sent += " " + string(b)
-	}
-	// the record names the member that had it last (noteMaskedUntil)
 	// the Routing page lists it as it does a chat, each member asked a
 	// try of its one route (sideRoute); its polls and download are the
 	// same video, and add none
@@ -1275,10 +1240,7 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		grp = groupRef(g, ms)
 	}
 	side := s.beginSide(r, start, call.Model, p.ID, grp)
-	masked, noted := noteMaskedUntil(r, "video", hits, sent, side.id(), cmp.Or(call.Provider, p.ID), call.Model)
-	noteRulesAlone(r, hits)
-	side.masked(masked)
-	defer func() { noted(call.Provider, model) }()
+	side.masked(hits.summary())
 	if n > 0 && f.Prompt == prompt { // the prompt's mask wraps w already
 		var done func()
 		w, done = restoring(w)
@@ -1428,7 +1390,7 @@ func (s *Server) startVideo(ctx context.Context, r *http.Request, p provider.Pro
 		// on the plan's accounts as it draws (drawingAccounts): an
 		// account's own list of chat models never names its video
 		// models; the video's id names the account it is asked after on
-		if p.Account != nil || p.Key != "" {
+		if p.Key != "" {
 			cs, code, _, msg := s.drawingAccounts(r, p, model, f.Model)
 			if code != 0 {
 				return videoStart{p: p}, code, errors.New(msg)
@@ -1566,7 +1528,7 @@ func videoAsker(r *http.Request, p provider.Provider) (provider.Provider, string
 		return p, ""
 	}
 	if !p.IsRemoteMagpie() && (filmsOpenAI(p) || filmsMiniMax(p) || filmsDashScope(p) || filmsWorkBuddy(p) || arkMedia(p) && len(customVideomakers(p)) > 0) {
-		if p.Key == "" && p.Account == nil || accountAllowed(who, candidate{p: p}) {
+		if p.Key == "" || accountAllowed(who, candidate{p: p}) {
 			return p, ""
 		}
 		return p, keyAccountsError(who, p.ID)

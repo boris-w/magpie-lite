@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"net/http"
 	"testing"
 	"time"
 
@@ -37,86 +36,6 @@ func TestEndpointCalled(t *testing.T) {
 		if got := EndpointCalled(path); got != want {
 			t.Errorf("%q: %q, want %q", path, got, want)
 		}
-	}
-}
-
-// @iXerol on X: one router's key serves OpenAI's models and Google's,
-// each maker's at its own rate, told apart by the API it is asked on. A
-// call on an API with a rate of its own bills at it; a key's own rate the
-// user typed stands over it, and it stands over a key's rate read from
-// the relay and the provider's. An API with none bills as before.
-func TestEndpointPriceRates(t *testing.T) {
-	keyRateHome(t)
-	f := &relayKeys{reply: map[string]func(w http.ResponseWriter){"sk-read": billing("2")}}
-	srv := f.serve(t)
-	own, read, plain := keyID("sk-own"), keyID("sk-read"), keyID("sk-plain")
-	if err := Save(Provider{ID: "openai", Name: "Router", Chat: srv.URL + "/v1", Gemini: srv.URL + "/v1beta", Key: "sk-plain", Models: []string{"sol"}, PriceRate: 0.8, TopUpRate: 0.1,
-		Keys:          []KeyAccount{{Name: "Own", Key: "sk-own"}, {Name: "Read", Key: "sk-read"}},
-		KeyPriceRates: map[string]float64{own: 1.5},
-		// an API it hasn't, a rate of 0 and one out of bounds are not kept
-		EndpointPriceRates: map[string]float64{"gemini": 0.5, "anthropic": 3, "chat": 0, "responses": 2000}}); err != nil {
-		t.Fatal(err)
-	}
-	p, _ := Find("openai")
-	if len(p.EndpointPriceRates) != 1 || p.EndpointPriceRates["gemini"] != 0.5 {
-		t.Fatalf("kept %v, want gemini 0.5 alone", p.EndpointPriceRates)
-	}
-	if got := p.RateEndpoints(); len(got) != 2 || got[0] != Chat || got[1] != Gemini {
-		t.Fatalf("RateEndpoints: %v", got)
-	}
-	readKeyRatesDue(t.Context())
-	s := settings.Load()
-	for _, c := range []struct {
-		key      string
-		endpoint Protocol
-		want     float64
-	}{
-		{own, Gemini, 2 * 1.5},      // the key's own rate stands over the API's
-		{read, Gemini, 2 * 0.5},     // the API's over the key's read rate
-		{plain, Gemini, 2 * 0.5},    // and over the provider's
-		{"", Gemini, 2 * 0.5},       // a call no key is named for
-		{read, Chat, 2 * 2 * 0.1},   // an API with none: the read rate
-		{plain, Chat, 2 * 0.8},      // or the provider's
-		{plain, "", 2 * 0.8},        // a call on no API of the four
-		{plain, Anthropic, 2 * 0.8}, // an API it hasn't
-	} {
-		pr, ok, _ := BaseCallPriceIn(s, "openai", c.key, c.endpoint, "sol")
-		if !ok || !near(pr.Input, c.want) {
-			t.Errorf("key %q on %q: $%v in, want $%v (%v)", c.key, c.endpoint, pr.Input, c.want, ok)
-		}
-	}
-	if pr, ok, _ := BaseKeyPriceIn(s, "openai", plain, "sol"); !ok || !near(pr.Input, 1.6) {
-		t.Fatalf("BaseKeyPriceIn: %+v %v", pr, ok)
-	}
-
-	// a price the user set for the model stays as set, on any API
-	set := settings.Load()
-	seven := 7.0
-	set.ModelPrices = map[string]settings.ModelPrice{"openai/sol": {Input: &seven, Output: &seven, CacheRead: &seven, CacheWrite: &seven}}
-	if pr, ok, _ := BaseCallPriceIn(set, "openai", plain, Gemini, "sol"); !ok || !near(pr.Input, 7) {
-		t.Fatalf("a set price on Gemini: %+v %v", pr, ok)
-	}
-
-	// set by the CLI's word and taken off; refused for an API it hasn't
-	r := 0.25
-	if err := SetEndpointPriceRate("openai", Chat, &r); err != nil {
-		t.Fatal(err)
-	}
-	if err := SetEndpointPriceRate("openai", Anthropic, &r); err == nil {
-		t.Fatal("a rate taken for an API the provider hasn't")
-	}
-	zero := 0.0
-	if err := SetEndpointPriceRate("openai", Chat, &zero); err == nil {
-		t.Fatal("a rate of 0 taken")
-	}
-	if pr, _, _ := BaseCallPriceIn(s, "openai", plain, Chat, "sol"); !near(pr.Input, 0.5) {
-		t.Fatalf("chat at 0.25: $%v", pr.Input)
-	}
-	if err := SetEndpointPriceRate("openai", Chat, nil); err != nil {
-		t.Fatal(err)
-	}
-	if p, _ = Find("openai"); len(p.EndpointPriceRates) != 1 {
-		t.Fatalf("taken off: %v", p.EndpointPriceRates)
 	}
 }
 

@@ -12,7 +12,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
-	"github.com/yetone/magpie/internal/egress"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/usage"
@@ -42,7 +41,6 @@ func (h *host) watchTrayUsage() {
 	})
 	// the Claude accounts' way out moved into, or out of, a region
 	// Anthropic doesn't list: the tooltip says so at once
-	egress.OnChange(onTrayUsage)
 	// the taskbar turned dark or light: the figure in its colour
 	if runtime.GOOS == "windows" {
 		h.app.Event.OnApplicationEvent(events.Windows.SystemThemeChanged, func(*application.ApplicationEvent) { onTrayUsage() })
@@ -77,9 +75,6 @@ func (h *host) watchTrayUsage() {
 			if tip == "" {
 				currency, rate := trayCurrency()
 				tip = trayIdleTip(lang, trayMoney(trayTotalSum(usage.Today), s.TrayNoCost), currency, rate)
-			}
-			if w := trayEgressTip(lang, trayEgress()); w != "" {
-				tip = w + "\n" + tip
 			}
 			// Windows' tray shows no text: the first card's figure is its
 			// icon instead (traynumber.go), drawn for the taskbar's size and

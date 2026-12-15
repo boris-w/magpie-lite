@@ -20,13 +20,6 @@
 // with them, on a card of its own (provider/key_access_key.go). A key
 // without one keeps the provider's.
 //
-// And on Baidu Qianfan's Token Plan Personal (p.qianfanPlan), with more
-// than one key, a fold that takes the Baidu Cloud console sign-in of the
-// key's own account (enocxzlw on X: two accounts' keys in one provider,
-// its one sign-in showing one account's usage), pasted as the provider's
-// is in its Token Plan usage field. Posted to qianfan/{id}/session with
-// the key's ref; its plan is read with it, on a card of its own
-// (provider/qianfan_plan.go). A key without one keeps the provider's.
 window.keyEdit = (row, p, k, name) => {
   if (row.querySelector(".key-value-in")) return;
   row.querySelector(".key-note")?.remove();
@@ -64,7 +57,7 @@ window.keyEdit = (row, p, k, name) => {
   };
   const adv = p.keyBalanceAuth ? balanceAuth(p, k, () => done(false))
     : p.keyAccessKey && ((p.keyList || []).length > 1 || k.accessKey) ? accessKey(p, k, () => done(false))
-    : p.qianfanPlan && ((p.keyList || []).length > 1 || k.qianfan) ? qianfanSignIn(p, k, () => done(false)) : null;
+    : null;
   // also let the pencil edit the key's note/name beside rotating the key
   // (marovole on X); keep a named row that also opens a tall Advanced fold
   // compact so narrow viewports don't wrap the fold off-screen
@@ -158,37 +151,5 @@ function accessKey(p, k, cancel) {
   }
   // as in balanceAuth: a click on the fold keeps the key's box open
   box.onmousedown = (e) => e.target.closest("input") || e.preventDefault();
-  return box;
-}
-
-function qianfanSignIn(p, k, cancel) {
-  const a = k.qianfan, who = keyShown(k), route = "qianfan/" + encodeURIComponent(p.id);
-  const [box, inner] = advFold({ cls: "key-qianfan", editor: true, open: !!a });
-  const rm = () => {
-    const b = el("button", "text quiet", t("Remove"));
-    b.onclick = () => accountAction(route + "/signout", { ref: k.id }, t("{key}'s plan is read with the provider's console sign-in", { key: who }));
-    return b;
-  };
-  if (a && !a.ended) inner.append(el("span", "state", t("Signed in to the Baidu Cloud console")), rm());
-  else {
-    // the provider's own steps and why (qianfanplan.js, which the editor
-    // has loaded), for the account this key belongs to: the bookmarklet is
-    // dragged to the bookmarks bar from here as from there
-    const fill = () => {
-      const steps = qianfanSteps({ ...p.qianfanPlan, signedIn: false }, p.id, a?.ended, {
-        ref: k.id, paste: t("This key's account's console sign-in"), cancel,
-        ok: t("{key}'s plan is read with its own console sign-in", { key: who }),
-      });
-      steps.querySelector("input").title = t("Sign in to the Baidu Cloud console as the account this key belongs to, run the bookmarklet there and paste what it copied: this key's plan usage is read with it");
-      inner.append(steps, el("div", "hint", qianfanWhy()));
-      if (a) inner.append(rm());
-    };
-    if (window.qianfanSteps) fill();
-    else import("./qianfanplan.js").then(fill, () => {});
-  }
-  // as in balanceAuth: a click on the fold keeps the key's box open; the
-  // bookmarklet takes the press, or it couldn't be dragged (keyEdit keeps
-  // the box open through it)
-  box.onmousedown = (e) => e.target.closest("input, a.bookmarklet") || e.preventDefault();
   return box;
 }

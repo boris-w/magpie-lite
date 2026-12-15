@@ -110,13 +110,6 @@ func speedOf(c candidate, now time.Time) (ttft, tps float64) {
 	return r.ttft, tps
 }
 
-// forgetSpeeds drops every speed: a test starts anew.
-func forgetSpeeds() {
-	speeds.Lock()
-	speeds.m = map[string]speedRec{}
-	speeds.Unlock()
-}
-
 // speedProbe is a pool routed Speed first that counted a request toward
 // its next probe (routes.Probing), whether its order was the probe's, and
 // whether the candidate carrying it is the one the probe put first (a

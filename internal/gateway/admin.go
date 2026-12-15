@@ -3,7 +3,6 @@ package gateway
 import (
 	"log"
 	"net/http"
-	"path"
 	"strings"
 	"sync/atomic"
 
@@ -37,14 +36,6 @@ import (
 // prompt here.
 const AdminPath = "/v1/magpie/admin/"
 
-// AdminLibrary reports whether rest, a path under AdminPath with its
-// prefix taken off, is one of the Library's routes, read as the router
-// will read it (cleaned of dot segments).
-func AdminLibrary(rest string) bool {
-	p := path.Clean("/" + rest)
-	return p == "/library" || strings.HasPrefix(p, "/library/")
-}
-
 // adminHandler is what serves the routes under AdminPath, set by the app's
 // package (gui) at start; nil serves 503.
 var adminHandler atomic.Pointer[http.Handler]
@@ -74,18 +65,10 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rest := "/" + strings.TrimPrefix(r.URL.Path, AdminPath)
-	level, cmd := who.Admin, "admin"
-	if AdminLibrary(rest) {
-		level, cmd = who.Library, "library"
-	}
+	level := who.Admin
 	if level == "" {
 		log.Printf("refused %s %s: gateway key %q may not reach it", r.Method, r.URL.Path, who.KeyName)
 		msg := "this gateway key may not manage magpie: allow it with `magpie gateway-key admin <id> local` (or `any` for other machines)"
-		if cmd == "library" {
-			msg = "this gateway key may not write the Library's instructions and skills: allow it with `magpie gateway-key library <id> local` (or `any` for other machines)"
-		} else if who.Library != "" {
-			msg = "this gateway key may write the Library's instructions and skills (/library/) and nothing else of magpie's"
-		}
 		adminRefuse(w, http.StatusForbidden, AdminCode, msg)
 		return
 	}
@@ -97,7 +80,7 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if level != access.AdminAny {
 		log.Printf("refused %s %s from another machine: gateway key %q may reach it from this computer only", r.Method, r.URL.Path, who.KeyName)
-		adminRefuse(w, http.StatusForbidden, AdminCode, "this gateway key may reach it from this computer only: allow other machines with `magpie gateway-key "+cmd+" <id> any`")
+		adminRefuse(w, http.StatusForbidden, AdminCode, "this gateway key may reach it from this computer only: allow other machines with `magpie gateway-key admin <id> any`")
 		return
 	}
 	hp := adminHandler.Load()

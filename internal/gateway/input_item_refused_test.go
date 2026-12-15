@@ -183,37 +183,3 @@ func TestInputItemRefusalWordings(t *testing.T) {
 		}
 	}
 }
-
-// cyberestro's compaction: the summary request of a subagent's
-// conversation, refused for its agent_message in qwen's words, is asked
-// again with the conversation as text, which the server takes, and the
-// subagent's task is in it.
-func TestCodexCompactQwenInputItemAsksAgainAsText(t *testing.T) {
-	f := &fake{t: t}
-	f.refuse = func(b []byte) (int, string) {
-		f.reply = wholeSummary(provider.Responses)
-		var q struct {
-			Input []struct {
-				Type string `json:"type"`
-			} `json:"input"`
-		}
-		json.Unmarshal(b, &q)
-		for _, it := range q.Input {
-			if !basicItem(it.Type) {
-				return 400, qwenInputRefusal(it.Type)
-			}
-		}
-		return 0, ""
-	}
-	setup(t, provider.Responses, f)
-	code, body := codexPost(t, compactSubagentRequest)
-	if code != 200 {
-		t.Fatalf("%d %s", code, body)
-	}
-	if got := compactedText(t, body); got != "SUMMARY" {
-		t.Fatalf("summary %q, want the model's", got)
-	}
-	if !strings.Contains(string(f.got), "Compare Vault secret rotation") {
-		t.Errorf("the summary was asked without the task: %s", f.got)
-	}
-}

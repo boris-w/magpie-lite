@@ -34,10 +34,8 @@ func UsagePriceKey() (key string, ids []string) {
 		ids := make([]string, len(all))
 		for i, p := range all {
 			ids[i] = p.ID
-			fmt.Fprintf(h, "%q:%q:%v:%t:%t:%t;", p.ID, p.Where(), p.Catalogs(), p.IsPlugin(), p.Account == nil, p.Key != "")
-			if p.Account != nil {
-				fmt.Fprintf(h, "%q;", p.Account.Plan)
-			}
+			fmt.Fprintf(h, "%q:%q:%v:%t:%t:%t;", p.ID, p.Where(), p.Catalogs(), false, true, p.Key != "")
+
 		}
 		return usagePriceKept{fmt.Sprintf("%x", h.Sum(nil)), ids}
 	})

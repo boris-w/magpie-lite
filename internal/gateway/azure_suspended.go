@@ -53,7 +53,7 @@ var lastServedFor = provider.LastServed
 // key (no account), the reply is a 401, and the key answered a request
 // before, or is resting suspended already.
 func azureSuspended(c candidate, status int) bool {
-	if status != http.StatusUnauthorized || c.p.Account != nil || !c.p.IsAzure() {
+	if status != http.StatusUnauthorized || !c.p.IsAzure() {
 		return false
 	}
 	restingUntil.Lock()

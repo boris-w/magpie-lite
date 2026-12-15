@@ -1116,7 +1116,7 @@ const placeholderTool = "DeferredToolPlaceholder"
 // that writes the tools into its vendor's prompt (Devin's) is never
 // refused for them, so no refusal could teach magpie.
 func declaresDeferred(p provider.Provider, to provider.Protocol) bool {
-	return to == provider.Anthropic && p.IsPlugin() && !p.PluginTakesDeferred()
+	return false
 }
 
 // withToolsDeclared is body with Claude Code's deferred tools declared, as

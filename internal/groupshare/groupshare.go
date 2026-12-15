@@ -614,35 +614,6 @@ func Liked() []string {
 	return r.Liked
 }
 
-// Report tells usemagpie.ai the shared groups imported here that are
-// still here, from install, for the gallery's counts: with the usage
-// stats, and never when the user turned those off.
-func Report(ctx context.Context, install string) error {
-	site := Site()
-	if site == "" {
-		return nil
-	}
-	mu.Lock()
-	r, err := read()
-	mu.Unlock()
-	if err != nil || len(r.From) == 0 && !r.Ever {
-		// nothing ever imported here: nothing to say, every day
-		return err
-	}
-	ids := []string{}
-	for _, f := range Sources() {
-		if !slices.Contains(ids, f.ID) && len(ids) < 50 {
-			ids = append(ids, f.ID)
-		}
-	}
-	// none left is said too: the site counts this computer out of the
-	// groups it removed
-	slices.Sort(ids)
-	body, _ := json.Marshal(map[string]any{"id": install, "groups": ids})
-	_, err = ask(ctx, http.MethodPost, site+"/api/groups/report", "", body, nil)
-	return err
-}
-
 var idRe = lazyre.New(`^[a-z2-7]{12}$`)
 
 // ValidID reports whether id is a shared group's id on usemagpie.ai.

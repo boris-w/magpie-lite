@@ -38,7 +38,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/pii/guard"
@@ -258,11 +257,7 @@ type Model interface {
 
 // Models are the local models, Privacy Filter first.
 func Models() []Model {
-	models := builtInModels()
-	for _, m := range registeredPluginModels() {
-		models = append(models, refreshWeights(m))
-	}
-	return models
+	return builtInModels()
 }
 
 func builtInModels() []Model { return []Model{pfModel{}, guardModel{}} }
@@ -300,14 +295,6 @@ func Of(id string) Model {
 	case AstrLinkGuard:
 		return guardModel{}
 	}
-	if strings.HasPrefix(id, externalPrefix) {
-		for _, model := range registeredPluginModels() {
-			if model.ID() == id {
-				return refreshWeights(model)
-			}
-		}
-		return &externalModel{id: id}
-	}
 	return guardModel{}
 }
 
@@ -319,9 +306,6 @@ func Of(id string) Model {
 // before there was a choice isn't held back while AstrLink Guard
 // downloads (masking.picked starts that download).
 func Choose(name string, on bool) string {
-	if strings.HasPrefix(name, externalPrefix) {
-		return name
-	}
 	switch name {
 	case PrivacyFilter, AstrLinkGuard:
 		return name

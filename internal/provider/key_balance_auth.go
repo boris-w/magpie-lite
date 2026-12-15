@@ -58,9 +58,7 @@ func (p Provider) keyBalanceAuthInfo(key string) *KeyBalanceAuthInfo {
 // (TakesBalanceToken), or a relay added by hand whose query magpie looks
 // for (balance_probe.go).
 func TakesKeyBalanceAuth(p Provider) bool {
-	if p.Account != nil {
-		return false
-	}
+
 	if TakesBalanceToken(p) {
 		return true
 	}
@@ -78,9 +76,7 @@ func SetKeyBalanceAuth(id, ref, token, user string, clear bool) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return fmt.Errorf("%s is a subscription: an access token is for an API key's balance", p.Name)
-	}
+
 	r, ok := p.accountRef(ref)
 	if !ok {
 		return fmt.Errorf("%s has no key %q", p.Name, ref)

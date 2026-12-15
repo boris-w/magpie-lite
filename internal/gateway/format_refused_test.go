@@ -18,10 +18,6 @@ import (
 // OpenAI's, which MiMo's API follows.
 const mimoSchemaRefusal = `{"error":{"message":"text.format type 'json_schema' is not supported, only 'text' and 'json_object' are allowed.","type":"invalid_request_error","param":null,"code":"400"}}`
 
-// mimoProbe is the request #2126 gives to reproduce it, with an
-// instructions field as Codex sends one.
-const mimoProbe = `{"model":"xiaomi/mimo-v2.6-flash","stream":true,"reasoning":{"effort":"low"},"instructions":"You are Codex.","input":"Return a JSON object whose ok field is true.","text":{"format":{"type":"json_schema","name":"compat_probe","strict":true,"schema":{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}}}}`
-
 // formatRefuser answers as an upstream that takes no json_schema, and with
 // object no json_object either: Responses, Chat and Anthropic Messages.
 type formatRefuser struct {
@@ -86,62 +82,6 @@ func (v *formatRefuser) all() []map[string]any {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return append([]map[string]any(nil), v.bodies...)
-}
-
-// A request passed through as the client sent it (Codex's Responses to
-// Xiaomi MiMo's Responses API, #2126) whose schema the upstream turns away
-// is asked again for any JSON object, the schema in its instructions, and
-// so from then on; one whose object is turned away too, with the format in
-// the instructions alone. Before, the 400 went to the client.
-func TestPassthroughSchemaRefusedAskedAsObject(t *testing.T) {
-	for _, c := range []struct {
-		name   string
-		object bool // json_object turned away too
-		first  int  // requests on the first turn
-		want   any  // text.format sent once it is taken
-	}{
-		{"object taken", false, 2, map[string]any{"type": "json_object"}},
-		{"object refused too", true, 3, nil},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			fresh(t)
-			up := &formatRefuser{object: c.object}
-			srv := httptest.NewServer(up)
-			t.Cleanup(srv.Close)
-			if err := provider.Save(provider.Provider{ID: "xiaomi", Name: "Xiaomi MiMo", Preset: "xiaomi", Key: "tp-k", Models: []string{"mimo-v2.6-flash"}, Responses: srv.URL + "/v1"}); err != nil {
-				t.Fatal(err)
-			}
-			h := New().Handler()
-			// the first turn as the reporter's probe, the second where Codex
-			// sends its memory_consolidation
-			for turn, path := range []string{"/v1/responses", CodexPath + "/responses"} {
-				rec := httptest.NewRecorder()
-				h.ServeHTTP(rec, httptest.NewRequest("POST", path, strings.NewReader(mimoProbe)))
-				if rec.Code != 200 || !strings.Contains(rec.Body.String(), `ok`) {
-					t.Fatalf("turn %d: status %d: %s", turn, rec.Code, rec.Body.String())
-				}
-				bodies := up.all()
-				if turn == 0 && len(bodies) != c.first {
-					t.Fatalf("%d requests on the first turn, want %d", len(bodies), c.first)
-				}
-				if turn == 1 && len(bodies) != c.first+1 {
-					t.Fatalf("second turn took %d requests, want 1: the refusal wasn't remembered", len(bodies)-c.first)
-				}
-				last := bodies[len(bodies)-1]
-				text, _ := last["text"].(map[string]any)
-				if jsonOf(text["format"]) != jsonOf(c.want) {
-					t.Fatalf("turn %d: text.format = %s, want %s", turn, jsonOf(text["format"]), jsonOf(c.want))
-				}
-				ins, _ := last["instructions"].(string)
-				if !strings.HasPrefix(ins, "You are Codex.\n\n") || !strings.Contains(ins, `matching this JSON schema`) || !strings.Contains(ins, `"required":["ok"]`) {
-					t.Fatalf("turn %d: schema not told in the instructions: %q", turn, ins)
-				}
-				if last["input"] != "Return a JSON object whose ok field is true." {
-					t.Fatalf("turn %d: input changed: %s", turn, jsonOf(last["input"]))
-				}
-			}
-		})
-	}
 }
 
 // The same on Chat's response_format, passed through to a Chat upstream,

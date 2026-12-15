@@ -3,23 +3,11 @@ package update
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	ptr "unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
-
-// installedShells are PowerShell and cmd, which both take the registry's
-// PATH (proc.ShellPath).
-func installedShells() []cliShell {
-	return []cliShell{{Name: "PowerShell", Default: true}, {Name: "cmd"}}
-}
-
-// cliDir is the app's own folder, put first in the user's PATH: a link
-// needs Developer Mode or an administrator, and a copy wouldn't follow
-// the app's updates.
-func cliDir(exe string, _ []string, _ string) string { return filepath.Dir(exe) }
 
 // cliPlace puts dir first in the user's PATH in the registry, where a
 // terminal opened from now on takes it up, and tells Explorer. The app's

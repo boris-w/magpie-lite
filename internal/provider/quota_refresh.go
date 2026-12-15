@@ -58,43 +58,12 @@ func (r cardRefresh) wants(provider, user string) bool {
 	return provider == r.provider && (r.user == "" || strings.EqualFold(user, r.user))
 }
 
-// refreshLogins is the accounts of ls a read asks for, each read afresh
-// rather than from the minute's cache when it reads one card again.
-func refreshLogins(ctx context.Context, ls []Login) []Login {
-	r, ok := refreshing(ctx)
-	if !ok {
-		return ls
-	}
-	var out []Login
-	for _, l := range ls {
-		if r.user != "" && !strings.EqualFold(l.User, r.user) {
-			continue
-		}
-		forgetLoginReading(l)
-		out = append(out, l)
-	}
-	return out
-}
-
-// forgetLoginReading has l's next reading asked for, keeping what it was
-// for a hiccup (as AskUsage does for every account).
-func forgetLoginReading(l Login) {
-	key := l.Agent + "/" + strings.ToLower(l.User)
-	c := &loginUsageCache
-	c.Lock()
-	if e, ok := c.m[key]; ok {
-		e.at = time.Time{}
-		c.m[key] = e
-	}
-	c.Unlock()
-}
-
 // RefreshUsage reads the card of provider (of account user, "" for every
 // account it has) again, whether a subscription's, a plan's or a key's
 // balance, and keeps it with the others, which aren't asked. The next
 // Quotas has it.
 func RefreshUsage(ctx context.Context, provider, user string) {
-	refreshCards(oneCardAsked(ctx), provider, user)
+	refreshCards(ctx, provider, user)
 	// the menu bar shows the same card: it reads it again now (#2357)
 	toldUsage()
 }
@@ -125,9 +94,8 @@ func RefreshEach(ctx context.Context, cards []SubscriptionQuota) {
 // that has read no other card yet (the CLI) has nothing to merge it into,
 // so the cards come from the read itself, not from the caches.
 func RefreshReport(ctx context.Context, provider, user string, now time.Time) []Quota {
-	subs, plans, balances := refreshCards(oneCardAsked(ctx), provider, user)
-	plans, subs = seatCards(plans, subs)
-	subs, plans, balances = withSignInEnds(withAccountNames(subs), now), withKeyNames(plans), withKeyNames(balances)
+	subs, plans, balances := refreshCards(ctx, provider, user)
+	plans, balances = withKeyNames(plans), withKeyNames(balances)
 	return withServed(quotaReport(subs, plans, balances, now), LastServed())
 }
 
@@ -154,63 +122,18 @@ func refreshCards(ctx context.Context, provider, user string) (subs, plans, bala
 	}
 	r := cardRefresh{provider, user}
 	ctx = context.WithValue(Asked(ctx), cardRefreshKey{}, r) // a card's refresh is the user asking
-	ctx, seq := quotaReading(ctx)
-	if provider == "claude" {
-		// Claude Code's /usage, run when the user asks (claudeWindows)
-		markClaudeUsageAsked()
-	}
+	ctx, _ = quotaReading(ctx)
 	// what PlanQuotas and KeyBalances answer of a card read again is
 	// that read's cards alone; kept to the card asked all the same
 	asked := func(qs []SubscriptionQuota) []SubscriptionQuota {
 		return slices.DeleteFunc(slices.Clone(qs), func(q SubscriptionQuota) bool { return !r.wants(q.Provider, q.User) })
 	}
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(2)
 	go func() { defer wg.Done(); plans = asked(PlanQuotas(ctx)) }()
 	go func() { defer wg.Done(); balances = asked(KeyBalances(ctx)) }()
-	go func() {
-		defer wg.Done()
-		out := fetchSubscriptionUsage(ctx)
-		now := time.Now()
-		noteDailyCredits(out, now)
-		noteCardHistory(out, now)
-		c := &subscriptionUsageCache
-		c.Lock()
-		c.data = cacheCards(c.data, out, seq, true)
-		c.Unlock()
-		subs = out
-	}()
 	wg.Wait()
 	return subs, plans, balances
-}
-
-// keepCardRead keeps q, an account's card read outside a refresh of it
-// (the keep-alive's run, renewClaude), as refreshCards keeps a card read
-// again: in place of the card, newer reads standing, with its history,
-// and the menu bar told. A card the Usage page doesn't have (hidden, or
-// nothing read yet) isn't added.
-func keepCardRead(q SubscriptionQuota, seq uint64) {
-	out := []SubscriptionQuota{q}
-	c := &subscriptionUsageCache
-	has := func() bool {
-		return slices.ContainsFunc(c.data, func(k SubscriptionQuota) bool {
-			return k.Provider == q.Provider && strings.EqualFold(k.User, q.User)
-		})
-	}
-	c.Lock()
-	ok := has()
-	c.Unlock()
-	if !ok {
-		return
-	}
-	// noted first: a stale replica's window is set to the current one
-	noteQuotaHistory(out, time.Now())
-	c.Lock()
-	if has() {
-		c.data = cacheCards(c.data, out, seq, true)
-	}
-	c.Unlock()
-	toldUsage()
 }
 
 // cacheCards commits a batch without overwriting cards read by a newer

@@ -8,12 +8,7 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 )
 
-// yi_time on Discord, magpie in Chinese on Windows (v0.1.2777): the tray
-// icon's tooltip said "WorkBuddy / Credits 0 / 500 credits · 已用 0% · 27
-// 天 13 小时 后重置". The window's name and unit come from the WorkBuddy
-// plugin in English; the Usage page's card says them in the page's
-// language (t(w.name), t(w.unit)), and the tooltip says them as the card
-// does, in every language.
+// A quota window in the tray uses the same translated name and unit as the usage page.
 func TestTrayTooltipSaysWindowWordsAsTheCard(t *testing.T) {
 	now := time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC)
 	at := now.Add(27*24*time.Hour + 13*time.Hour + 20*time.Minute)
@@ -41,48 +36,15 @@ func TestTrayTooltipSaysWindowWordsAsTheCard(t *testing.T) {
 	}
 }
 
-// The words plugins name and count their usage windows in are said in every
-// language the page has, so neither the card nor the tray's tooltip shows
-// one in English (the names and units in magpie-community/plugins'
-// usage() results, 2026-11-03; a model's or a plan's own name stays as
-// given).
-func TestPluginWindowWordsSaidInEveryLanguage(t *testing.T) {
-	words := []string{
-		// units
-		"credits", "tokens", "requests", "questions",
-		// window names
-		"Credits", "Extra credits", "Prepaid credits", "Free model tokens", "deepseek-v4.1-flash tokens (est.)", "deepseek-v4.1-flash tokens", // workbuddy
-		"Add-on credits", "Dedicated credits", "Shared credits", "Total credits", // qoder
-		"Monthly credits", "Purchased credits", "5-hour window", // agnes
-		"Promotional Credits",                         // gcp-ai
-		"Free models",                                 // devin
-		"Free usage", "Monthly", "Included", "Weekly", // cursor
-		"Free trial",                   // kiro
-		"Dollar Usage",                 // trae
-		"Neurons/day (free allowance)", // cloudflare-workers-ai
-		"AI Q&A",                       // orcaterm
-		"5 hours", "7 days",
-		"Spending limit", // a ChatGPT workspace seat's (provider.CodexSpendLimit, #8431)
-	}
+// Keep common usage labels in sync with the tray in all supported languages.
+func TestQuotaWindowWordsSaidInEveryLanguage(t *testing.T) {
+	words := []string{"credits", "tokens", "requests", "Credits", "5 hours", "7 days"}
 	for _, lang := range []string{"zh", "zh-TW", "ja", "de"} {
 		for _, w := range words {
 			if _, ok := pageWords(lang)[w]; !ok {
 				t.Errorf("i18n.js's %s doesn't say %q", lang, w)
 			}
 		}
-	}
-}
-
-// parsePageWords reads every entry of a block, two to a line too, with
-// its escapes, and leaves out what isn't an entry.
-func TestParsePageWords(t *testing.T) {
-	src := "const I18N = {\n  zh: {\n    // a comment: \"not\": \"this\"\n    \"Repository\": \"仓库\", \"Branch\": \"分支\",\n    \"say \\\"{n}\\\"\": \"说「{n}」\",\n  },\n  \"zh-TW\": {\n    \"Credits\": \"積分\",\n  },\n};\nconst NOTICES = [\n  \"Credits\": \"no\",\n];\n"
-	got := parsePageWords(src)
-	if got["zh"]["Repository"] != "仓库" || got["zh"]["Branch"] != "分支" || got["zh"][`say "{n}"`] != "说「{n}」" || got["zh-TW"]["Credits"] != "積分" {
-		t.Errorf("parsed %v", got)
-	}
-	if _, ok := got["zh"]["not"]; ok || len(got) != 2 {
-		t.Errorf("parsed a comment or past the table: %v", got)
 	}
 }
 

@@ -165,9 +165,7 @@ func SetKeySpendCap(id, ref string, c *SpendCap) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return fmt.Errorf("%s is a subscription: a spend cap is for an API key (an account's cap is a share of its usage windows, magpie provider account-cap)", p.Name)
-	}
+
 	r, ok := p.accountRef(ref)
 	if !ok {
 		return fmt.Errorf("%s has no key %q", p.Name, ref)

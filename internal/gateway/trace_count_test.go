@@ -14,7 +14,7 @@ import (
 // the Routing page to say "355 / 500 credits" beside the share; one
 // counted in shares alone is told as before.
 func TestTraceTellsTheCount(t *testing.T) {
-	p := provider.Provider{ID: "workbuddy", Name: "WorkBuddy", Account: &provider.Account{Agent: "workbuddy", User: "me", Plan: "Free"}}
+	p := provider.Provider{ID: "workbuddy", Name: "WorkBuddy", Key: "key"}
 	c := candidate{p: p, rest: "workbuddy:me", model: "deepseek-v4.1-flash"}
 	now := time.Now()
 	a := provider.Allowance{{Used: 71, Amount: 355, Of: 500, Unit: "credits"}}

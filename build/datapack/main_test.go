@@ -19,9 +19,6 @@ func TestFindsEveryPackedSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"../../internal/codexcat/codex_instructions.json",
-		"../../internal/library/market_claude.json",
-		"../../internal/library/market_pi.json",
 		"../../internal/library/market_servers.json",
 		"../../internal/library/market_skills.json",
 	} {

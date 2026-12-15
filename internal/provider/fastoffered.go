@@ -31,14 +31,7 @@ func FastOffered(p Provider, model string) bool {
 // FastOfferable reports whether the user can say p serves a model at Fast
 // (SetModelFastOffered).
 func FastOfferable(p Provider) bool {
-	return p.ID != "" && p.Account == nil && !p.IsPlugin() && !p.IsRemoteMagpie() && !p.IsBedrock() && !p.IsVertex() &&
-		(p.Responses != "" || p.Chat != "")
-}
-
-// SetModelFastOffered says whether a provider's model, spelt
-// "provider/model", serves Fast; false is its vendor's list again.
-func SetModelFastOffered(ref string, on bool) error {
-	return touchedIf(setModelFastOffered(ref, on))
+	return p.ID != "" && !p.IsRemoteMagpie() && !p.IsBedrock() && !p.IsVertex() && (p.Responses != "" || p.Chat != "")
 }
 
 func setModelFastOffered(ref string, on bool) (bool, error) {

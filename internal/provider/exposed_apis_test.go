@@ -122,33 +122,3 @@ func TestExposedOnlyOnTheAPIsTheProviderHas(t *testing.T) {
 		})
 	}
 }
-
-// The user's own API for a model is the one it is asked on (SetModelAPI):
-// a model listed on /messages alone, set to Responses at a provider with a Responses
-// URL, is offered; and a provider whose list says no API offers every pick.
-func TestExposedKeepsTheUsersAPIAndUnlistedAPIs(t *testing.T) {
-	oneHome(t)
-	p := Provider{ID: "plain", Name: "plain", Key: "sk-x", Chat: "https://plain.example.invalid/v1", Responses: "https://plain.example.invalid/v1", Models: []string{"a", "b"}}
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	if err := catalog.SaveLive("plain", p.Chat, []catalog.Model{{ID: "a"}, {ID: "b", APIs: []string{"anthropic"}}}); err != nil {
-		t.Fatal(err)
-	}
-	q, err := Find("plain")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := idsOf(q.Exposed()); !slices.Equal(got, []string{"a"}) {
-		t.Errorf("exposed %v, want [a]: b is listed on /messages alone", got)
-	}
-	if err := SetModelAPI("plain/b", string(Responses)); err != nil {
-		t.Fatal(err)
-	}
-	if q, err = Find("plain"); err != nil {
-		t.Fatal(err)
-	}
-	if got := idsOf(q.Exposed()); !slices.Equal(got, []string{"a", "b"}) {
-		t.Errorf("exposed %v, want [a b]: b was set to be asked on Responses", got)
-	}
-}

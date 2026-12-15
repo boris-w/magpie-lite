@@ -15,13 +15,8 @@ package gateway
 
 import (
 	"bytes"
-	"context"
-	"crypto/sha256"
 	"encoding/json"
-	"slices"
-	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -94,33 +89,6 @@ func (t *trace) keepBody(id int64, from provider.Protocol, body []byte, plain bo
 		t.bodies[0] = keptBody{}
 		t.bodies = t.bodies[1:]
 	}
-}
-
-// maskedBody puts body, masked, in place of route id's plain kept body.
-func (t *trace) maskedBody(id int64, body []byte) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for i := range t.bodies {
-		if t.bodies[i].id == id && t.bodies[i].plain {
-			t.bodies[i].segs, t.bodies[i].n, t.bodies[i].plain = [][]byte{body}, len(body), false
-		}
-	}
-}
-
-// keptBodyOf is a route's kept body, its pictures held for the reader
-// until done is called, should the body go meanwhile; false when it isn't
-// kept.
-func (t *trace) keptBodyOf(id int64) (kb keptBody, done func(), ok bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, b := range t.bodies {
-		if b.id == id {
-			holdImages(b.images)
-			b.body = b.whole()
-			return b, func() { letGoImages(b.images) }, true
-		}
-	}
-	return keptBody{}, func() {}, false
 }
 
 // whole is b's body in one piece: its own, kept whole, or its pieces
@@ -209,187 +177,6 @@ func segsPrefix(segs [][]byte, b []byte) int {
 		}
 	}
 	return n
-}
-
-// PromptEntry is one item of a prompt's part with its text: the card's
-// item, unfolded — every turn and every tool, not the latest or largest
-// promptItems.
-type PromptEntry struct {
-	Name   string        `json:"name"`
-	Tag    string        `json:"tag,omitempty"`
-	N      int           `json:"n,omitempty"`
-	Tokens int           `json:"tokens"`
-	Pieces []PromptPiece `json:"pieces,omitempty"`
-}
-
-// PromptText is a part of a request's prompt, item by item, with the text
-// when an item is asked for.
-type PromptText struct {
-	ID    int64         `json:"id"`
-	Kind  string        `json:"kind"`
-	Items []PromptEntry `json:"items"`
-	// Kept is how many requests' text is kept, for the GUI to say so
-	Kept int `json:"kept"`
-	// From is "archive" when the text was read from the request archive's
-	// copy, the body having left memory (wangbinyq on Discord); "" from
-	// memory
-	From string `json:"from,omitempty"`
-}
-
-// PromptKept is how many requests' text the trace keeps.
-const PromptKept = promptBodies
-
-// PromptText is the part kind of request id's prompt, item by item, in the
-// card's order: the turns oldest first, the rest largest first. Each
-// entry's text is there when withText; false when the request's body is no
-// longer kept, or its prompt can't be read.
-func (s *Server) PromptText(id int64, kind string, withText bool) (PromptText, bool) {
-	if HidesRequestText() {
-		s.forgetRequestText()
-		return PromptText{}, false
-	}
-	kb, done, ok := s.trace.keptBodyOf(id)
-	defer done()
-	if !ok || !slices.Contains(partOrder, kind) {
-		return PromptText{}, false
-	}
-	if kb.plain {
-		// masked here, not on the request's way (#3973); kept masked for
-		// the next read
-		if kb.body = maskedCopy(context.Background(), kb.body); kb.body == nil {
-			return PromptText{}, false
-		}
-		s.trace.maskedBody(id, kb.body)
-	}
-	tokens := 0
-	s.trace.mu.Lock()
-	for _, r := range s.trace.routes {
-		if r.ID == id && r.Prompt != nil {
-			tokens = r.Prompt.Sent()
-		}
-	}
-	s.trace.mu.Unlock()
-	return promptTextOf(kb.from, kb.body, id, kind, withText, tokens)
-}
-
-// ArchivedPromptText is PromptText read from the request archive's copy of
-// request id's body, for a request whose body has left memory (wangbinyq
-// on Discord: the card said the text was gone with the archive on). The
-// archive keeps the body as the agent sent it, its secrets taken out; it
-// is masked here as the body in memory is, so the card shows no more from
-// the archive than from memory. tokens is the route's prompt as counted,
-// less what was added on its way (Prompt.Sent), to scale the sizes as the
-// card does. One masked body is kept, in memory, for the item clicked
-// next. False when the body can't be read: the
-// archive kept only its start, or masking failed.
-func ArchivedPromptText(from provider.Protocol, body []byte, id int64, kind string, withText bool, tokens int) (PromptText, bool) {
-	if !slices.Contains(partOrder, kind) {
-		return PromptText{}, false
-	}
-	body, done, ok := archivedMasked(id, body)
-	defer done()
-	if !ok {
-		return PromptText{}, false
-	}
-	pt, ok := promptTextOf(from, body, id, kind, withText, tokens)
-	pt.From = "archive"
-	return pt, ok
-}
-
-// lastArchived is the archived body last masked for the card, so opening
-// its items one by one masks it once; it holds the pictures it names
-var lastArchived struct {
-	sync.Mutex
-	id     int64
-	sum    [32]byte
-	body   []byte
-	images []int64
-}
-
-// archivedMasked is body lean and masked, its pictures held for the
-// reader until done is called.
-func archivedMasked(id int64, body []byte) (masked []byte, done func(), ok bool) {
-	none := func() {}
-	if len(body) == 0 {
-		return nil, none, false
-	}
-	sum := sha256.Sum256(body)
-	lastArchived.Lock()
-	if lastArchived.id == id && lastArchived.sum == sum {
-		b, images := lastArchived.body, lastArchived.images
-		holdImages(images)
-		lastArchived.Unlock()
-		return b, func() { letGoImages(images) }, true
-	}
-	lastArchived.Unlock()
-	body, images := leanImages(body, true)
-	if len(body) > promptBodyMax {
-		letGoImages(images)
-		return nil, none, false
-	}
-	if masked = maskedCopy(context.Background(), body); masked == nil {
-		letGoImages(images)
-		return nil, none, false
-	}
-	// held once for lastArchived (leanImages) and once for the reader
-	holdImages(images)
-	lastArchived.Lock()
-	old := lastArchived.images
-	lastArchived.id, lastArchived.sum, lastArchived.body, lastArchived.images = id, sum, masked, images
-	lastArchived.Unlock()
-	letGoImages(old)
-	return masked, func() { letGoImages(images) }, true
-}
-
-// promptTextOf is the part kind of a prompt read from body, its sizes
-// scaled to tokens, the prompt as the vendor counted it.
-func promptTextOf(from provider.Protocol, body []byte, id int64, kind string, withText bool, tokens int) (PromptText, bool) {
-	b, ok := promptPieces(from, body)
-	if !ok {
-		return PromptText{}, false
-	}
-	// the sizes as the card shows them: scaled to what the vendor counted
-	est := 0
-	for _, m := range b.parts {
-		for _, it := range m {
-			est += it.Tokens
-		}
-	}
-	scale := 1.0
-	if tokens > 0 && est > 0 {
-		scale = float64(tokens) / float64(est)
-	}
-	out := PromptText{ID: id, Kind: kind, Items: []PromptEntry{}, Kept: promptBodies}
-	for key, it := range b.parts[kind] {
-		e := PromptEntry{Name: it.Name, Tag: it.Tag, Tokens: int(float64(it.Tokens)*scale + 0.5)}
-		if it.N > 1 && (it.Tag == "mcp" || it.Tag == "namespace" || it.Tag == "result") {
-			e.N = it.N
-		}
-		if withText {
-			for _, pc := range b.pieces[kind+"\x00"+itemKey(key.tag, key.name)] {
-				e.Pieces = append(e.Pieces, pc.read())
-			}
-		}
-		out.Items = append(out.Items, e)
-	}
-	if kind == PartChat {
-		slices.SortFunc(out.Items, func(a, b PromptEntry) int {
-			x, errX := strconv.Atoi(a.Name)
-			y, errY := strconv.Atoi(b.Name)
-			if errX != nil || errY != nil { // "compacted" goes first
-				return boolInt(errY != nil) - boolInt(errX != nil)
-			}
-			return x - y
-		})
-	} else {
-		slices.SortFunc(out.Items, func(a, b PromptEntry) int {
-			if a.Tokens != b.Tokens {
-				return b.Tokens - a.Tokens
-			}
-			return strings.Compare(a.Name, b.Name)
-		})
-	}
-	return out, true
 }
 
 func boolInt(b bool) int {
@@ -494,26 +281,4 @@ func dataImage(u string) string {
 		}
 	}
 	return u
-}
-
-// promptPieces reads a request's prompt keeping each item's text.
-func promptPieces(from provider.Protocol, body []byte) (b *promptBuilder, ok bool) {
-	defer func() {
-		if recover() != nil {
-			b, ok = nil, false
-		}
-	}()
-	b = newPromptBuilder()
-	b.keep, b.pieces = true, map[string][]PromptPiece{}
-	switch from {
-	case provider.Anthropic:
-		ok = b.anthropic(body)
-	case provider.Responses:
-		ok = b.responses(body)
-	case provider.Chat:
-		ok = b.chatCompletions(body)
-	case provider.Gemini:
-		ok = b.gemini(body)
-	}
-	return b, ok
 }

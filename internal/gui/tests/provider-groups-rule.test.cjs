@@ -44,7 +44,6 @@ function server(lang) {
     }
     if (url.pathname === "/api/providers") return json(list());
     if (url.pathname === "/api/groups") return json({ groups: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname.startsWith("/api/")) return json({});
     const file = path.join(ASSETS, url.pathname === "/" ? "index.html" : url.pathname);

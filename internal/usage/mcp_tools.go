@@ -69,36 +69,6 @@ func (f Filter) picksMCP() bool {
 	return f.Purpose != "" && f.Purpose == PurposeOf(KindMCP)
 }
 
-// mcpTools is the MCP tool calls the filter keeps of chunks from since
-// to until (zero: now), by tool; nil unless f picks them (picksMCP). The
-// calls are in the probes' chunk alone (probeChunk): a call is made
-// on this computer and never synced, and made no chunk of its own, so
-// only chunks without a serial, which are unpacked, are read.
-func mcpTools(f Filter, since, until, now time.Time, sets ...[]*rowChunk) []ToolCalls {
-	if !f.picksMCP() {
-		return nil
-	}
-	m := mcpTally{}
-	for _, set := range sets {
-		for _, c := range set {
-			if c == nil || c.serial != 0 {
-				continue
-			}
-			for i := range c.Rows {
-				t := c.Rows[i].Time()
-				if t.Before(since) || !until.IsZero() && !t.Before(until) {
-					continue
-				}
-				r := c.row(i)
-				if r.Kind == KindMCP && f.keepsRow(&r) {
-					m.add(&r)
-				}
-			}
-		}
-	}
-	return m.list(toolsEnd(until, now), f.Day != "")
-}
-
 // toolsEnd is when a period ending at until (zero: not ended) ends, read
 // at now.
 func toolsEnd(until, now time.Time) time.Time {

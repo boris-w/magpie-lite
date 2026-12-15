@@ -43,7 +43,7 @@ func TestImageModelMarkedVideo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return providerInfo(*p, nil)
+		return providerInfo(*p)
 	}
 	if got := info(); !slices.Equal(got.DrawIDs, []string{"img-a", "clip-x"}) || len(got.FilmIDs) != 0 || got.MediaKinds != nil {
 		t.Fatalf("before: images %v videos %v kinds %v", got.DrawIDs, got.FilmIDs, got.MediaKinds)

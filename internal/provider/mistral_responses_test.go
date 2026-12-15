@@ -46,38 +46,6 @@ func TestMistralResponsesFilled(t *testing.T) {
 	}
 }
 
-// Only a key whoami has told as a Studio key's has the Responses API: a
-// Vibe key's requests stay on Chat, where they carry call_source, and a
-// key not placed yet is held to Chat as before. Mistral's has no socket, keeps
-// no response and carries no Codex compaction.
-func TestMistralResponsesBase(t *testing.T) {
-	defer MistralKeyKindForTest("studio", mistralAPIKey)()
-	defer MistralKeyKindForTest("vibe", mistralChatKey)()
-	for _, c := range []struct {
-		key  string
-		want string
-	}{{"studio", mistralBase}, {"vibe", ""}, {"unplaced", ""}} {
-		p := normalize(Provider{ID: "m", Preset: "mistral", Key: c.key, Chat: mistralBase})
-		if got := p.Base(Responses); got != c.want {
-			t.Errorf("%s key: Responses base %q, want %q", c.key, got, c.want)
-		}
-		if got := p.Base(Chat); got != mistralBase {
-			t.Errorf("%s key: Chat base %q", c.key, got)
-		}
-		if p.TakesSocket() || p.SocketByDefault() || p.CarriesCompaction() {
-			t.Errorf("%s key: socket %v %v, compaction %v; Mistral has neither", c.key, p.TakesSocket(), p.SocketByDefault(), p.CarriesCompaction())
-		}
-		if p.Socket = SocketOn; func() bool { _, ok := p.socketAt(); return ok }() {
-			t.Errorf("%s key: a socket turned on is used", c.key)
-		}
-	}
-	// another vendor's key provider is as it was
-	o := Provider{ID: "o", Key: "studio", Responses: "https://relay.example/v1"}
-	if !o.SocketByDefault() || !o.CarriesCompaction() {
-		t.Errorf("another relay: socket %v, compaction %v", o.SocketByDefault(), o.CarriesCompaction())
-	}
-}
-
 // A model of the Mistral preset set to be asked on Responses, from the
 // editor's Save or SetModelAPI, has its key's kind asked of whoami first
 // (uk.jent on Discord: right after a restart magpie knew no key's kind,

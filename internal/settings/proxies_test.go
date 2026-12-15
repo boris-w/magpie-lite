@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -69,24 +68,7 @@ func TestSettingsProxyNamesASavedOne(t *testing.T) {
 	if err := Save(Settings{Proxy: "@nope", Proxies: savedFixture()}); err == nil {
 		t.Fatal("a reference to a proxy that isn't saved was saved")
 	}
-	err := Save(Settings{PluginProxy: "@nope", Proxies: savedFixture()})
-	if err == nil || !strings.Contains(err.Error(), "plugin downloads") {
-		t.Fatalf("plugin downloads' reference to nothing: %v", err)
-	}
 	if err := Save(Settings{Proxy: "http://1.2.3.4:5"}); err != nil {
 		t.Fatalf("an inline address as it always was: %v", err)
-	}
-}
-
-// The list is this computer's own: a restore or a sync leaves it as it is.
-func TestSavedProxiesAreKept(t *testing.T) {
-	if err := Save(Settings{Proxies: savedFixture()}); err != nil {
-		t.Fatal(err)
-	}
-	cur := Load()
-	var s Settings
-	s.KeepOwn(cur)
-	if len(s.Proxies) != 2 || s.Proxies[0].Pass != "p@ss:w/rd" {
-		t.Fatalf("KeepOwn left %+v", s.Proxies)
 	}
 }

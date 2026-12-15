@@ -196,11 +196,10 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 	capture := &captureResponseWriter{ResponseWriter: w}
 	w = capture
 	call := Call{Time: start, From: provider.Chat, To: provider.Chat, Model: asked, Provider: cs[0].p.ID, Agent: who.agent, Via: who.via,
-		wire: archiving(r, capture, start, body), headers: headerLogOf(r.Context())}
+		headers: headerLogOf(r.Context())}
 	call.RequestBody, call.RequestTruncated = captureRequestBody(body)
-	defer discardArchive(capture)
 	tr := s.trace.beginFor(r, Route{Time: start, Agent: who.agent, Session: sessionOf(r.Header), Model: asked, Provider: cs[0].p.ID,
-		Group: group, Order: pl.order, Left: pl.left, Archive: call.archiveName()})
+		Group: group, Order: pl.order, Left: pl.left})
 	call.Route = tr.ID
 	defer func() {
 		call.ResponseBody, call.ResponseTruncated = capture.body.text(), capture.body.truncated
@@ -213,7 +212,6 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 	// wrote is the user's text like any other, and /v1/decisions,
 	// translated here (decisions_systemone.go), was masked on its own
 	// route. A masker that fails or is wanted and missing sends nothing.
-	went := asked // the model the last try asked for
 	if slices.ContainsFunc(cs, func(c candidate) bool { return !c.unmasked() }) {
 		mw, masked, done, hits, err := redactedHits(r.Context(), w, body)
 		defer done()
@@ -230,20 +228,17 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 		call.RequestBody, call.RequestTruncated = captureRequestBody(body)
 		// the record names the try that had it last, not the first
 		// planned (noteMaskedUntil)
-		m, noted := noteMaskedUntil(r, "systemone", hits, string(body), tr.ID, cs[0].p.ID, asked)
-		noteRulesAlone(r, hits)
+		m := hits.summary()
 		if m != nil {
 			s.trace.update(tr, func(t *Route) { t.Masked = m })
 		}
-		defer func() { noted(call.Provider, went) }()
 	}
 	var skipped []string
 	for i, c := range cs {
 		last := i == len(cs)-1
 		at := time.Now()
-		went = c.model
 		var keyID, keyName string
-		if c.p.Account == nil && c.p.Key != "" {
+		if c.p.Key != "" {
 			keyID, keyName = provider.KeyID(c.p.Key), c.p.KeyName
 		}
 		s.trace.update(tr, func(t *Route) {
@@ -321,7 +316,7 @@ func (s *Server) serveDecideTries(w http.ResponseWriter, r *http.Request, body [
 		call.Usage = Usage{Input: use.Usage.Input, Output: use.Usage.Output, Served: use.Model}
 		appendUsage(r, usage.Record{RouteID: tr.ID, Time: start, Agent: who.agent, Via: who.via, Provider: c.p.ID, Host: c.p.Where(), Model: c.model, Requested: asked, Served: use.Model,
 			ProviderKeyID: keyID, ProviderKeyName: keyName, ProviderAccount: accountOf(c.p),
-			Input: use.Usage.Input, Output: use.Usage.Output, Millis: took, Status: status, Archive: call.archiveName()})
+			Input: use.Usage.Input, Output: use.Usage.Output, Millis: took, Status: status})
 		ctype := header.Get("Content-Type")
 		if ctype == "" || status < 300 {
 			ctype = "application/json"

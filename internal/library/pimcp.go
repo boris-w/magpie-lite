@@ -5,18 +5,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/tidwall/jsonc"
 
-	"github.com/yetone/magpie/internal/agent"
-	"github.com/yetone/magpie/internal/appdir"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/lazyre"
-	"github.com/yetone/magpie/internal/proc"
 )
 
 // Pi 0.99 (2026-09-29) has MCP of its own, a built-in extension, builtin:mcp
@@ -63,93 +59,6 @@ type piPlugins struct {
 	noBuiltin bool
 }
 
-// piNativeSince is the first Pi that reads MCP servers itself.
-const piNativeSince = "0.99.0"
-
-// piVersion is the version of the Pi on PATH, "" when not known.
-var piVersion = func(a *agent.Agent) string { return a.InstalledVersion() }
-
-// piNative says whether Pi at version v reads its mcp.json itself.
-func piNative(v string) bool {
-	return v != "" && !agent.Newer(piNativeSince, v)
-}
-
-// piGlobalRoots are the global node_modules folders where Pi before its
-// own npm folder installed packages (npm install -g), and still finds them
-// (`npm root -g`, pinpm.go): each Node's here, a version manager's too,
-// then npm's default folders.
-var piGlobalRoots = func() []string {
-	out := localNpmRoots()
-	h := home()
-	for _, k := range []string{"NPM_CONFIG_PREFIX", "npm_config_prefix"} {
-		if p := os.Getenv(k); p != "" {
-			if runtime.GOOS == "windows" {
-				out = append(out, filepath.Join(p, "node_modules"))
-			} else {
-				out = append(out, filepath.Join(p, "lib", "node_modules"))
-			}
-		}
-	}
-	if runtime.GOOS == "windows" {
-		if d := appdir.Getenv("APPDATA"); d != "" {
-			out = append(out, filepath.Join(d, "npm", "node_modules"))
-		}
-		return compactRoots(out)
-	}
-	return compactRoots(append(out, filepath.Join(h, ".npm-global", "lib", "node_modules"),
-		"/usr/local/lib/node_modules", "/opt/homebrew/lib/node_modules", "/usr/lib/node_modules"))
-}
-
-// compactRoots is roots with each folder once, where it comes first.
-func compactRoots(roots []string) []string {
-	var out []string
-	for _, r := range roots {
-		if r != "" && !slices.Contains(out, r) {
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-// wslPiRoots are piGlobalRoots for a Pi in a WSL distro whose home magpie
-// opens at h (\\wsl.localhost\<distro>\home\<user>): the global folders of
-// the Nodes its version managers keep there (nvm's, fnm's, mise's,
-// asdf's), then the distro's own npm folders, under its root, never this
-// machine's. npm's prefix there is the distro's ~/.npmrc's or its Node's;
-// the distro's variables aren't read.
-func wslPiRoots(h string) []string {
-	lh := linuxHome(h)
-	under := lh != "" && strings.HasSuffix(filepath.ToSlash(h), lh)
-	root := ""
-	if under {
-		root = h[:len(h)-len(lh)]
-	}
-	at := func(p string) string {
-		if !under {
-			return ""
-		}
-		return root + filepath.FromSlash(p)
-	}
-	env := func(k string) string {
-		if k == "HOME" {
-			return lh
-		}
-		return ""
-	}
-	out := npmRootsIn(proc.UnixNodeBins(h), h, false, env, at)
-	if r := npmGlobalRoot("", h, false, env, at); filepath.IsAbs(r) {
-		out = append(out, r)
-	}
-	out = append(out, filepath.Join(h, ".npm-global", "lib", "node_modules"))
-	if !under {
-		return compactRoots(out)
-	}
-	for _, r := range []string{"/usr/local/lib/node_modules", "/usr/lib/node_modules"} {
-		out = append(out, root+filepath.FromSlash(r))
-	}
-	return compactRoots(out)
-}
-
 // piPackageName is the package a settings.json packages entry installs, and
 // the version it is pinned to: npm:name@1.2.3, git:host/owner/name@v1.2.3,
 // https://host/owner/name.git, or a folder.
@@ -169,16 +78,6 @@ func piPackageName(spec string) (name, pin string) {
 	}
 	return strings.TrimSuffix(name, ".git"), strings.TrimPrefix(pin, "v")
 }
-
-// piDetect is which MCP extension Pi loads, as Pi's package manager decides
-// it (core/package-manager.js resolve, the same in 0.87.1 and 1.1.0): the
-// packages settings.json lists, its extensions entries, and what its
-// extensions folder has. A package left in npm/node_modules, git/ or npm's
-// global folder that settings.json doesn't list isn't loaded (heliar-k on
-// #1097, sydney on Discord: a pi-mcp-adapter left there with `packages: []`
-// sent the servers to mcp-adapter.json, which Pi 1.0 never reads); those
-// folders only tell a loaded adapter's version.
-func piDetect(d string) piPlugins { return piDetectIn(d, piGlobalRoots()) }
 
 // piDetectIn is piDetect with roots as npm's global folders: this
 // machine's, or a WSL distro's for the Pi there (wslPiRoots).
@@ -302,10 +201,9 @@ func piDetectIn(d string, roots []string) piPlugins {
 //     ignored).
 //   - otherwise, as before 0.99 — pi-mcp-adapter, loaded, stands in for
 //     Pi's own MCP (piFiles).
-func piMCP(h, d, version string, roots []string) (*mcpFile, string) {
-	p := piDetectIn(d, roots)
-	native := piNative(version) || version == ""
-	if native && !p.adapter && !p.ext && !p.noBuiltin {
+func piMCP(h, d string) (*mcpFile, string) {
+	p := piDetectIn(d, nil)
+	if !p.adapter && !p.ext && !p.noBuiltin {
 		native, adapter := filepath.Join(d, "mcp.json"), filepath.Join(d, "mcp-adapter.json")
 		piMove(adapter, native, true)
 		f := &mcpFile{Path: native, Format: fmtPiNative}
@@ -318,7 +216,7 @@ func piMCP(h, d, version string, roots []string) (*mcpFile, string) {
 	if p.ext && !p.adapter {
 		via = "pi-mcp-extension"
 	}
-	f := piFiles(h, d, p, native)
+	f := piFiles(h, d, p)
 	// pi-mcp-extension sends its config as written ("no env var
 	// interpolation — WYSIWYG config", src/config.ts), and with it there
 	// the servers reach its file too; pi-mcp-adapter 5 reads ${NAME} in
@@ -345,7 +243,7 @@ func piMCP(h, d, version string, roots []string) (*mcpFile, string) {
 //   - neither loaded (a Pi before 0.99, or Pi's own MCP turned off):
 //     mcp.json if there is one (nothing says whose it is, so it isn't
 //     moved), mcp-adapter.json if not.
-func piFiles(h, d string, p piPlugins, native bool) *mcpFile {
+func piFiles(h, d string, p piPlugins) *mcpFile {
 	adapter, old := filepath.Join(d, "mcp-adapter.json"), filepath.Join(d, "mcp.json")
 	extFile := filepath.Join(h, ".pi", "agent", "mcp.json")
 	v3 := exists(adapter) || p.major >= 3 || (p.adapter && p.major == 0)
@@ -364,7 +262,7 @@ func piFiles(h, d string, p piPlugins, native bool) *mcpFile {
 	if !p.ext || old != extFile {
 		// only for an adapter Pi loads, and one that doesn't read mcp.json
 		// itself: without it, mcp.json may be Pi 0.99's own
-		readsPi := native && (p.major >= 5 || p.major == 0)
+		readsPi := p.major >= 5 || p.major == 0
 		if p.adapter && !readsPi {
 			piMove(old, adapter, false)
 		}

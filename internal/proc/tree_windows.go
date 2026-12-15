@@ -48,12 +48,6 @@ func (g *group) join(cmd *exec.Cmd) {
 	g.job = job
 }
 
-func (g *group) setEfficiency(on bool) {
-	if g.proc != 0 {
-		_ = setHandleEfficiencyMode(g.proc, on)
-	}
-}
-
 // kill ends the job's processes. Unlike a Unix group, a job takes no new
 // process once it is being ended, so nothing can be missed and nothing is
 // left to wait on: the channel is closed already.

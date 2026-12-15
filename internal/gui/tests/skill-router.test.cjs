@@ -78,7 +78,6 @@ function server(lang, st) {
       st.direct = body.on;
       return json({ ...fixture(st), result: { changed: ["claude"] } });
     }
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });

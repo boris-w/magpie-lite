@@ -26,8 +26,6 @@ const callBodies = new Map(); // callRow → its bodies, read when it is opened 
 // the settings were, which go once they are (it was on in gateway mode)
 let hidRead = prefs ? !!prefs.requestTextHidden : null;
 const wireOpen = new Set(); // recent-call ids whose HTTP headers are open
-// recent calls drawn a page at a time, as many as the plugin's setting
-// says (callsPage)
 let callsPage = 20;
 let callsShown = callsPage;
 
@@ -37,7 +35,7 @@ function renderGatewayLoading() {
   page.setAttribute("aria-busy", "true");
   $("#connectNote").textContent = "";
   $("#callsNote").textContent = "";
-  $("#copyModels").hidden = $("#agentsFor").hidden = true;
+  $("#copyModels").hidden = true;
 
   const gateway = $("#gateway");
   gateway.replaceChildren();
@@ -90,7 +88,6 @@ function renderGatewayView() {
   if (gatewayKeyDraft === null && gatewayLimit === null && !$("#gatewayKeys .rename-in")) renderGatewayKeys();
   renderConnect();
   renderGatewayModels();
-  readAgentsOff();
   renderActivity();
 }
 
@@ -101,35 +98,33 @@ function gwKeysShown() {
   return !!(providers?.gateway.lan || prefs?.corsOrigins?.length);
 }
 
-// The page's own settings, under the calls they are about (Recent calls at
-// a time, drawn from the plugin's schema), and where the gateway's port,
-// allow list and model ids are set: the switch, settings and page of one
-// feature lead to each other (netube99 on X)
 function renderGatewayOwn() {
   const box = $("#gwOwn");
   if (!box) return; // the page isn't drawn (yet, or any more)
-  const f = prefs?.builtins?.find((x) => x.id === "gateway");
-  // a section of its own, not a second card against the calls' (the
-  // owner, 11-09)
-  $("#gwOwnHead").hidden = !f;
-  if (!f) {
-    box.replaceChildren();
-    if (!prefs) loadSettings().then(() => view === "gateway" && providers && box.isConnected && renderGatewayView(), () => {});
-    return;
-  }
-  const rows = f.schema ? magpie.ui.form(f.schema, f.config, async (change) => {
-    try {
-      applyFeatures(prefs.builtins = state.settings.builtins = await api("plugins/builtin", { id: "gateway", config: change }));
-      status(t("Saved"), "ok", 1500);
-    } catch (err) { status(t(err.message), "err"); }
-    renderGatewayOwn();
-  }) : [];
+  const row = el("div", "row pref");
+  row.dataset.setting = "callsPage";
+  const label = el("div", "who"), title = "Recent calls at a time";
+  label.append(el("div", "name", t(title)), el("div", "sub", t("How many of the gateway's recent calls the page shows, and how many more each Show more adds")));
+  const choose = el("button", "proto pick");
+  choose.type = "button";
+  choose.append(el("span", "", callsPage.toLocaleString(locale)), svg(CHEV, 11, 1.6));
+  choose.onclick = (ev) => {
+    ev.stopPropagation();
+    const options = [10, 20, 50, 100].map((v) => ({ v, name: v.toLocaleString(locale), literalName: true, note: "" }));
+    openProtoMenu(choose, options, callsPage, (v) => {
+      callsShown = callsPage = v;
+      keep("callsPage", callsPage);
+      magpie.call("gateway", "calls");
+      renderGatewayOwn();
+    }, title, "", "right");
+  };
+  row.append(label, choose);
   const r = el("div", "row pref"), who = el("div", "who"), go = el("button", "text", t("Settings") + " › " + $("#setTab-network").textContent);
   who.append(el("div", "name", t("Port, allowed addresses and model ids")));
   go.type = "button";
   go.onclick = (e) => openSettingsAt(e, "network", "#portList .row");
   r.append(who, go);
-  box.replaceChildren(...rows, r);
+  box.replaceChildren(row, r);
 }
 
 // The status card's button (leslie_luo on Discord: told to quit the older
@@ -155,7 +150,7 @@ function gatewayFixButton(g, older) {
     };
     return b;
   }
-  if (g.running && !g.mine && (gatewayOnly || !older)) return null;
+  if ((g.running && !g.mine)) return null;
   // bordered: a plain text button read as words on the card in dark mode
   const b = el("button", "text action gw-fix");
   b.textContent = gatewayFix.busy
@@ -206,75 +201,6 @@ function gatewayFixSays(o) {
   return t("The gateway couldn't be served here: {error}", p);
 }
 
-// gatewaySkewLine: a magpie of another version serves the gateway in this
-// one's place (gui/gateway_older.go). matrix0487 on Discord: the app wrote pi
-// a model its older gateway didn't know, pi said 404 "add a provider in
-// magpie first", and only the Gateway page told of the older magpie. Said
-// over the Agents list, in the panel and the window, until it is gone: an
-// older copy of the app is taken over by itself once idle; any other is
-// the user's to update or quit, here with the Gateway page's own button.
-let gwSkewFix = { busy: false, err: "", pid: 0 };
-function gatewaySkewLine(list) {
-  let box = $("#gwSkew");
-  const o = state.gatewayOther;
-  if (!o || !o.version) {
-    if (box) box.hidden = true;
-    return;
-  }
-  if (!box) {
-    box = el("div", "gw-skew");
-    box.id = "gwSkew";
-    ($("#agentsLead") || list).before(box);
-  }
-  box.hidden = false;
-  if (gwSkewFix.pid !== (o.pid || 0)) gwSkewFix = { busy: false, err: "", pid: o.pid || 0 };
-  const p = { v: o.version, mine: o.mine, n: o.busy || 0 };
-  let head, why, quit = false;
-  if (o.replacing) {
-    head = t("magpie {v}, an older copy of this app, still serves the gateway", p);
-    why = o.busy > 0
-      ? t(o.busy === 1 ? "This magpie ({mine}) takes it over once its {n} request in flight finishes; until then agents' requests go through magpie {v}." : "This magpie ({mine}) takes it over once its {n} requests in flight finish; until then agents' requests go through magpie {v}.", p)
-      : o.busy < 0
-        ? t("This magpie ({mine}) takes it over once it has no request in flight; until then agents' requests go through magpie {v}.", p)
-        : t("This magpie ({mine}) takes it over in a moment.", p);
-  } else if (o.older) {
-    head = t("The gateway is served by magpie {v}, older than this app ({mine})", p);
-    why = o.serves === "serve"
-      ? t("It runs as magpie serve, in a terminal or as the service. Agents' requests go through it without this version's fixes, and models set up here may not reach them. Update that magpie and start it again (magpie daemon restart, for the service), or quit it here and this app serves the gateway.", p)
-      : t("Agents' requests go through it without this version's fixes, and models set up here may not reach them. Quit it here and this app serves the gateway at once.", p);
-    quit = true;
-  } else if (o.newer) {
-    head = t("The gateway is served by magpie {v}, newer than this app ({mine})", p);
-    why = t("Agents' requests go through it, and what this app writes for them may not match it. Update this magpie, or quit the newer one there.", p);
-  } else {
-    head = t("The gateway is served by magpie {v}, a different build from this app ({mine})", p);
-    why = t("Agents' requests go through it, and what this app writes for them may not match it. Quit it there for this app to serve the gateway.", p);
-  }
-  const card = el("div", "deprecation");
-  card.setAttribute("role", "note");
-  const body = el("div", "dep-body");
-  body.append(el("div", "dep-head", head), el("p", "dep-why", why));
-  if (gwSkewFix.err) body.append(el("p", "dep-why gw-skew-err", gwSkewFix.err));
-  card.append(el("span", "dep-dot"), body);
-  if (quit) {
-    const acts = el("div", "dep-acts");
-    const b = el("button", "text action", gwSkewFix.busy ? t("Quitting magpie {v}…", p) : t("Quit magpie {v} and take over", p));
-    b.disabled = b.classList.toggle("busy", gwSkewFix.busy);
-    b.onclick = async () => {
-      gwSkewFix = { busy: true, err: "", pid: o.pid || 0 };
-      gatewaySkewLine(list);
-      let out;
-      try { out = await api("gateway/take-over", {}); } catch (e) { out = { reason: "error", error: e.message }; }
-      gwSkewFix = { busy: false, err: out?.ok ? "" : gatewayFixSays(out || {}), pid: o.pid || 0 };
-      try { state = await api("state"); } catch {}
-      renderAgents();
-    };
-    acts.append(b);
-    card.append(acts);
-  }
-  box.replaceChildren(card);
-}
-
 // The status card: the gateway's mark, its state and what it does, and the
 // button that fixes what stands in its way.
 const GW_GLYPH = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="5" rx="1.5"/><rect x="3" y="11" width="14" height="5" rx="1.5"/></g><circle class="led" cx="6.2" cy="6.5" r="1.1"/><circle class="led" cx="6.2" cy="13.5" r="1.1"/></svg>';
@@ -294,13 +220,10 @@ function renderGateway() {
     ? t("running · served by magpie {v}, older than this one", { v: g.version })
     : g.paused ? t("paused")
     : t(g.running ? (g.mine ? "running" : "running · served by another magpie") : "not running")));
-  const routed = new Set();
-  for (const p of providers.providers) for (const a of p.agents) if (a.current) routed.add(a.id);
-  const n = routed.size;
   if (older) {
     who.append(name, el("div", "sub old", t("Agents' requests go through magpie {v} and are sent as it sends them, without this version's fixes. Quit it here and this one serves the gateway at once.", { v: g.version })));
   } else if (g.paused) {
-    who.append(name, el("div", "sub", t("Paused, agents are disconnected and use their own settings")));
+    who.append(name, el("div", "sub", t("Paused")));
   } else if (!g.running && state.gatewayHeld?.own) {
     // magpie's own service (magpie daemon), starting after an update or a
     // restart: it serves the gateway in a moment, nothing to quit or move
@@ -309,23 +232,14 @@ function renderGateway() {
     // the gateway couldn't listen: what has the port, as far as it is read
     who.append(name, el("div", "sub old err", gatewayFixSays({ reason: "taken", ...state.gatewayHeld })));
   } else who.append(name, el("div", "sub", g.running
-    ? [t(g.models === 1 ? "{n} model" : "{n} models", { n: g.models }), n ? t(n === 1 ? "{n} agent routed through it" : "{n} agents routed through it", { n }) : t("no agent routed through it yet"), t("five APIs, one URL")].join(" · ")
+    ? t(g.models === 1 ? "{n} model" : "{n} models", { n: g.models })
     : t("start it with magpie serve, or open magpie at login")));
   if (gatewayFix.err && gatewayFix.when === gatewayFixWhen(g)) who.append(el("div", "sub old err", gatewayFix.err));
   box.append(mark, who);
   // DeepSeek's chat page, served by the gateway with its models, search
   // and link reading (chatpage.go)
   const fix = gatewayFixButton(g, older);
-  if (!gatewayOnly && g.running && !older && !g.paused) {
-    const chat = el("button", "text action gw-chat", t("Chat page"));
-    const url = (web && g.publicURL || g.url) + "/deepseek-chat/";
-    chat.onclick = () => api("open", { url }).catch(statusErr);
-    // the two together, so a narrow card wraps them as one
-    const acts = el("span", "gw-acts");
-    acts.append(chat);
-    if (fix) acts.append(fix);
-    box.append(acts);
-  } else if (fix) box.append(fix);
+  if (fix) box.append(fix);
 }
 
 // Share on local network, set on the page that hands out its keys (the
@@ -754,22 +668,6 @@ function useExampleModel(id, so) {
 }
 
 let modelQuery = "";
-// The models turned off for agents (辰林鸭~ on Discord): left out of every
-// agent's model list, still served through a routing group made of them
-// and to a request that names them. off is their ids, keep the agent set
-// to a model, which keeps it listed (as its own list does); null until
-// read, so no switch shows a state it doesn't know.
-let agentsOff = null;
-function readAgentsOff() {
-  if (gatewayOnly) return;
-  api("agents-off").then((r) => { agentsOff = r; if (view === "gateway") renderGatewayModels(); }).catch(() => {});
-}
-async function setAgentsOff(ids, off) {
-  if (!ids.length) return;
-  try { agentsOff = await api("agents-off", { ids, off }); } catch (e) { statusErr(e); }
-  renderGatewayModels();
-}
-// The model list can be folded away, so Recent calls sits under Connect;
 // the fold is remembered.
 let modelsFolded = false;
 try { modelsFolded = localStorage.getItem("magpie.gwModelsFolded") === "1"; } catch {}
@@ -857,7 +755,7 @@ function renderGatewayModels() {
     q.className = "find";
     q.oninput = () => { modelQuery = q.value; renderGatewayModels(); };
     q.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Escape" && q.value) { q.value = modelQuery = ""; renderGatewayModels(); } };
-    $("#agentsFor").before(q);
+    $("#copyModels").before(q);
   }
   q.hidden = all.length + media.length < 5 || foldedAll;
   q.title = t("Words match a model's id, name, provider or a group's models");
@@ -903,20 +801,6 @@ function renderGatewayModels() {
   // a provider's models are turned off for agents, or on, several at once:
   // those the list shows (narrowed by the search), or every model in a
   // routing group, so agents see the group alone
-  const offs = new Set(agentsOff?.off || []);
-  const keeps = agentsOff?.keep || {};
-  const own = models.filter((m) => !m.group);
-  const canOff = (ms) => ms.filter((m) => !offs.has(m.id) && !keeps[m.id]).map((m) => m.id);
-  const inGroups = canOff(all.filter((m) => !m.group && all.some((g) => g.group && !g.decides && g.members.includes(m.id))));
-  const shownOff = canOff(own), shownOn = own.filter((m) => offs.has(m.id)).map((m) => m.id);
-  const fa = $("#agentsFor");
-  fa.hidden = !agentsOff || !own.length || foldedAll;
-  fa.onclick = () => openProtoMenu(fa, [
-    ...inGroups.length ? [{ v: "groups", name: t("Turn off the {n} in routing groups", { n: inGroups.length }), literalName: true }] : [],
-    { v: "off", name: t("Turn off the {n} shown", { n: shownOff.length }), literalName: true },
-    { v: "on", name: t("Turn on the {n} shown", { n: shownOn.length }), literalName: true },
-  ].filter((o) => o.v === "groups" || (o.v === "off" ? shownOff : shownOn).length), "", (v) => setAgentsOff(v === "groups" ? inGroups : v === "off" ? shownOff : shownOn, v !== "on"), "For agents", "", "right");
-  if (!shownOff.length && !shownOn.length && !inGroups.length) fa.hidden = true;
   if (!all.length && !media.length) {
     const empty = el("div", "empty-state", "");
     empty.append(el("b", "", t("No models exposed yet")), t("Add a provider, or sign in to Codex or Copilot; their models show up here for every agent."));
@@ -930,22 +814,12 @@ function renderGatewayModels() {
     return;
   }
   for (const m of models) {
-    const off = !m.group && offs.has(m.id);
-    const row = el("div", "row model" + (m.id === (FLAVORS[flavor]?.decide ? decideModel : exampleModel) ? " selected" : "") + (off ? " agents-off" : ""));
+    const row = el("div", "row model" + (m.id === (FLAVORS[flavor]?.decide ? decideModel : exampleModel) ? " selected" : ""));
     const who = el("div", "who");
     const name = el("div", "name", m.id);
     if (namedFree(m.id, m.name)) name.append(freeBadge(false));
     who.append(name, el("div", "sub", m.name && m.name !== m.id.split("/")[1] ? `${m.name} · ${m.provider.name}` : m.provider.name));
     row.append(m.group ? stackIcon(m.icons) : icon(m.provider.icon || "generic"), who, modelInfo(m));
-    // listed for agents, or not: a group is what they keep seeing
-    if (!m.group && agentsOff) {
-      const keep = !off && keeps[m.id];
-      const sw = libSwitch("gw-agents", !off, t("Listed for agents"));
-      sw.title = keep ? t("{agent} is set to it, so it stays", { agent: keep }) : t(off ? "Off for agents · still served through routing groups and requests that name it" : "Listed for agents");
-      if (keep) sw.setAttribute("aria-disabled", "true");
-      sw.onclick = (e) => { e.stopPropagation(); if (!keep) setAgentsOff([m.id], !off); };
-      row.append(sw);
-    }
     row.append(copyBtn(m.id, t("Model id")));
     row.title = t("Use this model in the snippets");
     // a decision model is put in System One's snippets, any other in the
@@ -1092,19 +966,10 @@ function renderActivity() {
 }
 
 
-magpie.plugin("gateway", (ctx) => {
-  const configured = () => {
-    callsPage = ctx.config.callsPage || 20;
-    callsShown = callsPage;
-  };
-  configured();
+magpie.section("gateway", (addPage) => {
   // what holds the port, as the last state read the held hook was asked on
   let heldSeen = "null";
-  ctx.onConfig(() => {
-    configured();
-    magpie.call("gateway", "calls");
-  });
-  ctx.slots.add("page", {
+  addPage({
     key: "gateway",
     title: "Gateway",
     // what the page draws from: the shell reads /api/providers for it
@@ -1122,16 +987,17 @@ magpie.plugin("gateway", (ctx) => {
 <p class="usage-note gw-keys-off" id="gatewayKeysOff" hidden data-t>Gateway keys are for other computers, a tunnel to this one such as Cloudflare Tunnel, and web pages: they are added here once Share on local network is on, or a web page is listed in Settings. Agents on this computer need none.</p>
 <div class="row-head"><button class="fold" id="foldConnect" aria-expanded="true" aria-controls="connect"><span class="label" data-t>Connect</span></button><span class="grow"></span><span class="note" id="connectNote"></span></div>
 <section class="list connect" id="connect"></section>
-<div class="row-head"><button class="fold" id="foldModels" aria-expanded="true" aria-controls="gwModels"><span class="label" data-t>Models</span><span class="note" id="modelsCount"></span></button><span class="grow"></span><button class="text" id="agentsFor" hidden data-t>For agents</button><button class="text" id="copyModels" data-t>Copy all ids</button></div>
+<div class="row-head"><button class="fold" id="foldModels" aria-expanded="true" aria-controls="gwModels"><span class="label" data-t>Models</span><span class="note" id="modelsCount"></span></button><span class="grow"></span><button class="text" id="copyModels" data-t>Copy all ids</button></div>
 <div class="gw-kinds-bar" id="gwKinds" hidden></div>
 <div class="list" id="gwModels"></div>
 <div id="gwMedia"></div>
 <div class="row-head"><span class="label" data-t>Recent calls</span><span class="grow"></span><span class="note" id="callsNote"></span></div>
 <div class="list activity" id="activity"></div>
-<div class="row-head" id="gwOwnHead" hidden><span class="label" data-t>Settings</span></div>
+<div class="row-head" id="gwOwnHead"><span class="label" data-t>Settings</span></div>
 <div class="list prefs gw-own" id="gwOwn"></div>
 `,
     mount() {
+      callsShown = callsPage = kept("callsPage", 20);
       $("#foldConnect").append(svg(CHEV_R, 11, 1.6));
       $("#foldConnect").onclick = () => {
         connectFolded = !connectFolded;
@@ -1139,7 +1005,6 @@ magpie.plugin("gateway", (ctx) => {
         renderConnect();
         backToReader($("#view-gateway"));
       };
-      menuOf($("#agentsFor"));
       $("#foldModels").append(svg(CHEV_R, 11, 1.6));
       $("#foldModels").onclick = () => {
         modelsFolded = !modelsFolded;
@@ -1505,13 +1370,7 @@ function sseBodyPanel(label, raw, truncated, id) {
 // (llxth1 on X), which the gateway didn't keep; the way to the switch,
 // but in gateway mode, where they are other people's (TuChuan9527 on X)
 function hiddenContentNote() {
-  if (gatewayMode) return el("div", "none call-hidden", t("magpie keeps none of what requests said"));
-  const p = el("div", "none call-hidden", t("Show request content is off in Settings › Privacy: magpie keeps none of what requests said"));
-  const go = el("button", "text", t("Settings › Privacy"));
-  go.type = "button";
-  go.onclick = (e) => { e.stopPropagation(); openSettingsAt(e, "privacy", "#hideRequestTextRow"); };
-  p.append(" ", go);
-  return p;
+  return el("div", "none call-hidden", t("magpie keeps none of what requests said"));
 }
 
 // id, given, is a response's, whose stream reads as its events; key names

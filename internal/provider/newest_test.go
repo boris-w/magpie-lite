@@ -84,26 +84,3 @@ func TestNewestFirst(t *testing.T) {
 		t.Errorf("a routing group's ReleaseDate = %q, want none", d)
 	}
 }
-
-// An order the user dragged an agent's models into is theirs: its
-// pickers keep it, and another agent's still put the newest first.
-func TestPickOrderKeepsTheUsersOrder(t *testing.T) {
-	releasedHome(t)
-	relay := &Provider{ID: "relay", Name: "Relay"}
-	es := []Entry{
-		{ID: "relay/claude-opus-4-1", Model: "claude-opus-4-1", Provider: relay},
-		{ID: "relay/claude-opus-5-5", Model: "claude-opus-5-5", Provider: relay},
-	}
-	if got := entryIDs(PickOrder("claude", es)); !slices.Equal(got, []string{"relay/claude-opus-5-5", "relay/claude-opus-4-1"}) {
-		t.Errorf("no order of the user's: %v, want the newest first", got)
-	}
-	if err := SetModelOrder("claude", []string{"relay/claude-opus-4-1", "relay/claude-opus-5-5"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := entryIDs(PickOrder("claude", es)); !slices.Equal(got, []string{"relay/claude-opus-4-1", "relay/claude-opus-5-5"}) {
-		t.Errorf("the user's order: %v, want it kept", got)
-	}
-	if got := entryIDs(PickOrder("codex", es)); !slices.Equal(got, []string{"relay/claude-opus-5-5", "relay/claude-opus-4-1"}) {
-		t.Errorf("another agent: %v, want the newest first", got)
-	}
-}

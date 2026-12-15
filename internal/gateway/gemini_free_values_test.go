@@ -17,36 +17,6 @@ import (
 // type, so an object, array, scalar or a literal string is valid there
 const agyLazySchema = `{"$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":false,"properties":{"Arguments":{"description":"Arguments to pass to the tool."},"ServerName":{"description":"Name of the MCP server.","type":"string"},"ToolName":{"description":"Name of the tool to call.","type":"string"}},"required":["ServerName","ToolName","Arguments"],"type":"object"}`
 
-func TestGeminiUntypedValuesRoundTrip(t *testing.T) {
-	tools := []Tool{{Name: "call_mcp_tool", Schema: json.RawMessage(agyLazySchema)}}
-	paths := freeObjectPaths(tools)["call_mcp_tool"]
-	body := []byte(`{"model":"gemini-4-neon","tools":[{"type":"function","function":{"name":"call_mcp_tool","parameters":` + agyLazySchema + `}}]}`)
-	sent := geminiToolTypes(body)
-	args := gjson.GetBytes(sent, "tools.0.function.parameters.properties.Arguments")
-	if args.Get("type").String() != "string" || !strings.Contains(args.Get("description").String(), "JSON value") {
-		t.Errorf("untyped arguments need a JSON value instruction, got %s", args.Raw)
-	}
-	for _, value := range []string{
-		`{"libraryName":"react","query":"hooks"}`, `[1,{"nested":true}]`, `42`, `false`, `null`, `"42"`, `"{}"`, `"ordinary text"`,
-	} {
-		t.Run(value, func(t *testing.T) {
-			quoted, _ := json.Marshal(value)
-			in := `{"Arguments":` + string(quoted) + `,"ServerName":"42","ToolName":"{}"}`
-			want := `{"Arguments":` + value + `,"ServerName":"42","ToolName":"{}"}`
-			if got := freeArgs(in, paths); !freeSameJSON(t, got, want) {
-				t.Errorf("decoded arguments = %s, want %s", got, want)
-			}
-		})
-	}
-	for _, value := range []string{`{bad`, `ordinary text`, ``} {
-		quoted, _ := json.Marshal(value)
-		in := `{"Arguments":` + string(quoted) + `}`
-		if got := freeArgs(in, paths); got != in {
-			t.Errorf("invalid JSON text changed: %s, want %s", got, in)
-		}
-	}
-}
-
 func TestGeminiLazyMCPArgumentsReachClient(t *testing.T) {
 	fresh(t)
 	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Chat: "https://relay.test/v1", Models: []string{"gemini-4-neon", "gpt-5.5"}}); err != nil {

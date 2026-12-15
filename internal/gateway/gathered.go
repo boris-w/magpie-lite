@@ -32,10 +32,9 @@ import (
 // itself, is translated as before. Remote Messages replies are assembled
 // by gatherMessages from their blocks.
 func gathers(p provider.Provider, proto provider.Protocol, body []byte) bool {
-	if proto != provider.Responses || streamOf(body) || p.Account == nil || !p.Account.Stream {
-		return false
-	}
-	return p.IsPlugin() || chatGPTAccount(p)
+
+	return false
+
 }
 
 // chatGPTAccount is whether p is a ChatGPT sign-in that magpie asks on a
@@ -44,7 +43,7 @@ func gathers(p provider.Provider, proto provider.Protocol, body []byte) bool {
 // the translation told it (toldWhole), and a reply without object or
 // status gets them (withResponseObject).
 func chatGPTAccount(p provider.Provider) bool {
-	return p.Account != nil && (p.Account.Agent == "codex" || p.Account.Agent == provider.ChatGPTAPIID)
+	return false
 }
 
 // gathered holds a relayed Responses stream that the client asked for
@@ -155,7 +154,7 @@ func (g *gathered) finish(w http.ResponseWriter, p provider.Provider, sse bool, 
 	if len(resp) == 0 || resp[0] != '{' {
 		msg := failed
 		switch {
-		case streamErr != "" && (p.IsPlugin() || chatGPTAccount(p)):
+		case streamErr != "" && (chatGPTAccount(p)):
 			return toldWhole(w, p, failData)
 		case streamErr != "":
 			msg = nameOnce(p, streamErr)

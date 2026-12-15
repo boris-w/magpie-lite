@@ -51,7 +51,7 @@ func OffersPersistent(model string) bool {
 // (APIs: the one the user set, else its list's), or among the APIs p
 // speaks where no list says.
 func (p Provider) takesPersistent(model string) bool {
-	if p.Account != nil || p.IsPlugin() || p.IsRemoteMagpie() || p.IsBedrock() || p.IsVertex() {
+	if p.IsRemoteMagpie() || p.IsBedrock() || p.IsVertex() {
 		return false
 	}
 	speaks := p.Speaks()

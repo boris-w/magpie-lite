@@ -95,55 +95,6 @@ func sentUp(ctx context.Context, wire, plain int) {
 	}
 }
 
-// wroteSocket counts a message the Responses WebSocket was sent for the
-// try sentUp last counted: a kept socket's delta, or the whole turn on a
-// new one.
-func wroteSocket(ctx context.Context, n int) {
-	if u := upBytesOf(ctx); u != nil {
-		u.ws += n
-		u.tallyUp(n)
-	}
-}
-
-// toSocket is that the try sentUp last counted goes to the Responses
-// WebSocket, which writes its own messages (wroteSocket) in place of the
-// HTTP body: the gateway's count (Traffic) takes that body back at once,
-// so a kept socket's turn isn't a burst of the whole conversation in the
-// live rate, and gives it again if the turn goes over HTTP after all
-// (toHTTP). The row's own sum is settled once, at the end (sentOnSocket).
-func toSocket(ctx context.Context) {
-	if u := upBytesOf(ctx); u != nil {
-		u.tallyUp(-u.last)
-	}
-}
-
-// toHTTP is that a try toSocket took goes over HTTP after all.
-func toHTTP(ctx context.Context) {
-	if u := upBytesOf(ctx); u != nil {
-		u.tallyUp(u.last)
-	}
-}
-
-// sentOnSocket settles that try once the socket is done with it. A turn
-// the socket answered (only) sent what the socket was written, not the
-// body sentUp counted: #5781's matrix0487 saw 13 MB a row while a kept
-// socket was sent the new input alone. One that went over HTTP after
-// all sent both.
-func sentOnSocket(ctx context.Context, only bool) {
-	u := upBytesOf(ctx)
-	if u == nil {
-		return
-	}
-	if only {
-		u.wire += u.ws - u.last
-		u.last = u.ws
-	} else {
-		u.wire += u.ws
-		u.last += u.ws
-	}
-	u.socket, u.ws = only, 0
-}
-
 // gotDown counts res's body for the request's ledger row as it is read
 // (upBytes.down), and gives res back. A body is counted as Go's client
 // hands it over: after the transport undid a gzip it asked for, so a

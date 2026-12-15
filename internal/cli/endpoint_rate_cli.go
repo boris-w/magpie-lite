@@ -20,9 +20,7 @@ func endpointRateCmd(rest []string) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return fmt.Errorf("%s is a subscription: a price rate of an API's own is for a provider of API keys (the provider's is in its editor)", p.Name)
-	}
+
 	eps := p.RateEndpoints()
 	if len(rest) > 1 {
 		ep, err := provider.ParseEndpoint(rest[1])

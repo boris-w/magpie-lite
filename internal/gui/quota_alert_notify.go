@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -97,16 +96,11 @@ func (n *notifier) problem() string {
 // by its record's key and "-"
 const (
 	turnNotice = "magpie-turn-"
-	maskNotice = "magpie-mask-"
 )
 
 func (n *notifier) send(title, body string) { n.sendAs("magpie-alert-", title, body) }
 
 func (n *notifier) sendAs(kind, title, body string) {
-	// every alert goes to Bark, Telegram, Discord, Pushover, DingTalk and
-	// ServerChan too, each that is set, whether or not the system lets this
-	// computer notify (EV_John_Liu, gandli, VersunPan, yingxianyu on X)
-	alertPush(title, body)
 	if !n.allowed() {
 		return
 	}
@@ -152,16 +146,6 @@ func clickView(goos string, r notifications.NotificationResponse) string {
 	if strings.HasPrefix(r.ID, turnNotice) || goos == "linux" && r.ActionIdentifier != linuxClick {
 		return ""
 	}
-	if rest, ok := strings.CutPrefix(r.ID, maskNotice); ok {
-		key, _, _ := strings.Cut(rest, "-")
-		if _, err := strconv.ParseInt(key, 10, 64); err != nil || key == "0" {
-			return "masking"
-		}
-		return "masking&key=" + key
-	}
-	if rest, ok := strings.CutPrefix(r.ID, signInNotice); ok {
-		return signInView(rest)
-	}
 	return "usage"
 }
 
@@ -183,30 +167,14 @@ func (h *host) watchAlerts() {
 	go func() {
 		<-h.ready
 		// set before this run: asked now, so Settings can say if it was refused
-		if s := settings.Load(); s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 || s.TurnDoneAlert > 0 || s.MaskAlert {
+		if s := settings.Load(); s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 || s.TurnDoneAlert > 0 {
 			go n.allowed()
 		}
 		// a value masked for the first time (Must2333 on X)
-		masks := newMaskAlerts(func() bool { return settings.Shared().MaskAlert }, func(m maskNote) {
-			title, body := maskAlertText(trayLang(settings.Shared().Lang, systemLang), m, agentName)
-			n.sendAs(fmt.Sprintf("%s%d-", maskNotice, m.Key), title, body)
-		})
-		gateway.OnMasked = masks.add
-		// an agent's turn done, past the length set (itieniu on X)
 		gateway.TurnDone = func(t gateway.TurnEnd) {
 			title, body := turnDoneText(trayLang(settings.Shared().Lang, systemLang), agentName(t.Agent), t)
 			n.sendAs(turnNotice, title, body)
 		}
-		// an account in use signed out, or a Claude sign-in about to end
-		// (steven_4422 on Discord): always on, as the account's Sign in
-		// again is
-		go watchBarkDaily(backendCtx)
-		keepReaching(func(ctx context.Context) {
-			provider.WatchSignIns(ctx, func(a provider.SignInAlert) {
-				title, body := signInText(trayLang(settings.Shared().Lang, systemLang), a, time.Now())
-				n.sendAs(signInKind(a.Provider), title, body)
-			})
-		})
 		// until this one hands the gateway to the new version, which
 		// alerts from then on (#4938, reaching.go)
 		keepReaching(func(ctx context.Context) {

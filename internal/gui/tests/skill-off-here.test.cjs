@@ -38,7 +38,6 @@ function server(lang, posts, st) {
       if (what === "here") st.off = !body.on;
       return route.fulfill({ json: { ...lib(st), result: { changed: ["claude", "codex"] } } });
     }
-    if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
     if (url.pathname === "/api/usage/quotas") return route.fulfill({ json: [] });
     if (url.pathname === "/api/groups") return route.fulfill({ json: { groups: [] } });
     if (url.pathname === "/api/providers") return route.fulfill({ json: { providers: [], gateway: { running: true } } });
@@ -52,16 +51,16 @@ function server(lang, posts, st) {
 const scrolls = (page) => page.evaluate(() => [...document.querySelectorAll("*")].filter((e) => e.scrollTop).map((e) => (e.id || e.className) + ":" + e.scrollTop).concat("doc:" + document.scrollingElement.scrollTop).join(" "));
 
 const words = {
-  en: { off: "Turn off on this computer only: your other computers keep it", on: "Turn on on this computer", tag: "Off on this computer",
-    tip: "No agent on this computer gets it. Your other computers keep their own choice, and a sync doesn't turn it on here. Click to turn it on here." },
-  zh: { off: "只在本机关闭：其他电脑照常使用", on: "在本机打开", tag: "本机已关闭",
-    tip: "这台电脑上的 Agent 都不会用到它。其他电脑保持各自的设置，同步也不会在这里把它重新打开。点一下在本机打开。" },
-  "zh-TW": { off: "只在本機關閉：其他電腦照常使用", on: "在本機開啟", tag: "本機已關閉",
-    tip: "這台電腦上的 Agent 都不會用到它。其他電腦保持各自的設定，同步也不會在這裡把它重新開啟。點一下在本機開啟。" },
-  ja: { off: "このコンピュータだけでオフにする：ほかのコンピュータはそのまま", on: "このコンピュータでオンにする", tag: "このコンピュータでオフ",
-    tip: "このコンピュータのエージェントには渡されません。ほかのコンピュータはそれぞれの設定のままで、同期してもここでオンに戻りません。クリックするとここでオンにします。" },
-  de: { off: "Nur auf diesem Computer ausschalten: deine anderen Computer behalten ihn", on: "Auf diesem Computer einschalten", tag: "Auf diesem Computer aus",
-    tip: "Kein Agent auf diesem Computer bekommt ihn. Deine anderen Computer behalten ihre Wahl, und ein Sync schaltet ihn hier nicht wieder ein. Klicken, um ihn hier einzuschalten." },
+  en: { off: "Turn off on this computer", on: "Turn on on this computer", tag: "Off on this computer",
+    tip: "Disabled for all agents on this computer. Click to turn it back on." },
+  zh: { off: "在本机关闭", on: "在本机打开", tag: "本机已关闭",
+    tip: "本机所有客户端都已停用该技能。点击重新启用。" },
+  "zh-TW": { off: "在本機關閉", on: "在本機開啟", tag: "本機已關閉",
+    tip: "本機所有用戶端都已停用此技能。點擊重新啟用。" },
+  ja: { off: "このコンピュータでオフにする", on: "このコンピュータでオンにする", tag: "このコンピュータでオフ",
+    tip: "このコンピュータのすべてのエージェントで無効です。クリックすると再び有効になります。" },
+  de: { off: "Auf diesem Computer ausschalten", on: "Auf diesem Computer einschalten", tag: "Auf diesem Computer aus",
+    tip: "Für alle Agenten auf diesem Computer deaktiviert. Zum Aktivieren klicken." },
 };
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {

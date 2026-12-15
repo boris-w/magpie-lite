@@ -68,7 +68,6 @@ function server(lang, state, posts) {
       if (what === "skills/agents") state.given = body.agents;
       return json({ ...lib(state), result: { changed: ["claude"], problems: [], updated: [] } });
     }
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });

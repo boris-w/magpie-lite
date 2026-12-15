@@ -87,7 +87,7 @@ func testSaveConcurrent(t *testing.T, linked bool) {
 			for i := range iterations {
 				s := Load()
 				check(s)
-				s.NoAutoUpdate = i%2 == 0
+				s.ReduceMotion = i%2 == 0
 				if err := Save(s); err != nil {
 					saveErrors.Add(1)
 				}

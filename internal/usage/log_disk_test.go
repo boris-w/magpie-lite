@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/probelog"
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // logLines appends n calls from the i-th on to the log, as a gateway that
@@ -174,42 +173,6 @@ func probeLines(t *testing.T, from, n int) {
 	}
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The probes are kept in blocks as the gateway rows are: a read continued
-// over appended probes reopens the last block as a copy, so the snapshot
-// before it reads as it did, and the two read as one parse of the log.
-func TestProbeBlocksContinued(t *testing.T) {
-	pageHome(t)
-	settleLogClock(t)
-	t.Cleanup(restartLog)
-	restartLog()
-	probeLines(t, 0, 2*logBlockRows+100)
-	before := readLogSnapshot()
-	want := logRead(t, before)
-	if n := len(want["probes"].([]string)); n != 2*logBlockRows+100 {
-		t.Fatalf("%d probes, want %d", n, 2*logBlockRows+100)
-	}
-	if len(before.probes) != 3 {
-		t.Fatalf("%d probe blocks, want 3", len(before.probes))
-	}
-	probeLines(t, 2*logBlockRows+100, logBlockRows)
-	after := readLogSnapshot()
-	if after == before || len(after.probes) < 4 {
-		t.Fatalf("not read again: %d blocks", len(after.probes))
-	}
-	if got := logRead(t, before); !reflect.DeepEqual(got["probes"], want["probes"]) {
-		t.Fatal("the snapshot before the append changed under its readers")
-	}
-	grown := logRead(t, after)
-	os.Remove(logDiskPath())
-	restartLog()
-	if whole := logRead(t, readLogSnapshot()); !reflect.DeepEqual(grown["probes"], whole["probes"]) {
-		t.Fatalf("the continued read's probes differ from the log's parse: %d vs %d", len(grown["probes"].([]string)), len(whole["probes"].([]string)))
-	}
-	if c := probeChunk(after.probes, time.Date(2026, 8, 1, 9, 20, 0, 0, time.UTC), provider.Renames{}, nil); c == nil || c.Count != 3*logBlockRows+100-1200 {
-		t.Fatalf("probes since: %v", c)
 	}
 }
 

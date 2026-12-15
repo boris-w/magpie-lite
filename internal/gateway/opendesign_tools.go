@@ -3,7 +3,6 @@ package gateway
 import (
 	"encoding/json"
 
-	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -21,9 +20,6 @@ import (
 // openDesign is whether p is Open Design Cloud: its plugin, or a provider
 // at amr-link's address.
 func openDesign(p provider.Provider) bool {
-	if p.PluginProvider() == "opendesign" {
-		return true
-	}
 	for _, proto := range []provider.Protocol{provider.Responses, provider.Chat, provider.Anthropic} {
 		if provider.HostOf(p.Base(proto)) == "amr-link.open-design.ai" {
 			return true
@@ -47,9 +43,3 @@ func withoutEmptyTools(body []byte) []byte {
 	}
 	return withoutFields(body, "tools", "tool_choice", "parallel_tool_calls")
 }
-
-// vendorUnsaidWords is amr-link's word for a refusal it passes on from the
-// vendor behind it, said or not why: a summary ask so refused is asked
-// again with the roles as Codex sent them, then as text, then made
-// locally (codexCompact), as for a relay's "Upstream request failed".
-var vendorUnsaidWords = lazyre.New(`(?i)\[code=upstream_error\]`)

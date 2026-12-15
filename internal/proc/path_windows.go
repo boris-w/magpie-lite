@@ -91,20 +91,8 @@ func LoginPath() []string {
 	return dirs
 }
 
-// LoginEnv is "" on Windows: an app started from the Start menu gets the
-// user's variables from the registry, as a terminal does, so magpie's own
-// environment has them.
-func LoginEnv(string) string { return "" }
-
-// LoginEnvKnown is "" on Windows too (LoginEnv).
-func LoginEnvKnown(string) string { return "" }
-
 // LoginEnvSaid is "" on Windows too (LoginEnv).
 func LoginEnvSaid(string) string { return "" }
-
-// ShellPath is LoginPath on Windows: PowerShell and cmd both take the
-// registry's PATH.
-func ShellPath(string) []string { return LoginPath() }
 
 // LoginVars are the values the registry has now for names, the user's
 // over the machine's: what a terminal opened now gets, and what a magpie

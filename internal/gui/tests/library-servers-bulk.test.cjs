@@ -28,7 +28,7 @@ const agent = (id, name, more = {}) => ({ id, name, icon: "", skills: `${HOME}/.
 const sv = (name, transport, agents, more = {}) => ({ name, transport, command: transport === "stdio" ? name + "-mcp" : "", url: transport === "stdio" ? "" : "http://localhost:9/" + name, agents, ...more });
 const lib = (servers) => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
-  agents: [agent("claude", "Claude Code"), agent("codex", "Codex", { noSSE: true }), agent("copilot", "Copilot CLI"), agent("gemini", "Gemini CLI")],
+  agents: [agent("claude", "Claude Code"), agent("codex", "Codex", { noSSE: true }), agent("copilot", "Copilot CLI", { unseen: true }), agent("gemini", "Gemini CLI")],
   instructions: { agents: [] }, servers, skills: [], foundServers: [], projects: [], foundSkills: [], problems: [],
 });
 
@@ -53,7 +53,7 @@ function server(lang, state, posts) {
     const json = (data) => route.fulfill({ json: data });
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
-    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light", agentsHidden: ["copilot"] } });
+    if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/library") return json(lib(state.servers));
     // every server answers, as a real check does: one without a result is
     // checked again on each drawing, which moves the rows under a click
@@ -67,7 +67,6 @@ function server(lang, state, posts) {
       if (what === "servers/remove-all") state.servers = state.servers.filter((x) => !body.names.includes(x.name));
       return json({ ...lib(state.servers), result: { changed: ["claude"] } });
     }
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });
@@ -136,8 +135,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.locator('button[data-view="library"]').click();
         const v = page.locator("#view-library");
         await v.locator(".lib-server").first().waitFor();
-        // the state can come after the list: the hidden Copilot CLI is then
-        // left out once it has, from the count and from Turn all on
         // the heading's ⋯ menu, opened afresh for each look: its item
         const menu = page.locator(".row-menu");
         const shut = async () => { if (await menu.count()) { await page.keyboard.press("Escape"); await menu.waitFor({ state: "detached" }); } };

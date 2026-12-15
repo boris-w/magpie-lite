@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -13,58 +12,6 @@ import (
 // /backend-api/codex/responses (Discord, v0.1.2670, eight Plus accounts on
 // gpt-6-sol): a 529 whose error is the server's overload.
 const chatgptOverloaded = `{"error":{"type":"service_unavailable_error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}`
-
-// An upstream overload is the vendor's moment, not the account's fault:
-// every Codex account that met ChatGPT's 529 server_is_overloaded rests
-// its model alone, on a ladder of its own (restOverload, a Retry-After
-// honoured), and counts no failure on the account's ladder, however
-// often it comes. Before, each overload counted
-// as the account failing: "failed 5 times in a row", every one of the
-// eight accounts resting up to the 10-minute cap, and nothing left to
-// answer the user (celestial_eagle_99230 on Discord).
-func TestOverloadRestsNoAccount(t *testing.T) {
-	codexSignedIn(t, "b@example.com", "c@example.com")
-	if err := provider.SetRouting("codex", provider.Ordered); err != nil {
-		t.Fatal(err)
-	}
-	var tried []string
-	chatgptRefusing(t, &tried, func(w http.ResponseWriter) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Retry-After", "7")
-		w.WriteHeader(529)
-		io.WriteString(w, chatgptOverloaded)
-	}, "acct-2")
-	s := New()
-	// every request of the spell: the first two accounts overloaded, the
-	// third answers
-	rested := 0
-	for range 6 {
-		restingUntil.Lock()
-		for k := range restingUntil.m {
-			restingUntil.m[k] = time.Now().Add(-time.Second)
-		}
-		restingUntil.Unlock()
-		if code, out := codexAskOn(s, `{"model":"gpt-6-sol","stream":true,"input":"ping"}`); code != 200 {
-			t.Fatalf("%d %s", code, out)
-		}
-		for _, who := range []string{"codex@me@example.com", "codex@b@example.com"} {
-			if r, ok := restOf(who); ok {
-				t.Fatalf("%s rests whole for an overload: %+v", who, r)
-			}
-			r, ok := restOf(who + "/gpt-6-sol")
-			if !ok {
-				continue
-			}
-			rested++
-			if r.Why != failOther || r.By != "overloaded" || r.Model != "gpt-6-sol" || time.Until(r.Until) > 7*time.Second {
-				t.Fatalf("%s rests %v by %s, %d failures in a row, for an overload", who, time.Until(r.Until).Round(time.Second), r.By, r.Failures)
-			}
-		}
-	}
-	if rested == 0 {
-		t.Fatalf("no account's model rests (tried %v): the test proves nothing", tried)
-	}
-}
 
 // The rest an overload takes climbs on a ladder of its own, for every
 // vendor's way of saying it: overloadRest() the first time, twice as long
@@ -87,7 +34,7 @@ func TestOverloadRestClimbsOnItsOwnLadder(t *testing.T) {
 	retryPause = time.Second
 	t.Cleanup(func() { retryPause = pause })
 	s := New()
-	c := candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "me@example.com"}}, model: "gpt-6-sol", rest: "codex@me@example.com"}
+	c := candidate{p: provider.Provider{ID: "codex", Key: "key"}, model: "gpt-6-sol", rest: "codex@me@example.com"}
 	over := func() {
 		restingUntil.Lock()
 		for k := range restingUntil.m {

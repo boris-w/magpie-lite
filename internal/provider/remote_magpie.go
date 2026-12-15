@@ -149,7 +149,7 @@ func magpieRoot(u string) string {
 // more than one address). A preset's, a subscription's and a plugin's
 // never do: their vendor's address is the vendor's.
 func (p Provider) TakesAddresses() bool {
-	return p.Account == nil && (p.IsRemoteMagpie() || p.TakesInsecureTLS())
+	return (p.IsRemoteMagpie() || p.TakesInsecureTLS())
 }
 
 // customAddresses writes the other addresses of a provider of the user's

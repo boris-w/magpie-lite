@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/yetone/magpie/internal/desktopiso"
 	"github.com/yetone/magpie/internal/lazyre"
 )
 
@@ -63,7 +62,7 @@ func bundleApp(bundle string) (App, bool) {
 	}
 	if st, err := os.Stat(filepath.Join(bundle, "Contents", "Resources", filepath.Base(icon))); err == nil && st.Size() < 64<<20 {
 		if icns, err := os.ReadFile(filepath.Join(bundle, "Contents", "Resources", filepath.Base(icon))); err == nil {
-			if p, err := desktopiso.IcnsPNG(icns, 128); err == nil {
+			if p, err := icnsPNG(icns, 128); err == nil {
 				a.Icon = p
 			}
 		}

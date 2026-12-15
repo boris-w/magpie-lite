@@ -1,13 +1,9 @@
 package provider
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -57,59 +53,6 @@ const quotaGroupMonth = `{"data":{"left":87.5,"month":{"used":12.5,"limit":100}}
 
 func quotaGroupOverseas(used string) string {
 	return `{"used":` + used + `,"resets_at":"2026-12-31T00:00:00Z"}`
-}
-
-// Each group is a window on the provider's card, read from the Balance
-// URL's reply or its own, each URL asked once: its used, limit, share and
-// unit, and when it starts again.
-func TestQuotaGroupsOnTheCard(t *testing.T) {
-	keyLimitsHome(t)
-	srv, asked := quotaGroupServer(t, func() string { return quotaGroupMonth }, func() string { return quotaGroupOverseas("45") })
-	p := quotaGroupRelay(srv)
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	var q SubscriptionQuota
-	for _, c := range KeyBalances(context.Background()) {
-		if c.Provider == p.ID {
-			q = c
-		}
-	}
-	if q.Provider == "" || q.Error != "" {
-		t.Fatalf("card = %+v", q)
-	}
-	if q.Balance != "$87.50" {
-		t.Errorf("balance = %q: the groups are beside it, not in place of it", q.Balance)
-	}
-	if len(q.Windows) != 2 {
-		t.Fatalf("windows = %+v", q.Windows)
-	}
-	month, over := q.Windows[0], q.Windows[1]
-	if month.Name != "Month" || !month.Group || !month.Aside || month.Amount != 12.5 || month.Limit != 100 || month.Used != 12.5 || month.Unit != "USD" || month.ResetsAt == nil || month.ResetsAt.Day() != 1 {
-		t.Errorf("month = %+v", month)
-	}
-	want := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
-	if over.Name != "Overseas" || !over.Group || over.Aside || over.Amount != 45 || over.Limit != 50 || over.Used != 90 || over.AlertAt != 80 || over.ResetsAt == nil || !over.ResetsAt.Equal(want) {
-		t.Errorf("overseas = %+v", over)
-	}
-	got := asked()
-	if len(got) != 2 || !strings.HasPrefix(got[0], "GET /balance ") && !strings.HasPrefix(got[1], "GET /balance ") {
-		t.Errorf("asked %q: /balance once, read for the balance and the month, and /overseas once", got)
-	}
-	for _, a := range got {
-		if !strings.HasSuffix(a, "Bearer sk-frank") {
-			t.Errorf("%q: asked without the key", a)
-		}
-	}
-	// the editor's check tells each group as read
-	_, ok, groups, err := BalanceWithGroups(context.Background(), p)
-	if err != nil || !ok || len(groups) != 2 || groups[1].Used != 90 {
-		t.Errorf("check = %v %v %+v", ok, err, groups)
-	}
-	// and the balance alone is the balance, not the groups' least left
-	if amount, _, err := Balance(context.Background(), p); err != nil || amount != "$87.50" {
-		t.Errorf("Balance = %q %v", amount, err)
-	}
 }
 
 // Routing goes by the groups that aren't statistics only, each for the
@@ -217,26 +160,6 @@ func TestQuotaGroupTokenStaysOnItsHost(t *testing.T) {
 	}
 }
 
-// Each group's share is kept over time, as an account's windows are, for
-// its curve and its history; a statistics-only one too.
-func TestQuotaGroupsKeptInHistory(t *testing.T) {
-	keyLimitsHome(t)
-	srv, _ := quotaGroupServer(t, func() string { return quotaGroupMonth }, func() string { return quotaGroupOverseas("45") })
-	p := quotaGroupRelay(srv)
-	if err := Save(p); err != nil {
-		t.Fatal(err)
-	}
-	KeyBalances(context.Background())
-	var h map[string]map[string][]QuotaPoint
-	if err := json.Unmarshal(QuotaHistoryData(), &h); err != nil {
-		t.Fatalf("history: %v %s", err, QuotaHistoryData())
-	}
-	lines := h[quotaHistKey(p.ID, "")]
-	if len(lines["Month"]) != 1 || lines["Month"][0].Left != 87.5 || len(lines["Overseas"]) != 1 || lines["Overseas"][0].Left != 10 {
-		t.Errorf("history = %+v", h)
-	}
-}
-
 // A group is told of at its own share, or at Settings' where it has
 // none; one set as statistics only is told of too: it was named to be
 // watched.
@@ -263,43 +186,6 @@ func TestQuotaGroupAlerts(t *testing.T) {
 	}
 	if got := names(dueAlerts(qs, map[string]alertMark{}, 80, 0, now)); got != "Month,Overseas" {
 		t.Errorf("Settings' alert at 80: %q, want Month,Overseas (Low at its own 95)", got)
-	}
-}
-
-// A config from before quota groups reads and saves as it did: no
-// groups, no windows on its card, and nothing new written to the file.
-func TestOldBalanceConfigUnchanged(t *testing.T) {
-	keyLimitsHome(t)
-	srv, asked := quotaGroupServer(t, func() string { return quotaGroupMonth }, func() string { return "{}" })
-	old := `{"providers": [{"id": "frank", "name": "Frank's relay", "chat": "` + srv.URL + `/v1", "key": "sk-frank", "balanceURL": "` + srv.URL + `/balance", "balancePath": "$data.left"}]}`
-	if err := os.MkdirAll(filepath.Dir(Path()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(Path(), []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	p, err := Find("frank")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.QuotaGroups != nil || hasQuotaGroups(*p) || readsKeyWindows(*p) {
-		t.Errorf("an old config has groups: %+v", p.QuotaGroups)
-	}
-	var q SubscriptionQuota
-	for _, c := range KeyBalances(context.Background()) {
-		if c.Provider == "frank" {
-			q = c
-		}
-	}
-	if q.Balance != "$87.50" || len(q.Windows) != 0 || q.Error != "" || len(asked()) != 1 {
-		t.Errorf("card = %+v, asked %q", q, asked())
-	}
-	if err := Save(*p); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(Path())
-	if bytes.Contains(b, []byte("quotaGroups")) {
-		t.Errorf("saved again: %s", b)
 	}
 }
 

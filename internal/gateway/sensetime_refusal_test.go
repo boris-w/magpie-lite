@@ -168,24 +168,6 @@ func TestSenseTimeRefusalFailsOverEveryRoute(t *testing.T) {
 	}
 }
 
-// A plugin's fetch answering SenseTime's refusal (the raccoon and
-// sensenova plugins pass the vendor's 400 on as it came) goes to the
-// group's member on another provider, which answers.
-func TestSenseTimeRefusalThroughAPlugin(t *testing.T) {
-	s, plugin, other := mixedGroup(t, http.StatusBadRequest, senseTimeRefused)
-	status, got := sendTo(s, "/v1/chat/completions", mixedAsk)
-	if status != http.StatusOK || !strings.Contains(got, "from other") {
-		t.Fatalf("status %d: %s", status, got)
-	}
-	if plugin.Load() != 1 || other.Load() != 1 {
-		t.Fatalf("the plugin was asked %d times, the other provider %d; want 1 and 1", plugin.Load(), other.Load())
-	}
-	route := lastRoute(s)
-	if len(route.Tries) != 2 || route.Tries[0].Fail != failRefused || route.Tries[0].Rest != nil {
-		t.Fatalf("tries: %+v", route.Tries)
-	}
-}
-
 // Another 400 stays the request's fault, as before: one with the code and
 // other words (another vendor's 100041), and a generic 400 that only
 // quotes SenseTime's sentence. The group ends at it and the next member

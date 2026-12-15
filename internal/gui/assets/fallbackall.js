@@ -22,7 +22,7 @@ window.fallbackAllFill = function (box, s, keep) {
     const b = el("button", "rt-cond on searcher-then-pick");
     b.type = "button";
     b.append(el("span", "searcher-then-n", `${n + 1}.`), icon(icOf(x) || "generic"), el("span", "", named(x)));
-    b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "fallback", label: "model", value: x, any: false,
+    b.onclick = (ev) => openPicker({ key: "fallback", label: "model", value: x, any: false,
       options: [{ value: "", label: t("Remove"), reset: true }, ...free(x)],
       onPick: (id) => { if (id !== x) save(id ? list.map((y, i) => i === n ? id : y) : list.filter((_, i) => i !== n)); } }, b, ev);
     val.append(b);
@@ -31,7 +31,7 @@ window.fallbackAllFill = function (box, s, keep) {
   if (left.length) {
     const add = el("button", "text searcher-then-add", t("Add"));
     add.type = "button";
-    add.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "fallback", label: "model", value: "", any: false, options: left,
+    add.onclick = (ev) => openPicker({ key: "fallback", label: "model", value: "", any: false, options: left,
       onPick: (id) => { if (id) save([...list, id]); } }, add, ev);
     val.append(add);
   }

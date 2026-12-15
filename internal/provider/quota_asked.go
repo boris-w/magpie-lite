@@ -3,8 +3,6 @@ package provider
 import (
 	"context"
 	"errors"
-	"strings"
-	"sync"
 
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/settings"
@@ -54,47 +52,6 @@ func holdUnasked(ctx context.Context) context.Context {
 		return netproxy.Hold(ctx, errNotAsked)
 	}
 	return ctx
-}
-
-// staleReads are the accounts (agent/user) the vendor turned away for
-// their quota since they were last read (StaleAllowance): read even while
-// allowances are read only when asked.
-var staleReads struct {
-	sync.Mutex
-	m map[string]bool
-}
-
-func markStaleRead(agent, user string) {
-	staleReads.Lock()
-	defer staleReads.Unlock()
-	if staleReads.m == nil {
-		staleReads.m = map[string]bool{}
-	}
-	staleReads.m[agent+"/"+strings.ToLower(user)] = true
-}
-
-// takeStaleRead says whether key is to be read though not asked, and
-// forgets it: one read answers it.
-func takeStaleRead(key string) bool {
-	staleReads.Lock()
-	defer staleReads.Unlock()
-	if staleReads.m[key] {
-		delete(staleReads.m, key)
-		return true
-	}
-	return false
-}
-
-func isStaleRead(key string) bool {
-	staleReads.Lock()
-	defer staleReads.Unlock()
-	return staleReads.m[key]
-}
-
-// holding is whether a read made with ctx sends nothing: held back
-// (heldRead), or made under one that was (quotaReading put the hold on).
-func holding(ctx context.Context) bool {
-	return netproxy.Held(ctx) != nil || heldRead(ctx)
 }
 
 // unheld is ctx for a read that goes out though not asked for: an

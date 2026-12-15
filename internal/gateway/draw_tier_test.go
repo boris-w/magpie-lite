@@ -1,11 +1,8 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"image"
-	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/yetone/magpie/internal/provider"
-	"github.com/yetone/magpie/internal/settings"
 )
 
 // A resolution tier goes to each vendor in its own field (skingstyle48487
@@ -140,43 +136,6 @@ func TestSettleTier(t *testing.T) {
 	}
 }
 
-// The image MCP asks the tier the agent names, else Settings' unless the
-// agent gave a size of its own.
-func TestImageTierPrecedence(t *testing.T) {
-	fresh(t)
-	st := settings.Load()
-	st.ImageResolution = "2K"
-	if err := settings.Save(st); err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ arg, size, want string }{
-		{"", "", "2K"},
-		{"", "16:9", "2K"},
-		{"", "1024x1024", ""},
-		{"", "4K", ""}, // the size's own tier, read by the gateway
-		{"4K", "", "4K"},
-		{"auto", "", ""},
-	} {
-		if got, err := ImageTier(c.arg, c.size); err != nil || got != c.want {
-			t.Errorf("resolution %q size %q: %q (%v), want %q", c.arg, c.size, got, err, c.want)
-		}
-	}
-	if _, err := ImageTier("8K", ""); err == nil {
-		t.Fatal("8K taken")
-	}
-	st.ImageResolution = "8K"
-	if err := settings.Save(st); err == nil {
-		t.Fatal("settings took 8K")
-	}
-}
-
-// pngOf is a real PNG of w by h.
-func pngOf(w, h int) []byte {
-	var b bytes.Buffer
-	png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h)))
-	return b.Bytes()
-}
-
 // tierEasel is a relay's images API that turns size away when refuse says
 // so, and draws a picture of px pixels otherwise.
 type tierEasel struct {
@@ -255,41 +214,5 @@ func TestImagesAPIResolution(t *testing.T) {
 
 	if code, _, raw := postImages(t, s, "/v1/images/generations", "application/json", `{"model":"relay/gpt-image-2","prompt":"a magpie","resolution":"8K"}`); code != 400 || !strings.Contains(raw, "1K, 2K or 4K") {
 		t.Fatalf("8K: %d %s", code, raw)
-	}
-}
-
-// generate_image asks Settings' resolution when the agent names no size,
-// and says what size each image came back at, and when that is under the
-// tier asked.
-func TestImageMCPAsksTheSetResolution(t *testing.T) {
-	s, e := tierEaseled(t, pngOf(2048, 1152))
-	t.Setenv("MAGPIE_PUBLIC_URL", "")
-	t.Cleanup(s.imageStore.running.Wait)
-	st := settings.Load()
-	st.ImageResolution = "4K"
-	if err := settings.Save(st); err != nil {
-		t.Fatal(err)
-	}
-	h := lanGuard(s.Handler())
-	m := readImageReply(t, imagePost(h, "127.0.0.1:5000", imageToolCall(GenerateImageTool, map[string]any{"prompt": "a magpie", "model": "relay/gpt-image-2", "size": "16:9"})))
-	if m.Result.IsError {
-		t.Fatalf("drawn: %+v", m)
-	}
-	if got := e.sent()[0]["size"]; got != "3840x2160" {
-		t.Fatalf("sent size %v", got)
-	}
-	if text := m.Result.Content[0].Text; !strings.Contains(text, "2048x1152 pixels, under the 4K asked") {
-		t.Fatalf("said %q", text)
-	}
-
-	// a size of the agent's own is the size: no tier goes beside it
-	readImageReply(t, imagePost(h, "127.0.0.1:5000", imageToolCall(GenerateImageTool, map[string]any{"prompt": "a magpie", "model": "relay/gpt-image-2", "size": "1536x1024"})))
-	if got := e.sent()[1]["size"]; got != "1536x1024" {
-		t.Fatalf("sent size %v", got)
-	}
-	// and so is one the agent names in resolution
-	readImageReply(t, imagePost(h, "127.0.0.1:5000", imageToolCall(GenerateImageTool, map[string]any{"prompt": "a magpie", "model": "relay/gpt-image-2", "resolution": "1K"})))
-	if got := e.sent()[2]["size"]; got != "1024x1024" {
-		t.Fatalf("sent size %v", got)
 	}
 }

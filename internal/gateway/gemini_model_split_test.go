@@ -95,39 +95,6 @@ func TestGeminiModelSplitAtItsProvider(t *testing.T) {
 	}
 }
 
-// A provider's own model header does the same for that model alone: its
-// other models keep the whole name in the URL, slash and all (#6695).
-func TestGeminiModelSplitByAModelsHeader(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	sr := newSplitRelay(t, "/v1beta/models/gemini-3-pro:streamGenerateContent?alt=sse")
-	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Key: "k", Gemini: sr.srv.URL + "/v1beta", Models: []string{"google/gemini-3-pro", "example/model-demo"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := provider.SetModelHeaders("relay/google/gemini-3-pro", map[string]string{"X-Model-Provider-Id": "${modelProvider}"}); err != nil {
-		t.Fatal(err)
-	}
-	ask := func(model string) {
-		t.Helper()
-		post(t, "/v1/messages", `{"model":"relay/`+model+`","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
-	}
-	ask("google/gemini-3-pro")
-	ask("example/model-demo")
-	uris, provs, has := sr.seen()
-	want := []string{"/v1beta/models/gemini-3-pro:streamGenerateContent?alt=sse", "/v1beta/models/example/model-demo:streamGenerateContent?alt=sse"}
-	if len(uris) != 2 || uris[0] != want[0] || uris[1] != want[1] {
-		t.Fatalf("asked %v, want %v", uris, want)
-	}
-	if provs[0] != "google" || has[1] {
-		t.Errorf("X-Model-Provider-Id %q, sent on the other model %v", provs, has)
-	}
-	sr.mu.Lock()
-	defer sr.mu.Unlock()
-	if len(sr.bearer) != 1 || sr.bearer[0] != want[1] {
-		t.Errorf("asked again as a Bearer token %v, want the refused %s alone", sr.bearer, want[1])
-	}
-}
-
 // Without ${modelProvider} the URL keeps the whole name, a ${modelName}
 // header notwithstanding; a name with no "/" has no provider, so the
 // header is left out, never sent empty or as the literal placeholder.

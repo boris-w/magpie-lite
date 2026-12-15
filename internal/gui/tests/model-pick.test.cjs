@@ -44,7 +44,6 @@ function server(lang, sets, refuse) {
     }
     if (url.pathname === "/api/usage/quotas") return route.fulfill({ json: [] });
     if (url.pathname === "/api/groups") return route.fulfill({ json: { groups: [] } });
-    if (url.pathname === "/api/agents/cli") return route.fulfill({ json: { agents: {}, pending: false } });
     if (url.pathname === "/api/providers") return route.fulfill({ json: { providers: [], gateway: { running: true } } });
     if (url.pathname.startsWith("/api/")) return route.fulfill({ json: {} });
     const file = path.join(assets, url.pathname === "/" ? "index.html" : url.pathname);

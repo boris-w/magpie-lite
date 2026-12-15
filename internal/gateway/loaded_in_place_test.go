@@ -200,11 +200,7 @@ func TestLoadsInPlaceScope(t *testing.T) {
 		{provider.Provider{ID: "xai", Responses: "https://api.x.ai/v1"}, false},
 		{provider.Provider{ID: "relay", Responses: "https://relay.example.com/v1"}, false},
 		{provider.Provider{ID: "relay", Responses: "https://relay.example.com/v1", AdditionalTools: true}, true},
-		{provider.Provider{ID: "codex", Responses: "https://chatgpt.com/backend-api/codex", Account: &provider.Account{Agent: "codex"}}, true},
-		{provider.Provider{ID: "codex", Responses: "https://chatgpt.com/backend-api/codex", Account: &provider.Account{Agent: "codex"}, AdditionalToolsOff: true}, false},
 		{provider.Provider{ID: "openai", Responses: "https://api.openai.com/v1", AdditionalToolsOff: true}, false},
-		{provider.Provider{ID: "copilot", Responses: "https://api.githubcopilot.com", Account: &provider.Account{Agent: "copilot"}}, false},
-		{provider.Provider{ID: "copilot", Responses: "https://api.githubcopilot.com", Account: &provider.Account{Agent: "copilot"}, AdditionalTools: true}, true},
 		{provider.Provider{ID: "az", Responses: "https://x.openai.azure.com/openai/v1"}, false},
 	} {
 		if got := loadsInPlace(c.p); got != c.want {

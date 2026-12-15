@@ -103,39 +103,6 @@ func TestKeysWeighedByTheirWindows(t *testing.T) {
 	}
 }
 
-// In a group, a sub2api key given a limit stands beside subscriptions by
-// its windows: first while its week renews sooner than theirs, after
-// them once it is used up — rather than after every subscription with
-// quota, whatever it has left.
-func TestGroupWeighsKeyWindows(t *testing.T) {
-	now := time.Now()
-	old := allowances
-	t.Cleanup(func() { allowances = old })
-	allowances = func(string) map[string]provider.Allowance {
-		return map[string]provider.Allowance{"me@example.com": week(30, now.Add(5*24*time.Hour))}
-	}
-	of := map[string]provider.Allowance{"sk-relay": week(10, now.Add(24*time.Hour))}
-	keyWindows(t, of)
-	codex := provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "me@example.com"}}
-	relay := provider.Provider{ID: "sub2api", Key: "sk-relay", Responses: "https://relay.example/v1"}
-	heads := []candidate{
-		{p: codex, model: "gpt-6-astra", rest: "codex"},
-		{p: relay, model: "gpt-6-astra", rest: "sub2api"},
-	}
-	g := provider.Provider{ID: provider.GroupPrefix + "g"}
-	got, wg := weigh(g, heads, "", provider.Responses)
-	if restsOf(got) != "sub2api codex " {
-		t.Fatalf("the key renewing first: %s", restsOf(got))
-	}
-	if w := weighed(got[0], relay, wg, false, provider.Responses); w.Kind != "provider" || !w.Known || w.Used != 10 {
-		t.Fatalf("the key's trace: %+v", w)
-	}
-	of["sk-relay"] = week(99, now.Add(24*time.Hour))
-	if got, _ := weigh(g, heads, "", provider.Responses); restsOf(got) != "codex sub2api " {
-		t.Fatalf("the key used up: %s", restsOf(got))
-	}
-}
-
 // A key refused for its own limit rests until the window it filled starts
 // again, as an account does, and its windows are read again; when they
 // were last read short of full, it rests a quarter of an hour.
@@ -182,81 +149,6 @@ func TestKeyPoolErrorDoesNotRestForWindow(t *testing.T) {
 	}
 	if len(*staled) != 0 {
 		t.Fatalf("read again: %v", *staled)
-	}
-}
-
-// A key out of its own window is back as soon as a reading finds that
-// window full no more — its owner raised its limit, or reset its usage —
-// rather than days later as the window starts again. Only its own rest
-// out of quota is lifted: another key still out of its week stays out,
-// and the relay out of accounts for everyone says nothing of a key's
-// windows.
-func TestKeyBackOnceItsWindowIsNotFull(t *testing.T) {
-	fresh(t)
-	provider.ForgetBalances()
-	t.Cleanup(provider.ForgetBalances)
-	old := keyAllowance
-	keyAllowance = provider.KeyAllowance // the keys' windows as read, here
-	t.Cleanup(func() { keyAllowance = old })
-	week := time.Now().Add(72 * time.Hour).Truncate(time.Second).Format(time.RFC3339)
-	var mu sync.Mutex
-	limit := map[string]int{"Bearer sk-a": 800, "Bearer sk-b": 800, "Bearer sk-c": 800}
-	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		l := limit[r.Header.Get("Authorization")]
-		mu.Unlock()
-		fmt.Fprintf(w, `{"isValid":true,"mode":"quota_limited","status":"active","rate_limits":[{"window":"7d","limit":%d,"used":800,"remaining":%d,"reset_at":%q}]}`, l, l-800, week)
-	}))
-	defer relay.Close()
-	if err := provider.Save(provider.Provider{ID: "kb", Name: "KB", Key: "sk-a", Keys: []provider.KeyAccount{{Key: "sk-b"}, {Key: "sk-c"}},
-		Responses: relay.URL + "/v1", BalanceURL: relay.URL + "/v1/usage"}); err != nil {
-		t.Fatal(err)
-	}
-	saved, err := provider.Find("kb")
-	if err != nil {
-		t.Fatal(err)
-	}
-	keys := map[string]candidate{}
-	for _, c := range perKey(*saved, "gpt-6-astra", provider.Responses) {
-		keys[c.p.Key] = c
-	}
-	a, b, c := keys["sk-a"], keys["sk-b"], keys["sk-c"]
-	forget := func() {
-		routed.Lock()
-		delete(routed.failures, c.restKey())
-		routed.Unlock()
-		for _, k := range keys {
-			clearRest(k.restKey())
-		}
-	}
-	forget()
-	t.Cleanup(forget)
-	provider.KeyBalances(context.Background()) // each key's week read: used up
-	s := &Server{}
-	quota := []byte(`{"error":{"message":"api key 7天限额已用完","type":"rate_limit_exceeded"}}`)
-	for _, k := range []candidate{a, b} {
-		if r := s.restAfter(k, 429, http.Header{}, quota); r.Why != failQuota || r.By != "window" {
-			t.Fatalf("%s out of its week: rests by %s (%s)", k.p.Key, r.By, r.Why)
-		}
-	}
-	if r := s.restAfter(c, 503, http.Header{}, []byte(`{"error":{"message":"No available accounts","type":"api_error"}}`)); r.By != "backoff" {
-		t.Fatalf("the relay out of accounts: rests by %s (%s)", r.By, r.Why)
-	}
-
-	// a and c given $1,000 a week, b not; the cards read them again
-	mu.Lock()
-	limit["Bearer sk-a"], limit["Bearer sk-c"] = 1000, 1000
-	mu.Unlock()
-	provider.ForgetBalances()
-	provider.KeyBalances(context.Background())
-	if r, ok := restOf(a.restKey()); ok {
-		t.Fatalf("a, its limit raised: still rests by %s till %v", r.By, r.Until)
-	}
-	if r, ok := restOf(b.restKey()); !ok || r.By != "window" {
-		t.Fatalf("b, still out of its week: %+v, %v", r, ok)
-	}
-	if r, ok := restOf(c.restKey()); !ok || r.By != "backoff" {
-		t.Fatalf("c, the relay out of accounts: %+v, %v", r, ok)
 	}
 }
 

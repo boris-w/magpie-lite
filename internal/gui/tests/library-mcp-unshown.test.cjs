@@ -21,7 +21,7 @@ const fixture = () => ({
   agents: [
     { id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude.json`, projectMCP: ".mcp.json" },
     // hidden on the Agents page
-    { id: "codex", name: "Codex", icon: "codex", skills: `${HOME}/.codex/skills`, mcp: `${HOME}/.codex/config.toml`, projectMCP: ".codex/config.toml" },
+    { id: "codex", unseen: true, name: "Codex", icon: "codex-color", skills: `${HOME}/.codex/skills`, mcp: `${HOME}/.codex/config.toml`, projectMCP: ".codex/config.toml" },
     // skills only: no MCP servers magpie can write
     { id: "agy", name: "Antigravity", icon: "generic", skills: `${HOME}/.gemini/antigravity/skills` },
   ],
@@ -49,8 +49,7 @@ function server(lang, checks) {
     const req = route.request(), url = new URL(req.url());
     if (url.pathname === "/boot.js") return route.fulfill({ contentType: "text/javascript", body: `window.bootPrefs = {lang:"${lang}",theme:"light",web:true};` });
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
-    if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang, agentsHidden: ["codex"] } } });
-    if (url.pathname === "/api/plugins") return route.fulfill({ json: { plugins: [] } });
+    if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [], profiles: [], settings: { lang } } });
     if (url.pathname === "/api/library") return route.fulfill({ json: fixture() });
     if (url.pathname === "/api/library/mcp/check") {
       const body = req.postDataJSON();

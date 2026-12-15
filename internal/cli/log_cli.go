@@ -19,8 +19,6 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/applog"
-	"github.com/yetone/magpie/internal/daemon"
-	"github.com/yetone/magpie/internal/tui"
 )
 
 const logUsage = `usage: magpie log [--path] [-n N] [-f]
@@ -84,12 +82,6 @@ func logsHere(path string) string {
 	}
 	if old := filepath.Join(filepath.Dir(path), applog.OldName); exists(old) {
 		fmt.Fprintf(&b, "%s\n  the app's log before it, kept once it reached %d MiB\n", old, applog.Limit>>20)
-	}
-	if st, err := daemon.Get(); err == nil && st.Installed && st.Logs != "" {
-		fmt.Fprintf(&b, "%s\n  magpie serve as a service (magpie daemon)\n", st.Logs)
-	}
-	if bg := tui.BackgroundLog(); exists(bg) {
-		fmt.Fprintf(&b, "%s\n  magpie serve left running by magpie tui as it quit\n", bg)
 	}
 	return b.String()
 }

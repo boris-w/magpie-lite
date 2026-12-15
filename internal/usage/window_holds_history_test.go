@@ -1,7 +1,6 @@
 package usage
 
 import (
-	"encoding/json"
 	"github.com/yetone/magpie/internal/provider"
 	"testing"
 	"time"
@@ -63,55 +62,6 @@ func TestHistoricalWindowHoldsUsesEachWindowsOwnReading(t *testing.T) {
 		if w := s.Windows[0]; w.Holds != nil || w.HoldsWhy != provider.HoldsBalance {
 			t.Errorf("%s with a balance: %+v (%q)", w.Name, w.Holds, w.HoldsWhy)
 		}
-	}
-}
-
-func TestWindowHoldsUsesObservedRefillStart(t *testing.T) {
-	holdsHome(t)
-	now := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
-	reset := now.Add(3 * 24 * time.Hour)
-	nominal := reset.Add(-7 * 24 * time.Hour)
-	refill := now.Add(-24 * time.Hour)
-	before := refill.Add(-time.Hour)
-	at := now.Add(-time.Hour)
-	user := "sample@example.com"
-	points := []provider.QuotaPoint{{At: before, Left: 20, Start: &nominal, ResetsAt: &reset}, {At: refill, Left: 100, Start: &nominal, ResetsAt: &reset}, {At: at, Left: 80, Start: &nominal, ResetsAt: &reset}}
-	hist := []provider.QuotaHistory{{Provider: "codex", User: user, Lines: []provider.QuotaLine{{Name: "7 days", Points: points}}}}
-	b, _ := json.Marshal(map[string]map[string][]provider.QuotaPoint{"codex|" + user: {"7 days": points}})
-	if err := provider.MergeQuotaHistory(b, now); err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range []Record{
-		{Time: nominal.Add(-time.Hour), Input: 1},
-		{Time: before, Input: 9000000},
-		{Time: refill.Add(time.Hour), Input: 1000},
-	} {
-		r.Provider = "codex"
-		r.ProviderAccount = user
-		r.Model = "gpt-5.5"
-		r.Status = 200
-		Append(r)
-	}
-	cards := []provider.SubscriptionQuota{{Provider: "codex", User: user, ReadAt: &at, Windows: []provider.QuotaWindow{{Name: "7 days", Used: 20, ResetsAt: &reset, Span: 7 * 24 * time.Hour}}}}
-	for name, got := range map[string][]provider.SubscriptionQuota{
-		"current":    WithWindowHolds(cards, now),
-		"historical": HistoricalWindowHolds(cards, hist, refill, now),
-	} {
-		if len(got) != 1 {
-			t.Fatalf("%s: %+v", name, got)
-		}
-		h := got[0].Windows[0].Holds
-		if h == nil || h.Tokens != 5000 || !h.Since.Equal(refill) {
-			t.Errorf("%s: %+v, want 5000 tokens since %v", name, h, refill)
-		}
-	}
-	// The observed start narrows only what is reckoned: the card's window
-	// keeps its span, so its Pace (WithWindowStarts) is the vendor's.
-	if got := WithWindowHolds(cards, now)[0].Windows[0]; got.Span != 7*24*time.Hour {
-		t.Fatalf("current window's span became %v", got.Span)
-	}
-	if cards[0].Windows[0].Span != 7*24*time.Hour {
-		t.Fatal("cached window changed")
 	}
 }
 

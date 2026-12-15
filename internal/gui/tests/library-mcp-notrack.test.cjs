@@ -67,11 +67,8 @@ function server(lang, st) {
       // that part of the page, the rest kept as the page has it
       return json({ part: "mcp", mcp: fixture(st), problems: [], result: { changed: [], problems: [] } });
     }
-    // Claude Code's own plugin servers, drawn just under the fold
-    if (url.pathname === "/api/library/native") return json([{ agent: "claude", agentName: "Claude Code", name: "chrome@market", version: "1.0.0", source: "market", scope: "user", enabled: true, loaded: "unknown", parts: [{ kind: "mcp", name: "chrome_mcp", detail: "stdio" }] }]);
     if (url.pathname === "/api/library/market/servers") return json({ items: Array.from({ length: 6 }, (_, i) => ({ id: "s" + i, name: "s" + i, title: "Server " + i, description: "Reads the web.", transport: "stdio", runs: "uvx" })) });
     if (url.pathname === "/api/library/mcp/check") return json({ servers: Object.fromEntries(req.postDataJSON().names.map((n) => [n, { state: "ok", tools: 1 }])) });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });
@@ -198,7 +195,6 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const row = page.locator("#view-library .lib-mcpmore .lib-notrack");
         await row.waitFor();
         await page.locator('#view-library .mk[data-market="mcp"] .mk-grid > *').first().waitFor();
-        await page.locator("#view-library .lib-nativebox").waitFor();
         await shot(page, `${engine}-${lang}-${width}-fold`);
         await page.mouse.move(1, 1); // the summary just clicked, not hovered
         assert.deepEqual(await drawn(page), { left: 0, width: 0, holds: true, same: [], hit: "switch" }, "drawn as another Advanced fold");

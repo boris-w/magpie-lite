@@ -1,19 +1,9 @@
 package gateway
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // summaryHeads are the reasoning summary's headings in 我只会玩单机's
@@ -97,79 +87,5 @@ func TestSummaryPartsComeApart(t *testing.T) {
 	}
 	if got.String() != "|one|two" {
 		t.Errorf("two items' reasoning %q, want each its own with nothing set before it", got.String())
-	}
-}
-
-// The reporter's route: Pi in Lody asks /v1/chat/completions for a
-// ChatGPT sign-in's model, and is given the summary's parts apart in
-// reasoning_content, each once and in order, before the tool call.
-func TestChatGivenSummaryPartsApart(t *testing.T) {
-	fresh(t)
-	home := os.Getenv("HOME")
-	claims := func(m map[string]any) string {
-		b, _ := json.Marshal(m)
-		return "h." + base64.RawURLEncoding.EncodeToString(b) + ".s"
-	}
-	os.MkdirAll(filepath.Join(home, ".codex"), 0o755)
-	os.WriteFile(filepath.Join(home, ".codex", "auth.json"), mustJSON(map[string]any{"auth_mode": "chatgpt", "tokens": map[string]any{
-		"id_token": claims(map[string]any{"email": "a@example.com",
-			"https://api.openai.com/auth": map[string]any{"chatgpt_plan_type": "pro"}}),
-		"access_token":  claims(map[string]any{"exp": time.Now().Add(time.Hour).Unix(), "who": "acct-a"}),
-		"refresh_token": "r-a", "account_id": "acct-a"}}), 0o600)
-	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/models") {
-			w.Write(mustJSON(map[string]any{"models": []map[string]any{{"slug": "gpt-6.2-astra", "display_name": "GPT-6.2-Astra",
-				"visibility": "list", "priority": 1, "supported_reasoning_levels": []map[string]any{{"effort": "high"}},
-				"default_reasoning_level": "high", "context_window": 272000, "supported_in_api": true}}}))
-			return
-		}
-		io.ReadAll(r.Body)
-		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, sse(summaryStream()...))
-	}))
-	t.Cleanup(up.Close)
-	old := provider.CodexBase
-	provider.CodexBase = up.URL + "/backend-api/codex"
-	t.Cleanup(func() { provider.CodexBase = old })
-
-	// as Pi's openai-completions sends it
-	body := `{"model":"codex/gpt-6.2-astra","messages":[{"role":"system","content":"sys"},{"role":"user","content":"bucket the traces"}],"stream":true,"stream_options":{"include_usage":true},"store":false,"max_completion_tokens":32000,"reasoning_effort":"high","tools":[{"type":"function","function":{"name":"bash","parameters":{"type":"object"}}}]}`
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+TokenFor("pi"))
-	req.Header.Set("Content-Type", "application/json")
-	New().Handler().ServeHTTP(rec, req)
-	if rec.Code != 200 {
-		t.Fatalf("status %d: %.300s", rec.Code, rec.Body.String())
-	}
-	var think strings.Builder
-	called := false
-	for _, line := range strings.Split(rec.Body.String(), "\n") {
-		data, ok := strings.CutPrefix(line, "data: ")
-		if !ok || data == "[DONE]" {
-			continue
-		}
-		var c struct {
-			Choices []struct {
-				Delta struct {
-					Reasoning string            `json:"reasoning_content"`
-					Calls     []json.RawMessage `json:"tool_calls"`
-				} `json:"delta"`
-			} `json:"choices"`
-		}
-		json.Unmarshal([]byte(data), &c)
-		for _, ch := range c.Choices {
-			if ch.Delta.Reasoning != "" && called {
-				t.Errorf("reasoning %q after the tool call", ch.Delta.Reasoning)
-			}
-			think.WriteString(ch.Delta.Reasoning)
-			called = called || len(ch.Delta.Calls) > 0
-		}
-	}
-	if think.String() != wantSummary() {
-		t.Errorf("reasoning_content %q, want %q", think.String(), wantSummary())
-	}
-	if !called {
-		t.Errorf("no tool call given: %s", rec.Body.String())
 	}
 }

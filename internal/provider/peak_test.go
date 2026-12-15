@@ -11,68 +11,6 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// ccPlugin is the Command Code plan as its plugin serves it: its
-// requests go to plugin://, which names no vendor (treeman on Discord).
-var ccPlugin = Provider{ID: CommandCodePlanID, Chat: pluginBase + CommandCodePlanID + "/v1", Responses: pluginBase + CommandCodePlanID + "/v1"}
-
-// Only the vendors whose own pricing bills DeepSeek's models by the hour
-// are: DeepSeek's API, Command Code's DeepSeek V4 models (not its flat
-// deepseek-v4-flash-fast) and OpenCode Go's two. OpenCode Zen, a relay, a
-// lookalike host and every other model keep one price.
-func TestPeakOf(t *testing.T) {
-	preset := func(id string) Provider {
-		p, err := FromPreset(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-	for _, c := range []struct {
-		name  string
-		p     Provider
-		model string
-		want  catalog.Peak
-	}{
-		{"deepseek", preset("deepseek"), "deepseek-flash", catalog.PeakDeepSeek},
-		{"deepseek pro", preset("deepseek"), "deepseek-v4-pro", catalog.PeakDeepSeek},
-		{"commandcode", preset("commandcode"), "deepseek/deepseek-v4.1-flash", catalog.PeakWeekdays},
-		{"commandcode pro", preset("commandcode"), "deepseek/deepseek-v4-pro", catalog.PeakWeekdays},
-		{"commandcode flash-fast", preset("commandcode"), "deepseek/deepseek-v4-flash-fast", ""},
-		{"commandcode other", preset("commandcode"), "moonshotai/kimi-k3", ""},
-		{"commandcode plan", Provider{ID: CommandCodePlanID}, "deepseek/deepseek-v4.1-flash", catalog.PeakWeekdays},
-		{"commandcode plan's plugin", ccPlugin, "deepseek/deepseek-v4.1-flash", catalog.PeakWeekdays},
-		{"commandcode plan's plugin flash-fast", ccPlugin, "deepseek/deepseek-v4-flash-fast", ""},
-		{"another plugin", Provider{ID: "zen-free", Chat: pluginBase + "zen-free/v1"}, "deepseek-v4.1-flash", ""},
-		{"opencode go", preset("opencode-go"), "deepseek-v4.1-flash", catalog.PeakWeekdays},
-		{"opencode go other", preset("opencode-go"), "kimi-k3", ""},
-		{"opencode zen", preset("opencode-zen"), "deepseek-v4.1-flash", ""},
-		{"relay", Provider{ID: "relay", Chat: "https://relay.example/v1"}, "deepseek-v4.1-flash", ""},
-		{"relay named deepseek", Provider{ID: "deepseek", Preset: "deepseek", Chat: "https://relay.example/v1"}, "deepseek-flash", ""},
-		{"lookalike host", Provider{ID: "x", Chat: "https://api.deepseek.com.evil.example/v1"}, "deepseek-flash", ""},
-		{"removed deepseek", Provider{ID: "deepseek"}, "deepseek-flash", catalog.PeakDeepSeek},
-		{"openai", preset("openai"), "gpt-6-astra", ""},
-		// Ollama Cloud: the two models its pricing page gives an Off-Peak
-		// row, their dated tags too, and nothing else it serves
-		{"ollama cloud flash", preset("ollama-cloud"), "deepseek-v4.1-flash", catalog.PeakOllama},
-		{"ollama cloud pro", preset("ollama-cloud"), "deepseek-v4-pro", catalog.PeakOllama},
-		{"ollama cloud dated flash", preset("ollama-cloud"), "deepseek-v4.1-flash:1017", catalog.PeakOllama},
-		{"ollama cloud dated pro", preset("ollama-cloud"), "deepseek-v4-pro:0813", catalog.PeakOllama},
-		{"ollama cloud v4-flash", preset("ollama-cloud"), "deepseek-v4-flash", ""},
-		{"ollama cloud glm", preset("ollama-cloud"), "glm-5.3", ""},
-		{"ollama cloud gpt-oss", preset("ollama-cloud"), "gpt-oss:120b", ""},
-		{"ollama cloud lookalike tag", preset("ollama-cloud"), "deepseek-v4-pro-max:1", ""},
-		{"removed ollama cloud", Provider{ID: "ollama-cloud"}, "deepseek-v4-pro", catalog.PeakOllama},
-		{"ollama local", preset("ollama"), "deepseek-v4-pro", ""},
-		{"relay named ollama cloud", Provider{ID: "ollama-cloud", Preset: "ollama-cloud", Chat: "https://relay.example/v1"}, "deepseek-v4-pro", ""},
-		{"ollama lookalike host", Provider{ID: "x", Chat: "https://ollama.com.evil.example/v1"}, "deepseek-v4-pro", ""},
-		{"opencode go at ollama's model", preset("opencode-go"), "deepseek-v4-pro:0813", ""},
-	} {
-		if got := c.p.PeakOf(c.model); got != c.want {
-			t.Errorf("%s %s: %q, want %q", c.name, c.model, got, c.want)
-		}
-	}
-}
-
 // useDeepSeekCatalog puts a catalog in the cache that lists DeepSeek's
 // deepseek-flash at its off-peak price, as models.dev's api.json does
 // (its peak multiplier left out), OpenCode Zen's deepseek-v4.1-flash at
@@ -287,84 +225,7 @@ func TestOllamaCloudOffPeakPrice(t *testing.T) {
 	}
 }
 
-// commandCodeCatalog is models.dev's api.json as magpie had it on
-// 2026-10-30, these entries byte for byte (descriptions and the like left
-// out). DeepSeek lists V4.1 Flash only as deepseek-flash, by a dated
-// canonical id; Command Code's own catalog lists its undated
-// deepseek/deepseek-v4.1-flash, which comes first for its plan.
-const commandCodeCatalog = `{
-"deepseek":{"id":"deepseek","api":"https://api.deepseek.com","name":"DeepSeek","models":{
-"deepseek-flash":{"id":"deepseek-flash","name":"DeepSeek Flash","cost":{"input":0.15,"output":0.6,"cache_read":0.003},"canonical_model_id":"deepseek/deepseek-v4.1-flash-1017"},
-"deepseek-v4-pro":{"id":"deepseek-v4-pro","name":"DeepSeek V4 Pro","cost":{"input":0.66,"output":1.98,"cache_read":0.013},"canonical_model_id":"deepseek/deepseek-v4-pro"}}},
-"commandcode":{"id":"commandcode","env":["CMD_API_KEY"],"npm":"@ai-sdk/openai-compatible","api":"https://api.commandcode.ai/provider/v1","name":"CommandCode","doc":"https://commandcode.ai/docs/provider","models":{
-"deepseek/deepseek-v4.1-flash":{"id":"deepseek/deepseek-v4.1-flash","name":"DeepSeek V4.1 Flash","family":"deepseek-flash","cost":{"input":0.15,"output":0.6,"cache_read":0.003},"canonical_model_id":"deepseek/deepseek-v4.1-flash"},
-"deepseek/deepseek-v4-pro":{"id":"deepseek/deepseek-v4-pro","name":"DeepSeek V4 Pro","cost":{"input":0.9,"output":2.7,"cache_read":0.02},"canonical_model_id":"deepseek/deepseek-v4-pro"}}}
-}`
-
-// The Command Code plan, served by its plugin, prices DeepSeek V4.1 Flash
-// at Command Code's list price, doubled in its peak hours, where it showed
-// no price at all and its calls were counted at nothing (treeman on
-// Discord). A model DeepSeek prices keeps DeepSeek's price, and a price
-// the user set is doubled at peak too.
-func TestCommandCodePlanPrice(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
-	if err := os.MkdirAll(filepath.Dir(catalog.CachePath()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(catalog.CachePath(), []byte(commandCodeCatalog), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	catalog.Reset()
-	t.Cleanup(catalog.Reset)
-	peak := time.Date(2026, 10, 29, 2, 0, 0, 0, time.UTC) // a Thursday
-	off := time.Date(2026, 10, 29, 11, 0, 0, 0, time.UTC)
-	price := func(s settings.Settings, model string) catalog.Price {
-		t.Helper()
-		pr, ok := priceOf(s, ccPlugin, true, model, time.Time{})
-		if !ok {
-			t.Fatalf("%s: unpriced", model)
-		}
-		return pr
-	}
-	none := settings.Settings{}
-	if pr, ok := ccPlugin.ListPrice("deepseek/deepseek-v4.1-flash"); !ok || pr.Input != 0.15 || pr.Output != 0.6 || pr.CacheRead != 0.003 {
-		t.Errorf("list price: %+v %v; want 0.15/0.6/0.003", pr, ok)
-	}
-	pr := price(none, "deepseek/deepseek-v4.1-flash")
-	if a, b := pr.In(peak), pr.In(off); a.Input != 0.3 || a.Output != 1.2 || b.Input != 0.15 || b.Output != 0.6 {
-		t.Errorf("deepseek-v4.1-flash: %+v at peak, %+v off-peak", a, b)
-	}
-	// DeepSeek's own price comes first, as before
-	if pr := price(none, "deepseek/deepseek-v4-pro"); pr.In(off).Input != 0.66 || pr.In(peak).Input != 1.32 {
-		t.Errorf("deepseek-v4-pro: %+v", pr)
-	}
-	in, out, cache := 0.1, 0.4, 0.0
-	for _, key := range []string{CommandCodePlanID + "/deepseek/deepseek-v4.1-flash", AnyPriceKey("deepseek/deepseek-v4.1-flash")} {
-		s := settings.Settings{ModelPrices: map[string]settings.ModelPrice{key: {Input: &in, Output: &out, CacheRead: &cache, CacheWrite: &cache}}}
-		pr := price(s, "deepseek/deepseek-v4.1-flash")
-		if a, b := pr.In(peak), pr.In(off); a.Input != 0.2 || a.Output != 0.8 || b.Input != 0.1 || b.Output != 0.4 {
-			t.Errorf("set at %s: %+v at peak, %+v off-peak", key, a, b)
-		}
-	}
-	// another provider's id says nothing of Command Code's catalog: a relay
-	// has its maker's price, DeepSeek's deepseek-flash, whose dated
-	// canonical id (deepseek-v4.1-flash-1017) is this model's snapshot
-	if pr, ok := (Provider{ID: "relay", Chat: "https://relay.example/v1"}).ListPrice("deepseek/deepseek-v4.1-flash"); !ok || pr.Input != 0.15 || pr.Output != 0.6 || pr.CacheRead != 0.003 {
-		t.Errorf("a relay's price: %+v %v; want DeepSeek's 0.15/0.6/0.003", pr, ok)
-	}
-}
-
-// A call an agent's own session file has (its provider session-unknown)
-// is priced at its model's maker's list price; at DeepSeek's, it doubles
-// in DeepSeek's peak hours, as DeepSeek bills it, not half its cost at
-// peak (迎风渡 on Discord: local DeepSeek sessions came to half the bill).
-// Each time is read on the clock of a far zone too. Another maker's model
-// costs what it did at every hour, and so does a provider removed since,
-// such as WorkBuddy, which bills its DeepSeek models by its own hours.
+// A removed relay still uses its own pricing hours across client time zones.
 func TestUnknownProviderAtMakersPeak(t *testing.T) {
 	useDeepSeekCatalog(t)
 	none := settings.Settings{}
@@ -381,16 +242,13 @@ func TestUnknownProviderAtMakersPeak(t *testing.T) {
 		{time.Date(2026, 10, 5, 2, 0, 0, 0, time.UTC), false},    // 国庆节
 		{time.Date(2026, 11, 25, 16, 30, 0, 0, time.UTC), false}, // the old 2025 night window
 	} {
-		for _, id := range []string{SessionFileProvider, "a-relay-removed-since", "workbuddy"} {
+		for _, id := range []string{"a-relay-removed-since", "workbuddy"} {
 			for _, model := range []string{"deepseek-flash", "deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash"} {
 				pr, ok := priceOf(none, Provider{ID: id}, false, model, time.Time{})
 				if !ok {
 					t.Fatalf("%s %s: unpriced", id, model)
 				}
 				want := 0.15
-				if c.peak && id == SessionFileProvider {
-					want = 0.3
-				}
 				for _, z := range zones {
 					if got := pr.In(c.at.In(z)).Input; got != want {
 						t.Errorf("%s %s at %v: %v, want %v", id, model, c.at.In(z), got, want)

@@ -83,7 +83,7 @@ func specOf(s *Server) (runSpec, bool) {
 	if s.Remote() || s.Command == "" {
 		return runSpec{}, false
 	}
-	cmd, args, own := launchCmd(s, "")
+	cmd, args, own := launchCmd(s)
 	env, unset := expandAll(own)
 	if len(unset) > 0 {
 		return runSpec{}, false
@@ -115,47 +115,12 @@ var runs struct {
 // base: Codex on this machine, on magpie, reaching the gateway as this
 // machine does (with the local key while one is asked here, runVia).
 func runsFor(t *Target, base string) bool {
-	k := agent.KeyAt(base)
-	return runOn && t.MCP != nil && t.MCP.Format == fmtCodex && !t.MCP.WSL && t.Agent != nil &&
-		t.Agent.WSL == "" && (k == gateway.Token || k == gateway.LocalKeyMade()) && runWired(t.Agent)
+	// Clients keep their own command unless explicitly connected to the MCP hub.
+	return false
 }
-
-// runWired says the agent is on magpie, which it is given servers through
-// only while it is; a var for tests.
-var runWired = func(a *agent.Agent) bool { return a.Wired() && !a.Disconnected() }
-
-// runOn, off in the package's tests that aren't about it.
-var runOn = true
 
 func init() {
 	gateway.RunMCP = ServeRun
-	// agents in WSL moved to another of Windows' addresses: the hub's
-	// entry each was given names the old one
-	agent.WSLMoved = func() {
-		if !runOn {
-			return
-		}
-		resync("agents in WSL moved")
-	}
-	// a Codex connected or disconnected is given its servers the other
-	// way: through the gateway on magpie, by their commands off it
-	agent.Rewired = func(id string) {
-		if !runOn {
-			return
-		}
-		for _, t := range Targets() {
-			if t.Agent == nil || t.Agent.ID != id || t.MCP == nil || t.MCP.Format != fmtCodex {
-				continue
-			}
-			runs.Lock()
-			was, seen := runs.wired[id]
-			runs.Unlock()
-			if !seen || was != runsFor(t, gatewayOf(t)) {
-				resync(id + " connected or disconnected")
-			}
-			return
-		}
-	}
 }
 
 // runVia is s as an agent that runsFor is given it, and the spec it is

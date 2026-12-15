@@ -30,31 +30,6 @@ func rangeEnd(s string, loc *time.Location) (at time.Time, timed bool, ok bool) 
 	return time.Time{}, false, false
 }
 
-// RangeOf is the period from one date (YYYY-MM-DD), or one minute of a date
-// (YYYY-MM-DDTHH:MM), to another, in either order; ok is false when either
-// is neither, or when the two are the same minute.
-func RangeOf(from, to string) (Period, bool) {
-	a, ta, ok1 := rangeEnd(from, time.UTC)
-	b, tb, ok2 := rangeEnd(to, time.UTC)
-	if !ok1 || !ok2 {
-		return "", false
-	}
-	if b.Before(a) {
-		a, b, ta, tb = b, a, tb, ta
-	}
-	name := func(t time.Time, timed bool) string {
-		if timed {
-			return t.Format(rangeMinute)
-		}
-		return t.Format(time.DateOnly)
-	}
-	p := Period(name(a, ta) + rangeSep + name(b, tb))
-	if !p.IsRange() {
-		return "", false
-	}
-	return p, true
-}
-
 // A period can also be hours or days long, ending now (#2075): a rolling
 // window, written "last:24h" or "last:90m", read from LastOf. Unlike the
 // presets, which begin at a local midnight, it begins that long ago —

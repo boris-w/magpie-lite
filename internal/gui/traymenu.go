@@ -3,7 +3,6 @@ package gui
 import (
 	"fmt"
 
-	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/uilang"
 )
 
@@ -200,19 +199,6 @@ func trayLang(pref string, system func() string) string { return uilang.Pick(pre
 // systemLang is the system's language (uilang.System).
 func systemLang() string { return uilang.System() }
 
-// notesLang is the language release notes are asked in for lang: there are
-// no German ones, so German asks for the English, and Traditional Chinese
-// asks for the Chinese ones.
-func notesLang(lang string) string {
-	switch lang {
-	case "de":
-		return "en"
-	case "zh-TW":
-		return "zh"
-	}
-	return lang
-}
-
 // trayText is a menu line in the language, English where it has none.
 func trayText(lang, key string, args ...any) string {
 	if s, ok := trayWords[lang][key]; ok {
@@ -246,14 +232,4 @@ func trayMenuLabels(lang, version, update string, paused bool) trayLabels {
 		l.pause = trayText(lang, "Resume Gateway")
 	}
 	return l
-}
-
-// trayRestartNow is the restart item while a restart waits for the
-// gateway (#577): a click restarts at once, cutting short what b has in
-// flight.
-func trayRestartNow(lang string, b gateway.Busy) string {
-	if n := b.Requests + b.Tools; n > 0 {
-		return trayText(lang, "Restart Now to Update (%d in flight)", n)
-	}
-	return trayText(lang, "Restart Now to Update")
 }

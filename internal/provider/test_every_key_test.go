@@ -164,8 +164,4 @@ func TestEveryKeyNeedsSeveral(t *testing.T) {
 	if ks := one.TestEveryKey(context.Background(), []string{"m"}); ks != nil {
 		t.Fatalf("one key on: %+v", ks)
 	}
-	signed := Provider{ID: "codex", Account: &Account{Agent: "codex", User: "a@example.com"}, Key: "sk-a", Keys: []KeyAccount{{Key: "sk-b"}}}
-	if ks := signed.TestEveryKey(context.Background(), []string{"m"}); ks != nil {
-		t.Fatalf("signed in: %+v", ks)
-	}
 }

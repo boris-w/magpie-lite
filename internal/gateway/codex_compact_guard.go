@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"sync"
@@ -46,19 +45,6 @@ type compactFail struct {
 	n    int
 	last time.Time
 	why  string
-}
-
-// compactKey is the conversation and model a summary request is of, "" for
-// one that doesn't say its conversation.
-func compactKey(body []byte) string {
-	var q struct {
-		Model string `json:"model"`
-		Key   string `json:"prompt_cache_key"`
-	}
-	if json.Unmarshal(body, &q) != nil || q.Key == "" {
-		return ""
-	}
-	return q.Model + "\x00" + q.Key
 }
 
 // held says the conversation's compaction has failed compactFailsMost
@@ -141,21 +127,4 @@ func asksCompaction(ctx context.Context) bool {
 func inCompaction(ctx context.Context) bool {
 	_, ok := ctx.Value(compactionAskKey{}).(bool)
 	return ok
-}
-
-func askCompaction(r *http.Request) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), compactionAskKey{}, true))
-}
-
-// askAsSent is a summary ask taken back to the roles the client sent,
-// after the swap was refused: the ChatGPT backend behind a relay takes
-// developer alone, and the summary went to it as system (forVendor,
-// #5067). Its turns, developer as they came, are taken, and the summary
-// goes the same way.
-func askAsSent(r *http.Request) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), compactionAskKey{}, false))
-}
-
-func askWhole(r *http.Request) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), wholeReplyKey{}, true))
 }

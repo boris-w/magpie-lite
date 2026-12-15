@@ -55,7 +55,6 @@ function server(lang, state, posts) {
       state.servers = state.servers.map((x) => (x.name === body.name ? { ...x, agents: body.agents } : x));
       return json({ ...lib(state.servers), result: { changed: ["zed"] } });
     }
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/providers") return json({ providers: [], gateway: { running: true } });

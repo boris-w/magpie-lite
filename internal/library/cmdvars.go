@@ -30,11 +30,8 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/yetone/magpie/internal/lazyre"
-	"github.com/yetone/magpie/internal/wslrun"
 )
 
 // cmdVar is a variable in a command or an arg: ${NAME}, $NAME, or
@@ -142,15 +139,8 @@ func (f *mcpFile) withCmdVars(s *Server) *Server {
 		return s
 	}
 	h := home()
-	if f.WSL {
-		h = f.Home
-	}
 	look := lookCmdVar
-	if f.WSL {
-		// the distro's variables aren't magpie's: only its HOME is known
-		look = func(string) (string, bool) { return "", false }
-	}
-	win := cmdOS == "windows" && !f.WSL
+	win := cmdOS == "windows"
 	// the home as the agent reads it where it runs
 	hv := "HOME"
 	if win {
@@ -232,49 +222,15 @@ func lookCmdVar(n string) (string, bool) {
 // or in distro (whose HOME is distroHome's), and its environment's home
 // (homeEnv): each ~ and variable put in, and the telemetry opt-outs
 // (noTrack).
-func launchCmd(s *Server, distro string) (string, []string, map[string]string) {
+func launchCmd(s *Server) (string, []string, map[string]string) {
 	s = noTrack(s)
 	if !hasCmdVars(s) {
 		return s.Command, s.Args, s.Env
 	}
 	h, look, win := home(), lookCmdVar, cmdOS == "windows"
-	if distro != "" {
-		h, look, win = distroHome(distro), func(string) (string, bool) { return "", false }, false
-	}
 	args := make([]string, len(s.Args))
 	for i, a := range s.Args {
 		args[i] = expandCmd(a, h, win, look)
 	}
 	return expandCmd(s.Command, h, win, look), args, homeEnv(s.Env, h)
-}
-
-var homes struct {
-	sync.Mutex
-	of map[string]string
-}
-
-// distroHome is $HOME in a WSL distro, as a login shell there has it; ""
-// when it couldn't be asked. A var for tests.
-var distroHome = func(distro string) string {
-	homes.Lock()
-	h, ok := homes.of[distro]
-	homes.Unlock()
-	if ok {
-		return h
-	}
-	out, err := wslrun.Run(10*time.Second, "-d", distro, "-e", "sh", "-lc", `printf %s "$HOME"`)
-	if err != nil {
-		return ""
-	}
-	h = strings.TrimSpace(string(out))
-	if !strings.HasPrefix(h, "/") {
-		return ""
-	}
-	homes.Lock()
-	if homes.of == nil {
-		homes.of = map[string]string{}
-	}
-	homes.of[distro] = h
-	homes.Unlock()
-	return h
 }

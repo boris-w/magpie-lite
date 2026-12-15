@@ -6,47 +6,6 @@ import (
 	"testing"
 )
 
-// Vendors spell the same model differently; a group magpie finds joins
-// them all.
-func TestAutoGroupsSameModel(t *testing.T) {
-	for in, want := range map[string]string{
-		"claude-opus-5-5":                 "claude-opus-5-5",
-		"anthropic/claude-opus-5.5":       "claude-opus-5-5",
-		"Claude-Opus-5.5":                 "claude-opus-5-5",
-		"claude-opus-5-5-20260801":        "claude-opus-5-5",
-		"anthropic/claude-opus-5.5:batch": "claude-opus-5-5:batch",
-		"gpt-5.1-codex":                   "gpt-5-1-codex",
-		"v1.beta":                         "v1.beta",
-	} {
-		if got := sameModel(in); got != want {
-			t.Errorf("sameModel(%q) = %q, want %q", in, got, want)
-		}
-	}
-	e := func(p, m, name string) Entry {
-		return Entry{ID: p + "/" + m, Model: m, Name: name, Provider: &Provider{ID: p}}
-	}
-	gs := autoGroups([]Entry{
-		e("openrouter", "anthropic/claude-opus-5.5", "anthropic/claude-opus-5.5"),
-		e("copilot", "claude-opus-5.5", "claude-opus-5.5"),
-		e("claude", "claude-opus-5-5", "Claude Opus 5.5"),
-	}, nil)
-	if len(gs) != 1 || gs[0].ID != "auto-claude-opus-5-5" || len(gs[0].Members) != 3 || gs[0].Name != "Claude Opus 5.5" {
-		t.Fatalf("groups: %+v", gs)
-	}
-
-	// a Remote magpie lists its models by the remote's ids, its provider's
-	// name before the model's: claude/claude-sonnet-5 on another
-	// computer's magpie is in the group of claude-sonnet-5 with the
-	// Claude Code here (baranwang on X)
-	gs = autoGroups([]Entry{
-		e("claude", "claude-sonnet-5", "Claude Sonnet 5"),
-		{ID: "mini/claude/claude-sonnet-5", Model: "claude/claude-sonnet-5", Name: "claude/claude-sonnet-5", Provider: &Provider{ID: "mini", Preset: RemoteMagpiePreset}},
-	}, nil)
-	if len(gs) != 1 || gs[0].ID != "auto-claude-sonnet-5" || !slices.Equal(gs[0].Members, []string{"claude/claude-sonnet-5", "mini/claude/claude-sonnet-5"}) {
-		t.Fatalf("a Remote magpie's model: %+v", gs)
-	}
-}
-
 // A group takes images when one of its members does: the gateway gives an
 // image to the members that see it (#756: an auto group of DeepSeek V4.1
 // Flash with one text-only member turned every image away).
@@ -116,30 +75,6 @@ func TestGroupInputsAreItsMembers(t *testing.T) {
 	}
 }
 
-// A group whose first member is a ChatGPT account's model is still magpie's
-// to list to a signed-in Codex: the backend lists the model, not the group.
-func TestCodexListedKeepsGroups(t *testing.T) {
-	acct := Provider{ID: "codex-me", Account: &Account{Agent: "codex"}}
-	ms := codexListed([]Entry{
-		{ID: GroupPrefix + "fast", Model: "gpt-5.5", Name: "fast", Provider: &acct, Group: "fast"},
-		{ID: "codex-me/gpt-5.5", Model: "gpt-5.5", Provider: &acct},
-		{ID: "or/glm-5.3", Model: "glm-5.3", Provider: &Provider{ID: "or"}},
-	}, func(id string) []Member {
-		return []Member{{Provider: Provider{ID: "or"}, Model: "glm-5.3"}, {Provider: acct, Model: "gpt-5.5"}}
-	}, false)
-	var ids []string
-	for _, m := range ms {
-		ids = append(ids, m.ID)
-	}
-	if len(ids) != 2 || ids[0] != GroupPrefix+"fast" || ids[1] != "or/glm-5.3" {
-		t.Errorf("listed %v", ids)
-	}
-	// Codex offers /fast on the group, a ChatGPT GPT model being in it
-	if !ms[0].Fast || ms[1].Fast {
-		t.Errorf("fast: group %v, model %v", ms[0].Fast, ms[1].Fast)
-	}
-}
-
 // A group keeps what Kimi Code's list says of its models (always thinks,
 // loads tools mid-conversation, its default effort) when every member says
 // it, and has none of it when one member doesn't (jiabubu on Discord: a Kimi
@@ -172,27 +107,5 @@ func TestGroupSharesKimiFacts(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
-	}
-}
-
-// WorkBuddy AI lists deepseek-v4.1-flash under its paid id, -sg, so the
-// two editions' one model merged by id alone stayed two (Kts6M2fwWN43967
-// on X). The twin joins the group; another vendor's -sg id, and WorkBuddy
-// AI's other models, are unchanged.
-func TestAutoGroupsEditionTwins(t *testing.T) {
-	e := func(p, m string) Entry {
-		return Entry{ID: p + "/" + m, Model: m, Name: "DeepSeek-V4.1-Flash", Provider: &Provider{ID: p}}
-	}
-	gs := autoGroups([]Entry{e("workbuddy", "deepseek-v4.1-flash"), e("workbuddy-ai", "deepseek-v4.1-flash-sg")}, nil)
-	if len(gs) != 1 || gs[0].ID != "auto-deepseek-v4-1-flash" || len(gs[0].Members) != 2 {
-		t.Fatalf("groups: %+v", gs)
-	}
-	if gs := autoGroups([]Entry{e("workbuddy", "deepseek-v4.1-flash"), e("other", "deepseek-v4.1-flash-sg")}, nil); len(gs) != 0 {
-		t.Errorf("another vendor's -sg model merged: %+v", gs)
-	}
-	// the user's own "same as" is read first
-	same := map[string]string{"workbuddy-ai/deepseek-v4.1-flash-sg": "deepseek-v4.1-flash-sg"}
-	if gs := autoGroups([]Entry{e("workbuddy", "deepseek-v4.1-flash"), e("workbuddy-ai", "deepseek-v4.1-flash-sg")}, same); len(gs) != 0 {
-		t.Errorf("the user's own same-as lost: %+v", gs)
 	}
 }

@@ -13,17 +13,6 @@ import (
 	"time"
 )
 
-// FetchGemini lists the models at a Gemini API's base (…/v1beta), as
-// Google's Gemini API lists them: GET models, the key in x-goog-api-key,
-// a page at a time (nextPageToken), each named models/{id} with the
-// methods it serves. Only those that serve generateContent are kept: the
-// list also has embedding models (embedContent), Imagen's (predict) and
-// Veo's (predictLongRunning), which no agent can talk to (#1346). It
-// answers the URL it asked first.
-func FetchGemini(ctx context.Context, base, key string, headers map[string]string) ([]Model, string, error) {
-	return FetchGeminiAs(ctx, base, key, headers, GeminiAuth{})
-}
-
 // GeminiAuth is how FetchGeminiAs sends the key to a relay's Gemini API
 // (#9764: GMI Cloud's answers x-goog-api-key "401 missing_token" and
 // takes the key as a Bearer token alone). The zero value is Google's

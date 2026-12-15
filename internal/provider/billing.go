@@ -64,9 +64,7 @@ func (p Provider) BillingKind() string {
 	if p.Billing != "" {
 		return p.Billing
 	}
-	if p.Account != nil {
-		return BillingPlan
-	}
+
 	pr := Preset(p.Preset)
 	if pr == nil || unsaidPresets[pr.ID] || strings.HasSuffix(pr.ID, "-decision") || (pr.Kind != KindVendor && pr.Kind != KindRelay) {
 		return ""

@@ -185,23 +185,6 @@ type Key struct {
 	// not a read-only, browser, issued or expiring key, nor the default
 	// sharing key, which magpie hands to agents.
 	Admin string `json:"admin,omitempty"`
-	// Memory lets the key's agents on another computer use Magpie Memory
-	// (/mcp/magpie/memory, and the hub's magpie-memory), reading and
-	// saving what is known about this computer's user (Niapyaya on X).
-	// Memory's digest goes into every agent's instructions here, so it is
-	// never a key's by default: only a key the user made themselves can
-	// have it, as Admin (memoryOf). Agents on this computer use memory
-	// whatever it says.
-	Memory bool `json:"memory,omitempty"`
-	// Library lets the key write the Library's instructions and skills
-	// through the management API's /library/ routes, and nothing else
-	// there (new_niu_ma on X): AdminLocal from this computer only,
-	// AdminAny from the network too; "" for none. A key that manages
-	// magpie doesn't get it with Admin, nor this one Admin with it: the
-	// instructions go into every agent's prompt here and a skill is what
-	// an agent runs, which managing providers and keys doesn't give. Only
-	// a key the user made themselves can have it, as Admin (libraryOf).
-	Library string `json:"library,omitempty"`
 	// Kinds lets the key's /v1/models list image, video, embedding and
 	// rerank models too without asking for them with ?kind=, as Cherry
 	// Studio is listed: for an app that can't ask and tells them from its
@@ -245,9 +228,8 @@ type Key struct {
 	Redact string `json:"redact,omitempty"`
 	// Routing is how a routing group the key asks for picks among its
 	// members' accounts and keys for the key's requests (justforlxz on
-	// X): RoutingSmart, one of provider's group routings but Manual, or a
-	// plugin's
-	// "<plugin>/<name>"; "" follows the group's own. A manual group
+	// X): RoutingSmart, one of provider's group routings but Manual.
+	// "" follows the group's own. A manual group
 	// still sends to its pick, and a group in the group, or a provider
 	// routed its own way in it, keeps its own routing, as always.
 	Routing string `json:"routing,omitempty"`
@@ -261,7 +243,7 @@ const RoutingSmart = "smart"
 var keyRoutings = []string{provider.Ordered, provider.Drain, provider.PaceDrain, provider.Rotate, provider.LeastUsed, provider.Pace, provider.Weighted, provider.FreeFirst, provider.Fastest, provider.Cheapest, provider.FreeExpiring, provider.FreeCheapest, provider.SmallFirst}
 
 // CleanRouting is a key's group routing as it is kept: "" to follow the
-// group, RoutingSmart, a built-in routing or a plugin's.
+// group, RoutingSmart or a built-in routing.
 func CleanRouting(v string) (string, error) {
 	r := strings.TrimSpace(v)
 	switch strings.ToLower(r) {
@@ -274,11 +256,8 @@ func CleanRouting(v string) (string, error) {
 		if l := strings.ToLower(r); provider.GroupRouting(l) {
 			return l, nil
 		}
-		if provider.PluginRouting(r) {
-			return r, nil
-		}
 	}
-	return "", fmt.Errorf("Routing: follow, smart, one of %s or a plugin's <plugin>/<name>, not %q", strings.Join(keyRoutings, ", "), v)
+	return "", fmt.Errorf("Routing: follow, smart, one of %s, not %q", strings.Join(keyRoutings, ", "), v)
 }
 
 // A key's Redact.
@@ -356,10 +335,6 @@ type Identity struct {
 	Browser bool
 	// Admin is Key.Admin, "" for a key that can't have it (adminOf).
 	Admin string
-	// Memory is Key.Memory, false for a key that can't have it (memoryOf).
-	Memory bool
-	// Library is Key.Library, "" for a key that can't have it (libraryOf).
-	Library string
 	// Kinds is Key.Kinds.
 	Kinds bool
 	// sum is the SHA-256 of the secret the request came with, so a
@@ -532,43 +507,11 @@ func LANSecret() string {
 	return ""
 }
 
-// Default says secret is the sharing key magpie itself made (the default
-// key ConfigureLAN keeps), whether sharing is on now or not: magpie's own,
-// never one the user brought, so a write that keeps "a caller key of the
-// gateway's own the user put there" must not keep it (#2545: with sharing
-// off the key stays enabled in the store, Authenticate still took it, and
-// Rekey could no longer bring gateway.Token back). An older magpie kept it
-// in the settings alone; that value answers too, short of its revoked
-// mirror.
-func Default(secret string) bool {
-	if secret == "" {
-		return false
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	s := settings.Load()
-	keys, err := load()
-	if err == nil {
-		if i := slices.IndexFunc(keys, func(k Key) bool { return k.LAN || k.ID == s.LANKeyID }); i >= 0 {
-			return subtle.ConstantTimeCompare([]byte(secret), []byte(keys[i].Secret)) == 1
-		}
-	}
-	return s.LANKey != "" && !strings.HasPrefix(s.LANKey, revokedLANPrefix) &&
-		subtle.ConstantTimeCompare([]byte(secret), []byte(s.LANKey)) == 1
-}
-
 // Export returns credentials only for the encrypted backup bundle.
 func Export() ([]Key, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	return load()
-}
-
-// Restore replaces the gateway credentials when restoring their settings.
-func Restore(keys []Key) error {
-	mu.Lock()
-	defer mu.Unlock()
-	return save(slices.Clone(keys))
 }
 
 func random(n int) (string, error) {
@@ -612,10 +555,6 @@ type Change struct {
 	Browser bool `json:"browser,omitempty"`
 	// Admin is what "admin-key" sets (CleanAdmin's AdminLocal, AdminAny or "").
 	Admin string `json:"admin,omitempty"`
-	// Memory is what "memory-key" sets (Key.Memory).
-	Memory bool `json:"memory,omitempty"`
-	// Library is what "library-key" sets (CleanAdmin's levels, Key.Library).
-	Library string `json:"library,omitempty"`
 	// Kinds is what "kinds-key" sets (Key.Kinds).
 	Kinds bool `json:"kinds,omitempty"`
 	// Issues is what "issuer-key" sets: the key may issue short-lived
@@ -875,8 +814,6 @@ func Update(action string, in Change) (string, error) {
 			keys[i].ReadOnly = in.ReadOnly
 			if in.ReadOnly {
 				keys[i].Admin = ""
-				keys[i].Memory = false
-				keys[i].Library = ""
 			}
 		case "admin-key":
 			// the management API changes providers, accounts and keys, so
@@ -896,40 +833,6 @@ func Update(action string, in Change) (string, error) {
 				}
 			}
 			keys[i].Admin = level
-		case "memory-key":
-			// memory's digest goes into every agent's instructions here, so
-			// only a key the user made for their own agents elsewhere can
-			// read and write it, never one handed to others
-			if in.Memory {
-				switch {
-				case defaultKey:
-					return "", errors.New("The sharing key is the one magpie gives agents that reach it from elsewhere, so it can't use Magpie Memory from another computer: add a key of its own for that")
-				case keys[i].Browser || keys[i].ReadOnly:
-					return "", errors.New("A read-only key, or the Magpie Browser extension's, can't use Magpie Memory: add another key for that")
-				case keys[i].Issuer != "" || !keys[i].Expires.IsZero():
-					return "", errors.New("An issued key can't use Magpie Memory from another computer: let a key of yours do it")
-				}
-			}
-			keys[i].Memory = in.Memory
-		case "library-key":
-			// the instructions go into every agent's prompt here, and a
-			// skill is what an agent runs: only a key the user made for it
-			// can write them
-			level, err := CleanAdmin(in.Library)
-			if err != nil {
-				return "", err
-			}
-			if level != "" {
-				switch {
-				case defaultKey:
-					return "", errors.New("The sharing key is the one magpie gives agents that reach it from elsewhere, so it can't write the Library: add a key of its own for that")
-				case keys[i].Browser || keys[i].ReadOnly:
-					return "", errors.New("A read-only key, or the Magpie Browser extension's, can't write the Library: add another key for that")
-				case keys[i].Issuer != "" || !keys[i].Expires.IsZero():
-					return "", errors.New("An issued key can't write the Library: let a key of yours do it")
-				}
-			}
-			keys[i].Library = level
 		case "on-key", "off-key":
 			keys[i].Off = action == "off-key"
 		case "remove-key":
@@ -953,7 +856,7 @@ func Update(action string, in Change) (string, error) {
 		default:
 			return "", fmt.Errorf("unknown key action %q", action)
 		}
-		if defaultKey && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "tier-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "memory-key" && action != "library-key" && action != "move-key" {
+		if defaultKey && action != "remove-key" && action != "rename-key" && action != "limit-key" && action != "reset-limit-key" && action != "models-key" && action != "aliases-key" && action != "accounts-key" && action != "mcp-key" && action != "quotas-key" && action != "kinds-key" && action != "concurrency-key" && action != "sessions-key" && action != "tier-key" && action != "routing-key" && action != "redact-key" && action != "access-key" && action != "issuer-key" && action != "admin-key" && action != "move-key" {
 			mirror = &keys[i]
 		}
 	}
@@ -1231,19 +1134,4 @@ func adminOf(k Key) string {
 		return ""
 	}
 	return k.Admin
-}
-
-// libraryOf is the level a key really may write the Library at through
-// the management API: none for a key that can't hold it, as adminOf.
-func libraryOf(k Key) string {
-	if k.Issuer != "" || k.ReadOnly || k.Browser || !k.Expires.IsZero() || k.LAN {
-		return ""
-	}
-	return k.Library
-}
-
-// memoryOf is whether a key really may use Magpie Memory from another
-// computer: never one that can't hold it, whatever the file says.
-func memoryOf(k Key) bool {
-	return k.Memory && k.Issuer == "" && !k.ReadOnly && !k.Browser && k.Expires.IsZero() && !k.LAN
 }

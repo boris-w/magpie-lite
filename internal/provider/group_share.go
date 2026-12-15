@@ -171,32 +171,6 @@ func ReadShared(text string) (SharedGroup, error) {
 	return s, nil
 }
 
-// ImportGroup adds the group a shared text holds as a group of the
-// user's, named as it was shared and numbered past a name or id in use,
-// so it never replaces a group there is. It is listed last. A member this
-// magpie has no provider of is the same model under one it has, where it
-// serves it (Instead), else left out (Missing), and with it the rules that
-// send to it and its place among the fast and off members. Nothing is
-// added when none of its members is left.
-func ImportGroup(text string) (Imported, error) { return importGroup(text, false) }
-
-// ImportGroupOver is ImportGroup that, when the text's group id is a group
-// of the user's own (not one magpie found, not one removed), replaces that
-// group by what the text holds, in its place in the list, rather than
-// adding another. Only that group changes. What the text can't carry stays
-// as the user has it: the group's accounts, its rules that hold by a
-// folder, whether it is switched on and its place among the groups. With
-// no such group it adds one, as ImportGroup does.
-func ImportGroupOver(text string) (Imported, error) { return importGroup(text, true) }
-
-func importGroup(text string, over bool) (Imported, error) {
-	s, err := ReadShared(text)
-	if err != nil {
-		return Imported{}, err
-	}
-	return ImportShared(s, nil, over)
-}
-
 // ImportShared is importGroup of a group already read (ReadShared), with
 // the user's own say on its members: use has a member the group names
 // sent to one of this magpie's instead, or left out (""), in place of

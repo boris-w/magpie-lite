@@ -1,7 +1,6 @@
 package usage
 
 import (
-	"encoding/json"
 	"math"
 	"slices"
 	"testing"
@@ -116,61 +115,6 @@ func TestSpendSkipsAShortWindow(t *testing.T) {
 	}
 	if qs[0].Windows[0].SpendWhy != "" {
 		t.Fatal("the caller's windows were written")
-	}
-}
-
-// chen on Discord: an OpenCode plan's card, the provider's one key, names
-// no account, and its calls, on that key, none either, so its Tokens row
-// said "not reckoned yet" for good. Its whole is now the spend through
-// it over its share's fall, from the readings kept since it started.
-func TestWithWindowHoldsTellsASoleKeysSpend(t *testing.T) {
-	holdsHome(t)
-	now := holdClock(t, time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC))
-	reset := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
-	start := now.Add(-7 * time.Hour)
-	left := []float64{100, 90, 80, 78, 68, 58, 50}
-	spent := []float64{2, 2, 0, 2, 2, 1.6}
-	var pts []provider.QuotaPoint
-	for i, l := range left {
-		pts = append(pts, provider.QuotaPoint{At: start.Add(time.Duration(i) * time.Hour), Left: l, ResetsAt: &reset})
-	}
-	b, _ := json.Marshal(map[string]map[string][]provider.QuotaPoint{"opencode|": {"Monthly": pts}})
-	if err := provider.MergeQuotaHistory(b, now); err != nil {
-		t.Fatal(err)
-	}
-	// claude-opus-4-7 at 25 a million out: 80k out is 2
-	Append(Record{Time: start.Add(-48 * time.Hour), Provider: "opencode", Model: "claude-opus-4-7", Output: 10, Status: 200})
-	for i, c := range spent {
-		if c > 0 {
-			Append(Record{Time: start.Add(time.Duration(i)*time.Hour + 30*time.Minute), Provider: "opencode", ProviderKeyName: "main", Model: "claude-opus-4-7", Output: int(math.Round(c / 25 * 1e6)), Status: 200})
-		}
-	}
-	readAt := start.Add(6 * time.Hour)
-	cards := []provider.SubscriptionQuota{{Provider: "opencode", ReadAt: &readAt, Windows: []provider.QuotaWindow{{Name: "Monthly", Used: 50, ResetsAt: &reset, Span: 30 * 24 * time.Hour}}}}
-	got := WithWindowHolds(cards, now)
-	w := got[0].Windows[0]
-	if w.Spend == nil || w.SpendWhy != "" {
-		t.Fatalf("no spend: %q %+v", w.SpendWhy, w)
-	}
-	if !near(w.Spend.Cost, 20) || w.Spend.Calls != 5 || !near(w.Spend.Outside, 2) || w.Spend.Sure != "high" {
-		t.Errorf("%+v, want 20 from 5 calls, 2 points outside magpie", w.Spend)
-	}
-	// it goes out as the card's "spend" (the Routing page reads it there)
-	j, _ := json.Marshal(provider.QuotaSpan{Spend: w.Spend})
-	var m map[string]any
-	json.Unmarshal(j, &m)
-	if s, _ := m["spend"].(map[string]any); s == nil || s["cost"] != 20.0 {
-		t.Errorf("as JSON: %s", j)
-	}
-	if cards[0].Windows[0].Spend != nil {
-		t.Error("the caller's card was written")
-	}
-
-	// Two cards of the provider, one without a user: whose calls are
-	// whose isn't known, so neither tries.
-	two := append(cards, provider.SubscriptionQuota{Provider: "opencode", User: "other", ReadAt: &readAt, Windows: []provider.QuotaWindow{{Name: "Monthly", Used: 10, ResetsAt: &reset, Span: 30 * 24 * time.Hour}}})
-	if w := WithWindowHolds(two, now)[0].Windows[0]; w.Spend != nil || w.SpendWhy != "" {
-		t.Errorf("with a second card: %+v", w)
 	}
 }
 
@@ -342,138 +286,6 @@ func TestReckonSpendChensSevenDaysAsBefore(t *testing.T) {
 	if math.Abs(got.Cost-7.623970638297872) > 1e-5 || math.Abs(got.PerM-2.29415957918136) > 1e-6 || !near(got.Used, 47) || !near(got.Outside, 3) ||
 		got.Readings != 12 || got.Calls != 206 || got.Sure != "high" || !got.Since.Equal(pts[0].At) {
 		t.Errorf("%+v", got)
-	}
-}
-
-// chen in #help: Command Code's Credits tells its credits and when they
-// come back, but not how long a period runs, so its whole isn't told
-// from holds ("span", which the Routing page said as "no reset time").
-// Its calls say nothing of credits, so it is reckoned from its readings
-// as a share-used window is; a window counted in tokens still isn't.
-func TestWithWindowHoldsReckonsCreditsWithNoSpan(t *testing.T) {
-	holdsHome(t)
-	now := holdClock(t, time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC))
-	reset := time.Date(2026, 12, 25, 14, 22, 57, 0, time.UTC)
-	start := now.Add(-7 * time.Hour)
-	left := []float64{100, 90, 80, 70, 60, 50}
-	var pts []provider.QuotaPoint
-	for i, l := range left {
-		pts = append(pts, provider.QuotaPoint{At: start.Add(time.Duration(i) * time.Hour), Left: l, ResetsAt: &reset})
-	}
-	const user = "API key …abcd"
-	b, _ := json.Marshal(map[string]map[string][]provider.QuotaPoint{"commandcode-plan|" + user: {"Credits": pts, "Tokens": pts}})
-	if err := provider.MergeQuotaHistory(b, now); err != nil {
-		t.Fatal(err)
-	}
-	Append(Record{Time: start.Add(-48 * time.Hour), Provider: "commandcode-plan", ProviderAccount: user, Model: "claude-opus-4-7", Output: 10, Status: 200})
-	for i := range 5 { // 2 each, at 25 a million out
-		Append(Record{Time: start.Add(time.Duration(i)*time.Hour + 30*time.Minute), Provider: "commandcode-plan", ProviderAccount: user, Model: "claude-opus-4-7", Output: 80000, Status: 200})
-	}
-	readAt := start.Add(5 * time.Hour)
-	cards := []provider.SubscriptionQuota{{Provider: "commandcode-plan", User: user, ReadAt: &readAt, Windows: []provider.QuotaWindow{
-		{Name: "Credits", Used: 50, Amount: 5, Limit: 10, Unit: "credits", ResetsAt: &reset},
-		{Name: "Tokens", Used: 50, Amount: 5e6, Limit: 1e7, Unit: "tokens", ResetsAt: &reset},
-	}}}
-	got := WithWindowHolds(cards, now)[0]
-	c := got.Windows[0]
-	if c.HoldsWhy != provider.HoldsNoSpan || c.Holds != nil {
-		t.Errorf("Credits holds: %+v why %q, want %q", c.Holds, c.HoldsWhy, provider.HoldsNoSpan)
-	}
-	if c.Spend == nil || c.SpendWhy != "" || !near(c.Spend.Cost, 20) || c.Spend.Calls != 5 {
-		t.Errorf("Credits spend: %+v why %q, want 20 from 5 calls", c.Spend, c.SpendWhy)
-	}
-	if tk := got.Windows[1]; tk.Spend != nil || tk.SpendWhy != "" {
-		t.Errorf("Tokens: %+v why %q, want neither", tk.Spend, tk.SpendWhy)
-	}
-	// no reset at all is still no clock
-	if _, _, why := holdsBounds(provider.SubscriptionQuota{User: user}, provider.QuotaWindow{Name: "Credits", Used: 50}, now); why != provider.HoldsNoClock {
-		t.Errorf("no reset: %q", why)
-	}
-}
-
-// poolHistory writes rows of an account's window with no reset to the
-// quota history, an hour apart from start: what was left of whole
-// credits, and logs magpie's calls costing cost each in the stretch
-// before each row (none for 0), at 25 a million out.
-func poolHistory(t *testing.T, prov, user, name string, start time.Time, rows [][3]float64) {
-	t.Helper()
-	var pts []provider.QuotaPoint
-	for i, r := range rows {
-		pts = append(pts, provider.QuotaPoint{At: start.Add(time.Duration(i) * time.Hour), Left: 100 * r[0] / r[1], Limit: r[1]})
-	}
-	b, _ := json.Marshal(map[string]map[string][]provider.QuotaPoint{prov + "|" + user: {name: pts}})
-	if err := provider.MergeQuotaHistory(b, start.Add(time.Duration(len(rows))*time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	Append(Record{Time: start.Add(-48 * time.Hour), Provider: prov, ProviderAccount: user, Model: "claude-opus-4-7", Output: 10, Status: 200})
-	for i, r := range rows {
-		if i > 0 && r[2] > 0 {
-			Append(Record{Time: start.Add(time.Duration(i)*time.Hour - 30*time.Minute), Provider: prov, ProviderAccount: user, Model: "claude-opus-4-7", Output: int(math.Round(r[2] / 25 * 1e6)), Status: 200})
-		}
-	}
-}
-
-// chen on Discord (v0.1.5847): Raccoon's Daily pool, 3,435 of 4,200
-// credits, no reset, said "too few readings" on every account. Its 300
-// credits a day (7% of the pool) read as the window starting again, so
-// only the readings since that morning's grant were reckoned from. A
-// grant now carries the readings across, each told in credits: 200 a
-// call at 2 dollars, over a grant that kept the whole and one that grew
-// it from 3,900, is 4,200 credits for 42 dollars. The calls in the
-// stretch of a grant go with it.
-func TestWithWindowHoldsReckonsAPoolAcrossItsGrants(t *testing.T) {
-	holdsHome(t)
-	now := holdClock(t, time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
-	start := now.Add(-10 * time.Hour)
-	const user = "r@example.com"
-	poolHistory(t, "raccoon", user, "Daily pool", start, [][3]float64{
-		{3700, 3900, 0}, {3500, 3900, 2}, {3300, 3900, 2},
-		{3900, 4200, 2}, // a grant of 300 and the whole grown by it: +600 less 200 spent beside
-		{3700, 4200, 2}, {3500, 4200, 2},
-		{3800, 4200, 0}, // 300 more, a week's grant lapsed spent
-		{3600, 4200, 2}, {3400, 4200, 2},
-	})
-	readAt := start.Add(8 * time.Hour)
-	cards := []provider.SubscriptionQuota{{Provider: "raccoon", User: user, ReadAt: &readAt, Windows: []provider.QuotaWindow{
-		{Name: "Daily pool", Used: 100 * 800.0 / 4200, Amount: 800, Limit: 4200, Unit: "credits"},
-	}}}
-	w := WithWindowHolds(cards, now)[0].Windows[0]
-	if w.Spend == nil || w.SpendWhy != "" {
-		t.Fatalf("no spend: %q %+v", w.SpendWhy, w)
-	}
-	if math.Abs(w.Spend.Cost-42) > 1e-6 || w.Spend.Calls != 6 || w.Spend.Outside != 0 || w.Spend.Readings != 9 {
-		t.Errorf("%+v, want 42 dollars from 6 calls and 9 readings", w.Spend)
-	}
-	if w.HoldsWhy != provider.HoldsNoClock {
-		t.Errorf("holds why %q", w.HoldsWhy)
-	}
-}
-
-// chen on Discord (v0.1.5847): Meoo's 积分用量, 0 of 22,795 credits on
-// each of four accounts, said only "used up". A daily login's 2,000
-// credits started it again each day, so a day's readings were too few.
-// Carried across the grant, the readings that ran it out tell its whole:
-// 8,000 credits for 8 dollars, 22,795 for 22.795, measured to the end.
-func TestWithWindowHoldsReckonsAUsedUpPool(t *testing.T) {
-	holdsHome(t)
-	now := holdClock(t, time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
-	start := now.Add(-8 * time.Hour)
-	const user = "m@example.com"
-	poolHistory(t, "meoo", user, "积分用量", start, [][3]float64{
-		{6000, 22795, 0}, {4000, 22795, 2}, {2000, 22795, 2}, {0, 22795, 2},
-		{2000, 22795, 0}, // the day's login
-		{1000, 22795, 1}, {0, 22795, 1},
-	})
-	readAt := start.Add(6 * time.Hour)
-	cards := []provider.SubscriptionQuota{{Provider: "meoo", User: user, ReadAt: &readAt, Windows: []provider.QuotaWindow{
-		{Name: "积分用量", Used: 100, Amount: 22795, Limit: 22795, Unit: "积分"},
-	}}}
-	w := WithWindowHolds(cards, now)[0].Windows[0]
-	if w.Spend == nil || w.SpendWhy != "" {
-		t.Fatalf("no spend: %q %+v", w.SpendWhy, w)
-	}
-	if math.Abs(w.Spend.Cost-22.795) > 1e-6 || w.Spend.Sure != "measured" {
-		t.Errorf("%+v, want 22.795 dollars, measured", w.Spend)
 	}
 }
 

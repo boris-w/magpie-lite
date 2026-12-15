@@ -35,7 +35,7 @@ func geminiLevelBody(p provider.Provider, proto provider.Protocol, model string,
 	if proto != provider.Anthropic && proto != provider.Chat {
 		return body
 	}
-	if proto == provider.Chat && geminiCompat(p.VendorHost(), model) {
+	if proto == provider.Chat && geminiCompat(p.Host(), model) {
 		return body
 	}
 	m := strings.ToLower(model)
@@ -218,17 +218,6 @@ func withTopMembers(body []byte, fields map[string]any) []byte {
 		last = s.v1
 	}
 	return append(out, raw[last:]...)
-}
-
-// geminiLevelFor is effort as a Gemini 3 or later model takes it: the
-// nearest of its levels where the catalog lists them, else low, medium or
-// high as Google's model table has them (medium to Flash and from Gemini
-// 4, high to a Gemini 3 Pro, which took low and high only), and nothing
-// above high. Minimal is kept for a Gemini that may have it; one that
-// hasn't turns it away by name and is asked again at its lowest
-// (geminiRefusedLevel).
-func geminiLevelFor(model, effort string) string {
-	return geminiLevelForEfforts(model, effort, nil)
 }
 
 // geminiLevelForEfforts fits effort using the provider's levels when known,

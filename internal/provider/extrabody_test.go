@@ -139,12 +139,6 @@ func TestWithExtraBody(t *testing.T) {
 			t.Errorf("%q became %q", b, got)
 		}
 	}
-	// a signed-in account's body is the agent's own
-	acct := p
-	acct.Account = &Account{}
-	if got := string(acct.WithExtraBody([]byte(`{"model":"m"}`), Conversation{Session: "S"})); got != `{"model":"m"}` {
-		t.Errorf("account body %s", got)
-	}
 	// none set: the body's bytes as they were
 	if got := string((Provider{}).WithExtraBody([]byte(`{"b":1, "a":2}`), Conversation{Session: "S"})); got != `{"b":1, "a":2}` {
 		t.Errorf("unchanged body %s", got)

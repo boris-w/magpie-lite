@@ -24,43 +24,13 @@ package gateway
 // another member answers meanwhile.
 
 import (
-	"net/http"
 	"slices"
-
-	"github.com/yetone/magpie/internal/lazyre"
 )
-
-// noReplyErr is net/http's error for a request that got no reply, as
-// magpie writes it in its own 502 (nameOnce): the method, the URL magpie
-// dialled, quoted, and why (url.Error). Read in a JSON body too, its
-// quotes escaped (unansweredWords is the same shape, for any why). A
-// relay's own 502 names the URL it dialled behind it
-// with some words of its own first ("do request failed: Post …"), which
-// a key's provider may send; only an account's is read (unreached).
-var noReplyErr = lazyre.New(`(?:^|[\s:"])(?:Get|Post|Put|Patch|Delete|Head|Options) \\?"[a-z]+://[^"\\\s]+\\?": ([^\n]*)`)
-
-// linkBroke is why a request got no reply when the connection itself
-// failed, in Go's words or Bun's (a plugin's fetch): it broke off (EOF,
-// reset, closed), or was never made (refused, no route, a name that
-// didn't resolve, a TLS handshake that failed or timed out). A reply slow
-// to come (a header wait, a deadline) is not among them: the vendor was
-// reached, and may be slow for the account.
-var linkBroke = lazyre.New(`(?i)^EOF\b|unexpected EOF|dial (tcp|udp)|connectex|wsarecv|wsasend|i/o timeout|TLS handshake timeout|\btls: |connection (was )?(reset|refused|aborted|closed)|forcibly closed|broken pipe|no such host|network is unreachable|no route to host|server closed idle connection|http2: (client connection lost|client connection force closed|server sent GOAWAY)|Unable to connect|socket connection was closed|ConnectionRefused|ConnectionClosed|FailedToOpenSocket|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ECONNABORTED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|EPIPE`)
-
-// noReply says body, a 502 magpie wrote, is a request that got no reply
-// because the connection failed (noReplyErr, linkBroke).
-func noReply(status int, body []byte) bool {
-	if status != http.StatusBadGateway {
-		return false
-	}
-	m := noReplyErr.FindSubmatch(wordsOf(body))
-	return m != nil && linkBroke.Match(m[1])
-}
 
 // unreached says c, a subscription account, failed with no reply from its
 // vendor's host (noReply): the way there failed, not the account.
 func unreached(c candidate, status int, body []byte) bool {
-	return c.p.Account != nil && noReply(status, body)
+	return false
 }
 
 // wayOf is the way c's request goes: its provider (one host for all its
@@ -73,9 +43,7 @@ func wayOf(c candidate) string {
 func offRoute(left []candidate, route string) []candidate {
 	var out []candidate
 	for _, x := range left {
-		if x.p.Account != nil && wayOf(x) == route {
-			continue
-		}
+
 		out = append(out, x)
 	}
 	return out
@@ -88,9 +56,7 @@ func offRouteWeighed(left []candidate, w []Weighed, route string) ([]candidate, 
 	var out []candidate
 	var outW []Weighed
 	for k, x := range left {
-		if x.p.Account != nil && wayOf(x) == route {
-			continue
-		}
+
 		out = append(out, x)
 		if paired {
 			outW = append(outW, w[k])
@@ -104,5 +70,5 @@ func offRouteWeighed(left []candidate, w []Weighed, route string) ([]candidate, 
 
 // offRouteBusy is busy without the accounts that go route's way.
 func offRouteBusy(busy []busyTry, route string) []busyTry {
-	return slices.DeleteFunc(busy, func(b busyTry) bool { return b.c.p.Account != nil && wayOf(b.c) == route })
+	return slices.DeleteFunc(busy, func(b busyTry) bool { return false })
 }

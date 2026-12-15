@@ -32,29 +32,15 @@ var keyModelRoutes = map[string]bool{
 	"GET /v1/magpie/quotas": true, "GET /v1/magpie/quotas/history": true, "GET " + AccountsPath: true,
 	mgmtAuthFilesPattern: true, mgmtAPICallPattern: true, mgmtPattern: true,
 	"GET " + provider.RemoteCardsPath: true, "POST " + provider.RemoteRefreshPath: true,
-	"POST " + provider.RemoteCodexResetPath: true, "GET " + provider.RemoteAgentModelsPath: true, "POST " + AgentConfigPath: true,
 	"GET /v1/magpie/route": true, "GET " + StatuslinePath: true, "POST " + StatuslinePath: true,
 	"GET /v1/magpie/trace": true, "GET " + routeSnapshotPath: true, "GET " + routeEventsPath: true,
-	"GET " + ChatPagePath + "/models":                     true,
-	"POST " + ChatPagePath + "/anthropic/v1/messages":     true,
-	"POST " + ChatPagePath + "/anthropic/v1/files":        true,
-	"DELETE " + ChatPagePath + "/anthropic/v1/files/{id}": true,
-	"POST " + ChatPagePath + "/v1/tools/asr":              true,
-	"POST " + ChatPagePath + "/v1/tools/tts":              true,
-
-	// an artifact page's own calls on a model: sample, speech, dictation,
-	// and a comment sent to its agent
-	"POST " + ArtifactPagePath + "{ref}/_api/dictation": true,
-	"POST " + ArtifactPagePath + "{ref}/_api/tts":       true,
-	"POST " + ArtifactPagePath + "{ref}/_api/comments":  true,
-	"POST " + ArtifactPagePath + "{ref}/_api/sample":    true,
 
 	"POST /v1/chat/completions": true, "POST /chat/completions": true,
 	"POST /v1/responses": true, "POST /responses": true, "GET /v1/responses": true, "GET /responses": true,
 	"POST /v1/responses/compact": true, "POST /responses/compact": true,
 	"POST /v1/messages": true, "POST /messages": true, "POST /v1/systemone": true,
-	"POST /v1" + AlphaSearchPath: true, "POST " + AlphaSearchPath: true, "POST /v1/messages/count_tokens": true,
-	"POST /v1/images/generations": true, "POST /images/generations": true, "POST /v1/images/edits": true, "POST /images/edits": true,
+	"POST /v1/messages/count_tokens": true,
+	"POST /v1/images/generations":    true, "POST /images/generations": true, "POST /v1/images/edits": true, "POST /images/edits": true,
 	"POST /v1/embeddings": true, "POST /embeddings": true, "POST /v1/rerank": true, "POST /rerank": true,
 	"POST /v1/decisions": true, "POST /decisions": true,
 	"POST /v1/audio/transcriptions": true, "POST /audio/transcriptions": true,
@@ -66,8 +52,7 @@ var keyModelRoutes = map[string]bool{
 	"POST " + NativePath + "{provider}/{path...}": true, "GET " + NativePath + "{provider}/{path...}": true,
 	"DELETE " + NativePath + "{provider}/{path...}": true, "PUT " + NativePath + "{provider}/{path...}": true,
 	"PATCH " + NativePath + "{provider}/{path...}": true,
-	CodexPath + "/": true, "GET " + CodexCatalogPath: true,
-	"GET /v1beta/models": true, "POST /v1beta/models/{call...}": true, "POST " + interactionsPath: true,
+	"GET /v1beta/models":                           true, "POST /v1beta/models/{call...}": true, "POST " + interactionsPath: true,
 }
 
 // keyMCPRoutes are the routes that reach an MCP server: the hub, the
@@ -75,12 +60,7 @@ var keyModelRoutes = map[string]bool{
 // they made, and the list of magpie's own.
 var keyMCPRoutes = map[string]bool{
 	"/mcp/{name}": true, "/mcp/run/{name}": true,
-	SearchMCPPath: true, VisionMCPPath: true, ImageMCPPath: true, ImageMCPFiles + "{name}": true,
-	BrowserMCPPath: true, MemoryMCPPath: true, SessionsMCPPath: true, SettingsMCPPath: true, MailboxMCPPath: true, ArtifactsMCPPath: true,
-	ToolsMCPPath: true, ToolsMCPOne + "{plugin}": true,
 	HubMCPPath + "{agent}": true, HubMCPAll: true,
-	"GET " + OwnMCPPath:                           true,
-	"POST " + ArtifactPagePath + "{ref}/_api/mcp": true,
 }
 
 // KeyNoModelsCode is the error code a key for MCP servers only is refused

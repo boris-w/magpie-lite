@@ -42,14 +42,6 @@ func EffortGroup(p Provider, model, by string) (Group, []Member) {
 	return g, []Member{{ID: ref, Path: []string{ref}, Provider: p, Model: model}}
 }
 
-// SetModelEffortBy has by pick provider/model's reasoning for each turn: a
-// decision model ("provider/model") or a routing group ("group/<id>"),
-// as a routing group's classifier is named; "" leaves it to the agent.
-func SetModelEffortBy(ref, by string) error {
-	_, err := setModelEffortBy(ref, by)
-	return err
-}
-
 // mapEffortDeciders names each model's decision model by what to gives
 // for it, as a routing group's classifier is named again when the model
 // or group it names is (a provider renamed or folded, a model's id, a

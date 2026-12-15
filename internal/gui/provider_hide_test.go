@@ -33,7 +33,6 @@ func TestHideWordsAreTheUsersOwn(t *testing.T) {
 		// a Docker service's name is a word, not an address (chen in #help)
 		{"a server by its Docker service name", provider.Provider{ID: "oc", Name: "OC", Chat: "http://opencode:4000/v1", Anthropic: "http://new-api/v1"},
 			[]string{"http://opencode:4000/v1", "opencode:4000", "http://new-api/v1"}},
-		{"a sign-in's provider", provider.Provider{ID: "codex", Name: "Codex · alice", Account: &provider.Account{}}, nil},
 	}
 	for _, c := range cases {
 		if got := hideWords(c.p); !slices.Equal(got, c.want) {

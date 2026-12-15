@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -49,7 +50,7 @@ func newVendorAPI(t *testing.T) *vendorAPI {
 		w.Header().Set("X-Vendor", "yes")
 		w.Header().Set("Set-Cookie", "vendor=1")
 		w.WriteHeader(201)
-		io.WriteString(w, `{"echo":`+strconvQuote(string(body))+`}`)
+		io.WriteString(w, `{"echo":`+strconv.Quote(string(body))+`}`)
 	}))
 	t.Cleanup(v.Close)
 	return v
@@ -241,7 +242,6 @@ func TestNativeAnyRefusals(t *testing.T) {
 	}{
 		{provider.Provider{ID: "a", Key: "k", Chat: "https://x/v1"}, true},
 		{provider.Provider{ID: "a", Chat: "https://x/v1"}, false},
-		{provider.Provider{ID: "a", Key: "k", Chat: "https://x/v1", Account: &provider.Account{}}, false},
 	} {
 		if got := nativeKeyed(c.p); got != c.want {
 			t.Errorf("nativeKeyed(%+v) = %v", c.p, got)

@@ -6,48 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/yetone/magpie/internal/plugin"
 )
-
-// A window's runsOutAt reached QuotaWindow, and the card /v1/magpie/quotas
-// and magpie quota --json tell is made of QuotaSpan: quotaReport built each
-// span field by field without it, so a WorkBuddy account's credits, which
-// end package by package (a free account's with no reset at all), said
-// nothing there of when they go (#3762, MYCF711).
-func TestCreditsRunningOutReachTheQuotaReport(t *testing.T) {
-	now := time.Date(2026, 10, 26, 22, 0, 0, 0, time.UTC)
-	at := time.Date(2026, 10, 30, 17, 34, 42, 0, time.UTC)
-	// the plugin's window as workbuddy 0.1.35 answers for a free account:
-	// no resetsAt, the soonest package's end in runsOutAt
-	used := 100 * 282 / 3400.0
-	u := plugin.Usage{Plan: "Free plan", Windows: []plugin.UsageWindow{{Name: "Credits", Used: &used,
-		Display: "282 / 3400", Amount: 282, Limit: 3400, Unit: "credits", RunsOutAt: "2026-10-30T17:34:42.000Z", RunsOut: 18.44}}}
-	q := quotaOfPlugin(SubscriptionQuota{Kind: "subscription", Provider: "workbuddy", User: "133****0660"}, u)
-
-	got := quotaReport([]SubscriptionQuota{q}, nil, nil, now)
-	if len(got) != 1 || len(got[0].Windows) != 1 {
-		t.Fatalf("cards: %+v", got)
-	}
-	b, err := json.Marshal(got[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	var back struct {
-		Windows []map[string]any `json:"windows"`
-	}
-	if err := json.Unmarshal(b, &back); err != nil {
-		t.Fatal(err)
-	}
-	w := back.Windows[0]
-	if w["runsOutAt"] != at.Format(time.RFC3339) || w["runsOut"] != 18.44 {
-		t.Fatalf("the window's end isn't told: %s", b)
-	}
-	// a window with no reset says none, rather than taking the end for one
-	if _, ok := w["resetsAt"]; ok {
-		t.Fatalf("resetsAt made up: %s", b)
-	}
-}
 
 // Every field of a window that is sent as JSON is carried onto the span the
 // report tells, or is named here as left out on purpose: a field added to

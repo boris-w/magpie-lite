@@ -34,9 +34,6 @@ const (
 // plugins marketplace (the Library's Claude plugins market).
 var listRepos = []string{"magpie-community/plugins", "anthropics/claude-plugins-official"}
 
-// NPMMirror is npm's registry in China, npmmirror.
-const NPMMirror = npmMirror
-
 // China is whether the Plugins page's 「国内镜像」 switch is on
 // (settings.ChinaMirror); a var for tests.
 var China = func() bool { return settings.Shared().ChinaMirror }
@@ -74,15 +71,6 @@ func chinaFirst(raw string) string {
 		}
 	}
 	return ""
-}
-
-// ChinaFirst is the mirror in China the 「国内镜像」 switch asks before raw,
-// "" with the switch off or when no mirror serves raw.
-func ChinaFirst(raw string) string {
-	if !China() {
-		return ""
-	}
-	return chinaFirst(raw)
 }
 
 // modelMirror is hf-mirror's copy of one of the local masking models'
@@ -239,16 +227,6 @@ func mirrorable(req *http.Request) bool {
 // whose checksum must come from the same trusted place as the file itself.
 func DoOfficial(c *http.Client, req *http.Request) (*http.Response, error) {
 	return do(c, req, []string{req.URL.String()})
-}
-
-// DoFaithful sends req to its official address, after its mirror in China
-// when the 「国内镜像」 switch is on, but never to a fallback mirror: for a
-// file nothing checks, which only a copy of the very file may stand in for.
-func DoFaithful(c *http.Client, req *http.Request) (*http.Response, error) {
-	if !mirrorable(req) && !bare(req) {
-		return DoOfficial(c, req)
-	}
-	return do(c, req, faithful(req.URL.String()))
 }
 
 func do(c *http.Client, req *http.Request, urls []string) (*http.Response, error) {

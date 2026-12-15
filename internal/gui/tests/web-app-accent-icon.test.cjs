@@ -36,7 +36,6 @@ function serve(st, log) {
     if (url.pathname === "/api/appearance/css") return json({ css: st.accent ? LOOK[st.accent] : "", key: (st.accent || "") + ",", mark: markOf(st.accent) });
     if (url.pathname === "/api/providers") return json({ providers: [], presets: [], excluded: [], gateway: { running: true, window: true, url: "http://127.0.0.1:3999" } });
     if (url.pathname === "/api/groups") return json({ models: [], groups: [], pools: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/usage/quotas") return json([]);
     if (url.pathname.startsWith("/api/")) return json({});
     if (url.pathname.startsWith("/icons/")) log.push(url.pathname + url.search);

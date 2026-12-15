@@ -46,27 +46,6 @@ func TestVSCodeAgentHostIsCodex(t *testing.T) {
 	}
 }
 
-// One of Codex's own models asked from the Agents window on Codex's
-// magpie provider, which no account in magpie serves, goes on Codex's own
-// sign-in as the Codex CLI's does (TestCodexOwnModelOnMagpieThreadGoesOnSignIn),
-// not 404 "magpie knows no model" (justruman on Discord: 7 of 23 calls
-// failed).
-func TestVSCodeAgentHostOwnModelGoesOnSignIn(t *testing.T) {
-	_, models := codexOwnOffMagpieSetup(t, false)
-	req := codexOnMagpieRequest("127.0.0.1:51000")
-	for k, v := range vscodeAgentHostHeader() {
-		req.Header[k] = v
-	}
-	rec := httptest.NewRecorder()
-	New().Handler().ServeHTTP(rec, req)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "pong") {
-		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
-	}
-	if len(*models) != 1 || (*models)[0] != "gpt-6.1-sol" {
-		t.Fatalf("backend asked for %v", *models)
-	}
-}
-
 // Its headers go on to a keyed relay as Codex's do, but a test asked as
 // Codex still asks as Codex itself: the agent host's name is no Codex
 // official client a Codex-only relay lets in.

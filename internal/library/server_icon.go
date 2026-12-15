@@ -19,7 +19,6 @@ import (
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 
-	"github.com/yetone/magpie/internal/artifact"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -94,7 +93,7 @@ func ownIconPicture(b []byte) ([]byte, string, error) {
 		if len(b) > maxServerIconSVG {
 			return nil, "", fmt.Errorf("the SVG is over %d KB; pick a smaller one", maxServerIconSVG>>10)
 		}
-		out, err := artifact.SanitizeSVG(b)
+		out, err := sanitizeSVG(b)
 		if err != nil {
 			return nil, "", fmt.Errorf("the SVG can't be used: %w", err)
 		}
@@ -218,7 +217,7 @@ func pruneServerIcons(l *Library) {
 		return
 	}
 	var used []string
-	for _, s := range append(slices.Clone(l.MCP), l.Away...) {
+	for _, s := range l.MCP {
 		if s.OwnIcon != "" {
 			used = append(used, s.OwnIcon)
 		}

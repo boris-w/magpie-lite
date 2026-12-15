@@ -54,7 +54,6 @@ func TestTencentPlanRegion(t *testing.T) {
 		{Provider{Chat: "https://api.lkeap.cloud.tencent.com/plan/v3"}, ""},
 		{Provider{Chat: "https://relay.example.com/plan/v3"}, ""},
 		{Provider{Chat: "https://tokenhub.tencentmaas.com/planx/v3"}, ""},
-		{Provider{Chat: "https://tokenhub.tencentmaas.com/plan/v3", Account: &Account{}}, ""},
 	} {
 		region, ok := tencentPlanRegion(c.p)
 		if region != c.region || ok != (c.region != "") || TakesTencentAccessKey(c.p) != ok {

@@ -21,40 +21,6 @@ const videoData = "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDE="
 // the words, sent to the MiniMax plugin as one JSON body.
 const reporterVideoBody = `{"model":"m1","max_tokens":256,"messages":[{"role":"user","content":[{"type":"video","source":{"type":"base64","media_type":"video/mp4","data":"` + videoData + `"}},{"type":"text","text":"用一句话描述这段视频画面。"}]}]}`
 
-// A Messages video block reaches a plugin, which is always sent a
-// translated request (Account.Stream): before, the block had no case in
-// the parser and was left out, so MiniMax answered 200 for the words
-// alone and the model said it saw no video (#6135).
-func TestPluginGetsTheVideoBlock(t *testing.T) {
-	f, up := pluginFake(t)
-	code, msg, _, asked := pluginTranslate(t, f, up, reporterVideoBody)
-	if code != 200 {
-		t.Fatalf("%d: %s", code, msg)
-	}
-	var wire struct {
-		Messages []struct {
-			Content []struct {
-				Type   string `json:"type"`
-				Text   string `json:"text"`
-				Source *struct {
-					Type      string `json:"type"`
-					MediaType string `json:"media_type"`
-					Data      string `json:"data"`
-				} `json:"source"`
-			} `json:"content"`
-		} `json:"messages"`
-	}
-	if err := json.Unmarshal(asked, &wire); err != nil || len(wire.Messages) != 1 {
-		t.Fatalf("asked %s (%v)", asked, err)
-	}
-	c := wire.Messages[0].Content
-	if len(c) != 2 || c[0].Type != "video" || c[0].Source == nil || c[0].Source.Type != "base64" ||
-		c[0].Source.MediaType != "video/mp4" || c[0].Source.Data != videoData ||
-		c[1].Type != "text" || c[1].Text != "用一句话描述这段视频画面。" {
-		t.Fatalf("the video didn't reach the plugin as the client gave it: %s", asked)
-	}
-}
-
 type videoUpstream struct {
 	mu     sync.Mutex
 	bodies []string

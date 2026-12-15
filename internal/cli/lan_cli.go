@@ -6,7 +6,6 @@ import (
 	"os"
 
 	"github.com/yetone/magpie/internal/access"
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/settings"
@@ -84,15 +83,12 @@ func localKeyCmd(args []string) error {
 	if len(args) == 1 {
 		switch args[0] {
 		case "on", "off":
-			rekeyed, err := agent.SetKeyHere(args[0] == "on")
+			rekeyed, err := library.SetKeyHere(args[0] == "on")
 			if err != nil {
 				return err
 			}
-			if err := library.KeyHereChanged(); err != nil {
-				rekeyed = errors.Join(rekeyed, err)
-			}
 			if rekeyed != nil {
-				fmt.Fprintf(os.Stderr, "some agents couldn't be given the key: %v; connect them again from magpie\n", rekeyed)
+				fmt.Fprintf(os.Stderr, "could not update all managed MCP connections: %v\n", rekeyed)
 			}
 		case "status":
 		default:

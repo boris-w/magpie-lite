@@ -158,7 +158,7 @@ func Isolate() (string, error) {
 			return "", err
 		}
 	}
-	for _, k := range append(slices.Clone(agentenv.Vars), agentenv.ClaudeProviders...) {
+	for _, k := range agentenv.Vars {
 		if err := os.Unsetenv(k); err != nil {
 			return "", err
 		}
@@ -201,9 +201,7 @@ func checkChild(home string) error {
 	}
 	vars := append([]string{}, folderVars...)
 	for _, k := range agentenv.Vars {
-		if !agentenv.NotPaths[k] {
-			vars = append(vars, k)
-		}
+		vars = append(vars, k)
 	}
 	for _, k := range vars {
 		if v := os.Getenv(k); v != "" && !within(v, tmp) {

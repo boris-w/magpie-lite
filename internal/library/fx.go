@@ -13,40 +13,10 @@ package library
 // older fx is given none.
 
 import (
-	"encoding/json"
 	"errors"
 	"net/url"
-	"os"
 	"strings"
-
-	"github.com/yetone/magpie/internal/agent"
 )
-
-// fxMCPSince is the first fx that reads each entry of mcp.json on its
-// own: an older one reads none of the file when one entry is refused.
-const fxMCPSince = "0.0.15"
-
-// fxVersionOf is the version of the fx a is, "" when not known. A var so
-// tests can set it.
-var fxVersionOf = func(a *agent.Agent) string { return agent.FxVersion(a) }
-
-// fxMCPKey is the object magpie keeps fx's servers under in path: "mcp"
-// when the file has it, which fx then reads alone, else "" for
-// mcpServers, the key fx's own add writes to a new file.
-func fxMCPKey(path string) string {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	var top map[string]json.RawMessage
-	if json.Unmarshal(b, &top) != nil {
-		return ""
-	}
-	if _, ok := top["mcp"]; ok {
-		return "mcp"
-	}
-	return ""
-}
 
 // fxURLOK is whether fx connects to the url (http_config.zig
 // validateEndpoint): https, or http to 127.0.0.1, localhost or [::1],

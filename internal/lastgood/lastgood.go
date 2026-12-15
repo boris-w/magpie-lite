@@ -313,10 +313,6 @@ func note(path, why string) {
 	log.Printf("%s can't be read (%s); what it held at %s is used, from %s", n.File, why, n.Bak.Local().Format("2006-01-02 15:04:05"), filepath.Base(Bak(path)))
 }
 
-// Noted records a recovery another process made (the plugin host's of
-// plugin-auth.json).
-func Noted(path, why string) { note(path, why) }
-
 // Recovered are the files read back from their last good generation since
 // magpie started, for the GUI to tell the user.
 func Recovered() []Note {

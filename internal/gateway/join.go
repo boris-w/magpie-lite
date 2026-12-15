@@ -79,13 +79,6 @@ func tooManyJoins() (over bool, retry time.Duration) {
 	return true, time.Duration((1 - t.tokens) * float64(joinRefill))
 }
 
-func resetJoinThrottle() {
-	t := &joinThrottle
-	t.Lock()
-	t.tokens, t.last, t.now = joinBurst, time.Time{}, time.Now
-	t.Unlock()
-}
-
 // joinPage serves the key page, which reads from its address that it is
 // the join page.
 func (s *Server) joinPage(w http.ResponseWriter, r *http.Request) { s.keyPage(w, r) }

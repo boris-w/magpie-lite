@@ -1,11 +1,8 @@
 package provider
 
 import (
-	"context"
 	"fmt"
-	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -45,40 +42,5 @@ func TestRemoteMagpieOtherAddressesSaved(t *testing.T) {
 	}
 	if q := normalize(Provider{ID: "openrouter", Preset: "openrouter", Key: "sk-or", Addresses: []string{"http://10.0.0.1"}}); q.Addresses != nil {
 		t.Errorf("a preset kept %q", q.Addresses)
-	}
-}
-
-// What is asked of a Remote magpie (here its cards) is asked at the
-// address that takes the connection: its own is on a network this
-// computer isn't on (the fake dial refuses every address but loopback).
-func TestRemoteMagpieAskedAtAnotherAddress(t *testing.T) {
-	peer := &fakePeer{cards: []SubscriptionQuota{{Provider: "codex", Name: "Codex", Kind: "subscription", Windows: []QuotaWindow{{Name: "5h", Used: 40}}}}}
-	azureHome(t)
-	dialed := dialsOut(t)
-	srv := httptest.NewServer(peer)
-	t.Cleanup(srv.Close)
-	if err := Save(Provider{ID: "office", Name: "Office", Preset: RemoteMagpiePreset, Key: "sk-magpie-office", Chat: "http://192.168.77.5:3425", Addresses: []string{srv.URL}}); err != nil {
-		t.Fatal(err)
-	}
-	ForgetRemoteCardsForTest()
-	t.Cleanup(ForgetRemoteCardsForTest)
-	subs, _, _ := quotas(context.Background())
-	var found bool
-	for _, q := range subs {
-		found = found || q.Provider == "office/codex"
-	}
-	if !found || peer.gets != 1 {
-		t.Fatalf("cards %+v, the other address asked %d times", subs, peer.gets)
-	}
-	// its own address was tried (by each request then under way), and
-	// the next look goes to the one that answered
-	before := dialed()
-	if len(before) == 0 || !strings.HasPrefix(before[0], "192.168.77.5") {
-		t.Fatalf("dialled %q; want its own address tried first", before)
-	}
-	ForgetRemoteCardsForTest()
-	quotas(context.Background())
-	if d := dialed(); len(d) != len(before) || peer.gets != 2 {
-		t.Errorf("dialled %q after %q, the other address asked %d times; want it asked at once", d, before, peer.gets)
 	}
 }

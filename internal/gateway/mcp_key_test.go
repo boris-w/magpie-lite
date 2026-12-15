@@ -11,7 +11,6 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/mcpauth/mcpauthtest"
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // keyHeldToMCP is a gateway key (and its secret) held to the MCP servers
@@ -23,89 +22,6 @@ func keyHeldToMCP(t *testing.T, name string, mcp ...string) string {
 		t.Fatal(err)
 	}
 	return secrets[0]
-}
-
-// A key held to some MCP servers and tools (wakaka on Discord) is held on
-// magpie's own servers: a server it isn't given answers 403, a server it
-// is given some tools of lists those alone and refuses a call of another
-// before it runs, and OwnMCPPath leaves the others out. A key held to
-// nothing, and a request with no key, see every tool as before.
-func TestKeyMCPOwnServer(t *testing.T) {
-	fresh(t)
-	t.Setenv("MAGPIE_ADDR", "")
-	t.Setenv("MAGPIE_PUBLIC_URL", "")
-	apis := newSearchAPIs(t)
-	if err := provider.SetSearchAPI(apis.api("tavily", "tvly-k")); err != nil {
-		t.Fatal(err)
-	}
-	s := New()
-	h := lanGuard(s.Handler())
-	fetchOnly := keyHeldToMCP(t, "Fetch", "magpie-web-search/web_fetch")
-	other := keyHeldToMCP(t, "Other", "github")
-	free := keyHeldToMCP(t, "Free")
-	auth := func(secret string) []string { return []string{"Authorization", "Bearer " + secret} }
-
-	if got := listedNames(t, readMCP(t, mcpPost(h, here, toolsList, auth(fetchOnly)...))); !slices.Equal(got, []string{fetchMCPTool}) {
-		t.Fatalf("a key given web_fetch alone lists %v", got)
-	}
-	m := readMCP(t, mcpPost(h, here, mcpSearchCall, auth(fetchOnly)...))
-	if m.Error == nil || m.Error.Code != -32602 || !strings.Contains(m.Error.Message, `"Fetch" may not use the tool web_search`) {
-		t.Fatalf("a call of web_search: %+v", m)
-	}
-	// in a batch, the refused call is refused alone
-	w := mcpPost(h, here, `[`+toolsList+`,`+mcpSearchCall+`]`, auth(fetchOnly)...)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"web_fetch"`) || strings.Contains(w.Body.String(), `"name":"web_search"`) || !strings.Contains(w.Body.String(), "may not use the tool web_search") {
-		t.Fatalf("a batch: %d %s", w.Code, w.Body)
-	}
-	if w := mcpPost(h, here, mcpSearchCall, auth(other)...); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "may not use the MCP server magpie-web-search") {
-		t.Fatalf("a key not given the server: %d %s", w.Code, w.Body)
-	}
-	if len(apis.asked) != 0 {
-		t.Fatalf("searched for a refused call: %q", apis.asked)
-	}
-	for _, hdr := range [][]string{auth(free), nil} {
-		if got := listedNames(t, readMCP(t, mcpPost(h, here, toolsList, hdr...))); !slices.Equal(got, []string{searchMCPTool, fetchMCPTool}) {
-			t.Fatalf("%v lists %v", hdr, got)
-		}
-	}
-	if m := readMCP(t, mcpPost(h, here, mcpSearchCall, auth(free)...)); m.Error != nil || m.Result.IsError {
-		t.Fatalf("a key held to nothing: %+v", m)
-	}
-
-	own := func(hdr ...string) []string {
-		r := httptest.NewRequest("GET", OwnMCPPath, nil)
-		r.RemoteAddr = here
-		for i := 0; i+1 < len(hdr); i += 2 {
-			r.Header.Set(hdr[i], hdr[i+1])
-		}
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, r)
-		var got struct{ Servers []OwnMCP }
-		json.Unmarshal(w.Body.Bytes(), &got)
-		var names []string
-		for _, o := range got.Servers {
-			names = append(names, o.Name)
-		}
-		return names
-	}
-	if got := own(auth(other)...); slices.Contains(got, "magpie-web-search") {
-		t.Errorf("a key not given web search is told of it: %v", got)
-	}
-	if got := own(auth(fetchOnly)...); !slices.Contains(got, "magpie-web-search") {
-		t.Errorf("a key given web_fetch isn't told of its server: %v", got)
-	}
-	if got := own(); !slices.Contains(got, "magpie-web-search") {
-		t.Errorf("no key: %v", got)
-	}
-
-	r := httptest.NewRequest("GET", "/v1/magpie/limit", nil)
-	r.RemoteAddr = here
-	r.Header.Set("Authorization", "Bearer "+fetchOnly)
-	lw := httptest.NewRecorder()
-	h.ServeHTTP(lw, r)
-	if !strings.Contains(lw.Body.String(), `"mcp":["magpie-web-search/web_fetch"]`) {
-		t.Errorf("the key isn't told its MCP list: %s", lw.Body)
-	}
 }
 
 // Through the hub, a key is given the tools of the Library's servers it

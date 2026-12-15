@@ -285,7 +285,7 @@ func TestLoopGuardLeavesOrdinaryRepliesAlone(t *testing.T) {
 	var texts = map[string]string{}
 	for _, f := range []string{
 		"internal/gateway/gateway.go", "internal/gateway/fallback.go", "internal/gateway/anthropic.go",
-		"internal/gui/assets/app.js", "internal/gui/assets/i18n.js", "internal/gui/assets/app.css", "internal/gui/assets/plugins/routing/client.js", "internal/gui/assets/plugins/sessions/client.js", "internal/gui/assets/index.html",
+		"internal/gui/assets/app.js", "internal/gui/assets/i18n.js", "internal/gui/assets/app.css", "internal/gui/assets/plugins/routing/client.js", "internal/gui/assets/plugins/library/client.js", "internal/gui/assets/index.html",
 		"docs/code-standards.md", "LESSONS.md", "docs/subsystems/gateway-routing.md", "docs/subsystems/providers-accounts.md",
 		"go.sum",
 	} {
@@ -565,27 +565,6 @@ func loopLines(got string) int {
 		n += strings.Count(got, `"`+l+`\n\n"`)
 	}
 	return n
-}
-
-// The reporter's route (#1359): WorkBuddy's DeepSeek v4.1 flash at max
-// effort, from dsh and Pi. A WorkBuddy subscription is served by the
-// community plugin's fetch in the plugin host (AGENTS.md, "Which code
-// actually runs"); the loop is cut on every protocol, and the plugin's
-// request to WorkBuddy is let go.
-func TestLoopEndsWorkBuddysReply(t *testing.T) {
-	const model = "deepseek-v4-pro" // the fake plugin's DeepSeek
-	for _, x := range loopAsks {
-		t.Run(x.name, func(t *testing.T) {
-			v := &loopingVendor{letGo: make(chan bool, 4)}
-			t.Setenv("FAKE_DEEPSEEK", "1")
-			id := besideFake(t, "workbuddy", v)
-			gw := httptest.NewServer(New().Handler())
-			t.Cleanup(gw.Close)
-			path := strings.Replace(x.path, "ds/deepseek-v4-max", id+"/"+model, 1)
-			body := strings.Replace(x.body, `"model":"ds/deepseek-v4-max"`, `"model":"`+id+"/"+model+`","reasoning_effort":"max"`, 1)
-			loopCut(t, v, askStream(t, gw.URL+path, body), x.done, x.failed, id, x.asks)
-		})
-	}
 }
 
 // A reply whose reasoning loops before it says anything is asked again

@@ -156,12 +156,6 @@ func (m *memberWriter) setMember(id, wire string) {
 	m.mu.Unlock()
 }
 
-func (m *memberWriter) memberID() string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.member
-}
-
 // target is the name the reply's model says, "" for the vendor's own:
 // the member's id, or the model asked for unless the try went out
 // under that very name.
@@ -378,27 +372,6 @@ func lineData(line []byte) (at, end int, ok bool) {
 		return 0, 0, false
 	}
 	return at, end, true
-}
-
-// memberLine is an event stream's line with the member's id for the
-// model its data names.
-func memberLine(line []byte, id string) []byte {
-	return memberLineAt(line, id, memberPaths)
-}
-
-// memberLineAt is memberLine for the paths a protocol's events have.
-func memberLineAt(line []byte, id string, paths []string) []byte {
-	at, end, ok := lineData(line)
-	if !ok {
-		return line
-	}
-	var buf [4]modelSpan
-	spans := modelSpans(line[at:end], id, paths, buf[:0])
-	if len(spans) == 0 {
-		return line
-	}
-	out := appendModelSpans(append(make([]byte, 0, len(line)+len(id)+8), line[:at]...), line[at:end], id, spans)
-	return append(out, line[end:]...)
 }
 
 // memberPaths are where each API's reply names its model: Chat's and a

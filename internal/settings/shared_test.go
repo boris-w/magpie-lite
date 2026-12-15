@@ -21,48 +21,21 @@ func writeRaw(t *testing.T, b string) {
 	os.Chtimes(Path(), at, at)
 }
 
-// A gateway request asks for the settings a dozen times over; parsing
-// settings.json for each was ~800 MB a 10-minute profile. An unchanged
-// file is parsed once, by Load and by Shared, and a change is read.
-func TestUnchangedSettingsParsedOnce(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	writeRaw(t, `{"proxy":"direct","modelImages":{"a/m":true},"redactWords":["x"]}`)
-	Load()
-	n := Parses()
-	for range 100 {
-		if Load().Proxy != "direct" || Shared().Proxy != "direct" {
-			t.Fatal("read the wrong settings")
-		}
-		LoadChecked()
-	}
-	if got := Parses() - n; got != 0 {
-		t.Fatalf("an unchanged settings.json was parsed %d more times in 300 reads", got)
-	}
-	writeRaw(t, `{"proxy":"http://127.0.0.1:7890"}`)
-	if Load().Proxy != "http://127.0.0.1:7890" || Shared().Proxy != "http://127.0.0.1:7890" {
-		t.Fatalf("a change is not read: %q %q", Load().Proxy, Shared().Proxy)
-	}
-	if Shared().ModelImages != nil {
-		t.Fatal("the old file's settings are still shared")
-	}
-}
-
 // What Load gives is the caller's to change: a write into its maps or
 // slices reaches neither the next Load nor Shared.
 func TestLoadIsTheCallersOwn(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	writeRaw(t, `{"modelImages":{"a/m":true},"pickedModels":{"codex":["a/m"]},"redactWords":["x"],"refusalRetries":2,"otel":{"headers":{"k":"v"}}}`)
+	writeRaw(t, `{"modelImages":{"a/m":true},"pickedModels":{"codex":["a/m"]},"redactWords":["x"],"refusalRetries":2}`)
 	s := Load()
 	s.ModelImages["a/m"] = false
 	s.ModelImages["b/m"] = true
 	s.PickedModels["codex"][0] = "changed"
 	s.RedactWords[0] = "changed"
 	*s.RefusalRetries = 9
-	s.OTel.Headers["k"] = "changed"
 	for name, got := range map[string]Settings{"Load": Load(), "Shared": Shared()} {
 		if !got.ModelImages["a/m"] || len(got.ModelImages) != 1 || got.PickedModels["codex"][0] != "a/m" ||
-			got.RedactWords[0] != "x" || *got.RefusalRetries != 2 || got.OTel.Headers["k"] != "v" {
-			t.Errorf("%s after a caller changed Load's: %+v %+v %v %d %v", name, got.ModelImages, got.PickedModels, got.RedactWords, *got.RefusalRetries, got.OTel.Headers)
+			got.RedactWords[0] != "x" || *got.RefusalRetries != 2 {
+			t.Errorf("%s after a caller changed Load's: %+v %+v %v %d", name, got.ModelImages, got.PickedModels, got.RedactWords, *got.RefusalRetries)
 		}
 	}
 }
@@ -71,11 +44,10 @@ func TestLoadIsTheCallersOwn(t *testing.T) {
 // gets a new array and leaves the next caller's alone.
 func TestSharedAppendReallocates(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	writeRaw(t, `{"fetchPrivate":["10.0.0.1","10.0.0.2","10.0.0.3"],"codexWarmAts":["7:00","6:00"]}`)
+	writeRaw(t, `{"fetchPrivate":["10.0.0.1","10.0.0.2","10.0.0.3"]}`)
 	a := append(Shared().FetchPrivate, "evil")
 	b := append(Shared().FetchPrivate, "other")
-	c := append(Shared().CodexWarmAts, "23:00")
-	if a[3] != "evil" || len(Shared().FetchPrivate) != 3 || c[2] != "23:00" {
+	if a[3] != "evil" || len(Shared().FetchPrivate) != 3 {
 		t.Fatalf("appends reached the shared list: %v %v %v", a, b, Shared().FetchPrivate)
 	}
 }

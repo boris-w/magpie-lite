@@ -13,7 +13,6 @@ import (
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/budget"
 	"github.com/yetone/magpie/internal/catalog"
-	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/provider"
@@ -276,36 +275,25 @@ func callerKeyRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"models": out, "accounts": accounts, "providers": empty, "groups": accountGroupsJSON()})
 	})
-	if !edition.GatewayOnly {
-		// the MCP servers and tools a key may be held to (wakaka on Discord):
-		// magpie's own, then the Library's, each with its tools by name
-		mux.HandleFunc("GET /api/caller-keys/mcp", func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Cache-Control", "no-store")
-			out := []keyMCPJSON{}
-			for _, o := range gateway.OwnMCPTools(r.Context()) {
-				m := keyMCPJSON{Name: o.Name, Title: o.Title, Tools: o.Tools, Own: true}
-				if m.Tools == nil {
-					m.Tools = []string{}
-				}
-				out = append(out, m)
+	// the MCP servers and tools a key may be held to (wakaka on Discord):
+	// magpie's own, then the Library's, each with its tools by name
+	mux.HandleFunc("GET /api/caller-keys/mcp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		out := []keyMCPJSON{}
+		for _, s := range library.KeyMCPServers() {
+			m := keyMCPJSON{Name: s.Name, Title: s.Title, Tools: []string{}}
+			for _, t := range s.Tools {
+				m.Tools = append(m.Tools, t.Name)
 			}
-			for _, s := range library.KeyMCPServers() {
-				m := keyMCPJSON{Name: s.Name, Title: s.Title, Tools: []string{}}
-				for _, t := range s.Tools {
-					m.Tools = append(m.Tools, t.Name)
-				}
-				out = append(out, m)
-			}
-			writeJSON(w, map[string]any{"servers": out})
-		})
-	}
+			out = append(out, m)
+		}
+		writeJSON(w, map[string]any{"servers": out})
+	})
 	mux.HandleFunc("POST /api/caller-keys/{action}", func(w http.ResponseWriter, r *http.Request) {
-		if edition.GatewayOnly {
-			switch r.PathValue("action") {
-			case "library-key", "memory-key", "mcp-key":
-				http.NotFound(w, r)
-				return
-			}
+		action := r.PathValue("action")
+		if action != "admin-key" && action != "copy-key" && !slices.Contains(adminKeyActions, action) {
+			http.NotFound(w, r)
+			return
 		}
 		var in access.Change
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -313,7 +301,7 @@ func callerKeyRoutes(mux *http.ServeMux) {
 			return
 		}
 		access.MigrateLegacyLANKeyBestEffort()
-		secret, err := access.Update(r.PathValue("action"), in)
+		secret, err := access.Update(action, in)
 		if err != nil {
 			fail(w, err)
 			return

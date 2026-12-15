@@ -39,7 +39,6 @@ function serve(lang, posted) {
     if (url.pathname === "/api/state") return json({ agents: [], profiles: [], settings: { lang, theme: "light" } });
     if (url.pathname === "/api/providers") return json(providers);
     if (url.pathname === "/api/groups") return json({ groups: [] });
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname.startsWith("/api/keys/")) {
       const body = route.request().postDataJSON();
       posted.push([url.pathname.slice(5), body.id, body.ref]);

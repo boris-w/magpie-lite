@@ -35,10 +35,9 @@ window.renderImages = function renderImages(s, keep) {
   // a custom provider's model nothing says takes images isn't offered: say
   // where it is marked, by the editor's own words (nexnull on Discord)
   const notMarked = s.visionNotMarked || [];
-  if (!gatewayOnly && v !== "off") who.append(...libWay("magpie-vision", t("Give agents Magpie Image Recognition…"), "vision-mcp-lib"));
   if (notMarked.length && v !== "off") who.append(el("div", "sub vision-not-marked", t("Models of {providers} aren’t listed until marked in their provider’s {names} › {images}",
     { providers: notMarked.join(", "), names: t("Model settings"), images: t("Accepts images") })));
-  b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "vision", label: "model", value: v, options: [
+  b.onclick = (ev) => openPicker({ key: "vision", label: "model", value: v, options: [
     { value: "", label: t("Automatic"), note: s.visionAuto ? named(s.visionAuto) : t("no model that sees"), reset: true },
     { value: "off", label: t("Off"), note: t("no description for models that can't see"), reset: true },
     ...models.map(modelOpt)],
@@ -49,10 +48,6 @@ window.renderImages = function renderImages(s, keep) {
     "thinking off", (e) => savePrefs({ ...keep, visionEffort: e }));
   r.append(who, val);
   box.append(r);
-  if (!gatewayOnly) {
-    renderImageGen(s, keep, box);
-    mcpRows(s, box);
-  }
   renderSpeech(s, keep);
 };
 
@@ -73,15 +68,10 @@ function renderImageGen(s, keep, box) {
   const r = el("div", "row pref");
   r.id = "imageGenRow";
   const who = el("div", "who");
-  // the Library gives agents the tool, and can be off (#2091, nailuoGG)
-  const libOff = featuresOff.has("library");
   const sub = el("div", "sub wraps",
-    v === "off" ? t("Agents given Magpie Image can't generate images or videos: the tool says it is off")
-    : gatewayMode ? t("The model the Image generation MCP server below draws with, for the agents that add it; images come back in their answer")
-    : libOff ? t("The model Magpie Image draws with. Agents get the Magpie Image tool from the Library, which is turned off in Plugins › Built-in; images are saved in their project")
-    : t("The model Magpie Image draws with. Agents get the Magpie Image tool from the Library; images are saved in their project"));
+    v === "off" ? t("Image generation is off")
+    : t("The model the gateway uses for image generation"));
   who.append(el("div", "name", t("Image generation")), sub);
-  if (!gatewayOnly && v !== "off") who.append(...libWay("magpie-image", t("Give agents Magpie Image…"), "image-gen-tool"));
   // ChatGPT's images backend picks the model itself, so its one entry says
   // so where it draws, picked or automatic (#1865)
   const draws = v === "off" || gone ? "" : v ? shown : s.imageGenAuto;
@@ -102,7 +92,7 @@ function renderImageGen(s, keep, box) {
   // a routing group (no provider of its own) goes with the others, as in
   // an agent's picker, not in a group of its own with its own rail button
   const opt = (x) => ({ value: x.id, label: x.name || x.id, note: x.vendorPicks ? x.providerName + " · " + t("ChatGPT picks the model") : x.providerName, icon: x.icon, group: x.provider ? x.providerName : ROUTING_GROUPS, ref: x.id });
-  b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key: "imageGen", label: "model", value: shown, options: [
+  b.onclick = (ev) => openPicker({ key: "imageGen", label: "model", value: shown, options: [
     { value: "", label: t("Automatic"), note: s.imageGenAuto ? named(s.imageGenAuto) : t("no model that draws"), reset: true },
     { value: "off", label: t("Off"), note: t("no images generated"), reset: true },
     ...models.map(opt)],
@@ -156,7 +146,7 @@ function renderSpeech(s, keep) {
       if (auto) b.append(icon(icOf(auto) || "generic"));
       b.append(el("span", "", t("Automatic") + " · " + (auto ? named(auto) : none)));
     }
-    b.onclick = (ev) => openPicker({ id: "", name: "", fields: [] }, { key, label: "model", value: v, options: [
+    b.onclick = (ev) => openPicker({ key, label: "model", value: v, options: [
       { value: "", label: t("Automatic"), note: auto ? named(auto) : none, reset: true },
       { value: "off", label: t("Off"), note: off, reset: true },
       ...models.map(modelOpt)],

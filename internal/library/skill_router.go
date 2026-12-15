@@ -47,6 +47,7 @@ package library
 // the router's name of the library's or the user's own.
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -57,13 +58,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"unicode"
 
 	"github.com/tidwall/jsonc"
 	"github.com/yetone/magpie/internal/capre"
 	"github.com/yetone/magpie/internal/edit"
-	"github.com/yetone/magpie/internal/sessions"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -78,31 +77,6 @@ func (l *Library) routerName() string {
 		return l.SkillRouterName
 	}
 	return RouterSkill
-}
-
-// routerNameNow is the user's name for the router's skill as the library
-// was last read or saved here (noteRouterName), for the Sessions page to
-// know a call of it (sessions.RouterName) without reading library.json at
-// every call.
-var routerNameNow atomic.Pointer[string]
-
-func noteRouterName(l *Library) {
-	n := l.SkillRouterName
-	routerNameNow.Store(&n)
-}
-
-func init() {
-	sessions.RouterName = func() string {
-		if p := routerNameNow.Load(); p != nil {
-			return *p
-		}
-		l, err := readSaved()
-		if err != nil {
-			return "" // unknown: the default name alone, and read again next time
-		}
-		noteRouterName(l)
-		return l.SkillRouterName
-	}
 }
 
 // routerNameRe is a name every agent the router writes to takes for a
@@ -415,7 +389,7 @@ func dropOldEntries(t *Target, name string, res *Result) {
 // folder; a skill whose folder is elsewhere gets its own. Other agents
 // have no such setting magpie writes: none.
 func routerRules(t *Target, name string, routed map[string]bool) []string {
-	if t.Agent == nil || t.Agent.Plugin != "" || t.Settings == "" {
+	if t.Agent == nil || t.Settings == "" {
 		return nil
 	}
 	if id, _, _ := strings.Cut(t.Agent.ID, "@"); id != "claude" {
@@ -636,10 +610,6 @@ func (l *Library) routerCommands(t *Target, routed map[string]bool, a *Applied, 
 		for _, f := range a.RouterCommands {
 			had[f.Path] = true
 		}
-		taken := map[string]bool{}
-		for _, f := range a.Commands {
-			taken[f.Path] = true
-		}
 		rdir := routerDir(t.Skills)
 		for _, n := range slices.Sorted(maps.Keys(routed)) {
 			if strings.ContainsAny(n, `:/\`) {
@@ -648,13 +618,7 @@ func (l *Library) routerCommands(t *Target, routed map[string]bool, a *Applied, 
 			if claudeReserved[strings.ToLower(n)] {
 				continue
 			}
-			if c := l.command(n); c != nil && slices.Contains(c.Agents, t.Agent.ID) {
-				continue
-			}
 			path := filepath.Join(dir, n+".md")
-			if taken[path] {
-				continue
-			}
 			at := routedAt(rdir, t.Skills, l.routerName(), n)
 			body := routerCommand(n, at)
 			if _, err := os.Lstat(path); err == nil && !had[path] {
@@ -676,7 +640,7 @@ func (l *Library) routerCommands(t *Target, routed map[string]bool, a *Applied, 
 // routerCommandsDir is Claude Code's commands folder, beside the settings
 // routerRules writes; "" for any other agent.
 func routerCommandsDir(t *Target) string {
-	if t.Agent == nil || t.Agent.Plugin != "" || t.Settings == "" || t.Agent.WSL != "" {
+	if t.Agent == nil || t.Settings == "" {
 		return ""
 	}
 	if id, _, _ := strings.Cut(t.Agent.ID, "@"); id != "claude" {
@@ -793,7 +757,7 @@ func slashAgent(t *Target) bool {
 // baseID is t's agent's id without the distro or profile it is of; "" for
 // a plugin's agent, or none.
 func baseID(t *Target) string {
-	if t == nil || t.Agent == nil || t.Agent.Plugin != "" {
+	if t == nil || t.Agent == nil {
 		return ""
 	}
 	id, _, _ := strings.Cut(t.Agent.ID, "@")
@@ -978,3 +942,153 @@ func placeStubs(t *Target, slash map[string]bool, at map[string]string, res *Res
 		res.changed(id)
 	}
 }
+
+// RouterFile is a file magpie wrote for a subagent, and the hash of what
+// it wrote there.
+type RouterFile struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Hash string `json:"hash"`
+}
+
+// yamlStr is s as a YAML scalar: JSON's quoted string is one.
+func yamlStr(s string) string {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func frontmatter(kv [][2]string, body string) []byte {
+	var b strings.Builder
+	b.WriteString("---\n")
+	for _, p := range kv {
+		if p[0] == "" {
+			b.WriteString(p[1] + "\n") // a key as a file wrote it
+			continue
+		}
+		b.WriteString(p[0] + ": " + p[1] + "\n")
+	}
+	b.WriteString("---\n\n")
+	b.WriteString(strings.TrimRight(body, "\n") + "\n")
+	return []byte(b.String())
+}
+
+func routerFileHash(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+// ownFile is a file of its own magpie wants an agent to have, for the
+// library's item called name: at path, with what body renders.
+type ownFile struct {
+	name, path string
+	body       func() []byte
+}
+
+// syncOwnFiles writes each file wanted, and takes out every one magpie
+// wrote before (had) that is wanted no more, for subagents and slash
+// commands alike. A file still as magpie wrote it (its hash) is magpie's
+// to rewrite or remove; one the user changed is theirs from then on; one
+// by that name magpie didn't write is never touched, and is a problem
+// under noun:name, unless it says what magpie would write, when it is
+// taken as magpie's. It returns what magpie wrote, sorted by path.
+func syncOwnFiles(t *Target, noun string, had []RouterFile, want []ownFile, b *backups, res *Result) []RouterFile {
+	id := t.Agent.ID
+	wanted := map[string]*ownFile{} // path → the file wanted there
+	for i := range want {
+		wanted[want[i].path] = &want[i]
+	}
+	done := map[string]bool{}
+	var kept []RouterFile
+	write := func(name, path string, body []byte) bool {
+		if err := b.keep(id, path); err != nil {
+			res.fail(id, noun+":"+name, err)
+			return false
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			res.fail(id, noun+":"+name, err)
+			return false
+		}
+		if err := edit.WriteAtomic(path, body); err != nil {
+			res.fail(id, noun+":"+name, err)
+			return false
+		}
+		res.changed(id)
+		return true
+	}
+	for _, f := range had {
+		cur, err := os.ReadFile(f.Path)
+		switch {
+		case os.IsNotExist(err):
+			// gone: written again below if it is still wanted
+			continue
+		case err != nil:
+			// can't tell whether it is still magpie's: left, and kept on
+			// record, untouched
+			res.fail(id, noun+":"+f.Name, err)
+			kept = append(kept, f)
+			done[f.Path] = true
+			continue
+		case routerFileHash(cur) != f.Hash:
+			// changed since magpie wrote it: the user's from now on, which
+			// the loop below says if the library still wants that name
+			continue
+		}
+		w := wanted[f.Path]
+		if w == nil {
+			if err := b.keep(id, f.Path); err != nil {
+				res.fail(id, noun+":"+f.Name, err)
+				kept = append(kept, f)
+				continue
+			}
+			if err := os.Remove(f.Path); err != nil && !os.IsNotExist(err) {
+				res.fail(id, noun+":"+f.Name, err)
+				kept = append(kept, f)
+				continue
+			}
+			if ns, _, ok := strings.Cut(f.Name, ":"); ok && noun == "command" && filepath.Base(filepath.Dir(f.Path)) == ns {
+				// a plugin's folder of commands, once empty (a folder
+				// with something in it isn't removed)
+				os.Remove(filepath.Dir(f.Path))
+			}
+			res.changed(id)
+			continue
+		}
+		done[f.Path] = true
+		body := w.body()
+		if !bytes.Equal(cur, body) && !write(w.name, f.Path, body) {
+			kept = append(kept, f)
+			continue
+		}
+		kept = append(kept, RouterFile{Name: w.name, Path: f.Path, Hash: routerFileHash(body)})
+	}
+	for _, w := range want {
+		if done[w.path] {
+			continue
+		}
+		body := w.body()
+		cur, err := os.ReadFile(w.path)
+		switch {
+		case err == nil && bytes.Equal(cur, body):
+			// the same as magpie would write: taken as magpie's
+		case err == nil:
+			res.fail(id, noun+":"+w.name, fmt.Errorf("%s has a %s of its own at %s, which magpie leaves as it is", t.Agent.Name, ownNoun[noun], w.path))
+			continue
+		case !os.IsNotExist(err):
+			res.fail(id, noun+":"+w.name, err)
+			continue
+		default:
+			if !write(w.name, w.path, body) {
+				continue
+			}
+		}
+		kept = append(kept, RouterFile{Name: w.name, Path: w.path, Hash: routerFileHash(body)})
+	}
+	slices.SortFunc(kept, func(x, y RouterFile) int { return strings.Compare(x.Path, y.Path) })
+	return kept
+}
+
+// ownNoun is how a problem names what is in the agent's way.
+var ownNoun = map[string]string{"subagent": "subagent", "command": "slash command", "rule": "rule"}

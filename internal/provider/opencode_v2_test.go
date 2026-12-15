@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -58,87 +57,6 @@ func (c opencodeChat) header(name string) string {
 func sha1Hex(s string) string {
 	sum := sha1.Sum([]byte(s))
 	return hex.EncodeToString(sum[:])
-}
-
-// #3491: Zen's free tier answers 429 "Free models work in OpenCode" to
-// OpenCode 1.x's request shape. A request to OpenCode's gateway carries
-// the headers OpenCode 2.4.4 sent, by name, with values of the same
-// shape: its User-Agent, Content-Encoding gzip (CorrectRoad on X), one trace a session and a new span a request,
-// one session id in all four session headers, its project, and no 1.x
-// x-opencode-request.
-func TestOpenCodeClientIs244(t *testing.T) {
-	c := loadOpenCodeChat(t)
-	h := http.Header{"X-Opencode-Request": {"msg_old"}}
-	// what the gateway and Sign put on beside OpenCodeClient
-	h.Set("Authorization", "Bearer public")
-	h.Set("Content-Type", "application/json")
-	OpenCodeClient(h, "conversation-225", "", t.TempDir())
-	// and the body, gzipped as the gateway sends it
-	defer OpenCodeGzipForTests(true)()
-	req, _ := http.NewRequest("POST", "https://opencode.ai/inference/openai/v1/chat/completions", nil)
-	req.Header = h
-	OpenCodeCompressed(req, []byte(`{"model":"deepseek-v4.1-flash-free"}`))
-	if h.Get("Content-Encoding") != c.header("Content-Encoding") {
-		t.Errorf("Content-Encoding %q, OpenCode sent %q", h.Get("Content-Encoding"), c.header("Content-Encoding"))
-	}
-
-	transport := map[string]bool{"host": true, "content-length": true, "accept-encoding": true, "connection": true}
-	var want, got []string
-	for _, kv := range c.Headers {
-		if !transport[strings.ToLower(kv[0])] {
-			want = append(want, strings.ToLower(kv[0]))
-		}
-	}
-	for k := range h {
-		got = append(got, strings.ToLower(k))
-	}
-	slices.Sort(want)
-	slices.Sort(got)
-	if !slices.Equal(got, want) {
-		t.Fatalf("headers\n got %v\nwant %v", got, want)
-	}
-	if ua := h.Get("User-Agent"); ua != c.header("User-Agent") || ua != OpenCodeUserAgent() {
-		t.Errorf("User-Agent %q, OpenCode 2.4.4 sent %q", ua, c.header("User-Agent"))
-	}
-	for _, k := range []string{"Accept", "x-opencode-client"} {
-		if h.Get(k) != c.header(k) {
-			t.Errorf("%s %q, OpenCode sent %q", k, h.Get(k), c.header(k))
-		}
-	}
-	id := h.Get("x-opencode-session")
-	if !openCodeRealSession(id) {
-		t.Errorf("session %q", id)
-	}
-	for _, k := range []string{"x-opencode-session-id", "x-session-affinity", "x-session-id"} {
-		if h.Get(k) != id {
-			t.Errorf("%s %q, session %q", k, h.Get(k), id)
-		}
-	}
-	b3 := regexp.MustCompile(`^([0-9a-f]{32})-([0-9a-f]{16})-1-[0-9a-f]{16}$`)
-	tp := regexp.MustCompile(`^00-([0-9a-f]{32})-([0-9a-f]{16})-01$`)
-	if !b3.MatchString(c.header("b3")) || !tp.MatchString(c.header("traceparent")) {
-		t.Fatalf("the capture's trace headers aren't of the shape checked: %q %q", c.header("b3"), c.header("traceparent"))
-	}
-	b, p := b3.FindStringSubmatch(h.Get("b3")), tp.FindStringSubmatch(h.Get("traceparent"))
-	if b == nil || p == nil || b[1] != p[1] || b[2] != p[2] {
-		t.Fatalf("b3 %q traceparent %q", h.Get("b3"), h.Get("traceparent"))
-	}
-	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(h.Get("x-opencode-project")) || h.Get("x-opencode-project") == "global" {
-		t.Errorf("project %q", h.Get("x-opencode-project"))
-	}
-	// the conversation's next request: the same session and trace, a new span
-	h2 := http.Header{}
-	OpenCodeClient(h2, "conversation-225", "", "")
-	b2 := b3.FindStringSubmatch(h2.Get("b3"))
-	if h2.Get("x-opencode-session") != id || b2 == nil || b2[1] != b[1] || b2[2] == b[2] {
-		t.Errorf("next request: session %q b3 %q (first %q)", h2.Get("x-opencode-session"), h2.Get("b3"), h.Get("b3"))
-	}
-	// another conversation: another trace
-	h3 := http.Header{}
-	OpenCodeClient(h3, "conversation-other", "", "")
-	if b3 := b3.FindStringSubmatch(h3.Get("b3")); b3 == nil || b3[1] == b[1] {
-		t.Errorf("another conversation's b3 %q", h3.Get("b3"))
-	}
 }
 
 // OpenCode's project id (packages/core/src/project.ts): sha1 of

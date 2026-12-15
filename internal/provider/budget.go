@@ -36,9 +36,7 @@ var budgetPeriods = []string{SpendDay, SpendWeek, SpendMonth}
 // BudgetsOn is p's budgets as routing holds it to them: none for a
 // subscription, whose budgets are never set (SetBudget) nor kept.
 func (p Provider) BudgetsOn() []SpendCap {
-	if p.Account != nil {
-		return nil
-	}
+
 	return p.Budgets
 }
 
@@ -59,9 +57,7 @@ func SetBudget(id, period string, c *SpendCap) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return fmt.Errorf("%s is a subscription: a budget is for a provider of API keys (an account's cap is a share of its usage windows, magpie provider account-cap)", p.Name)
-	}
+
 	out := slices.DeleteFunc(slices.Clone(p.Budgets), func(b SpendCap) bool { return b.Period == per })
 	if c == nil && len(out) == len(p.Budgets) {
 		return nil

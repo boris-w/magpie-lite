@@ -20,7 +20,7 @@ import (
 // Docker ticks none: it has no agent to tick). One taken from another
 // magpie (Borrow) isn't passed on, as Shared leaves it out.
 func (l *Library) remoteSkill(s *Skill, agentID string) bool {
-	if s == nil || s.OffHere || s.Dangling || l.borrowedSkill(s.Name) {
+	if s == nil || s.OffHere || s.Dangling {
 		return false
 	}
 	id, _, _ := strings.Cut(agentID, gateway.HubProjectSep)
@@ -69,3 +69,11 @@ func (theHub) RemoteSkill(agentID, name string) (gateway.RemoteSkill, gateway.Re
 	return gateway.RemoteSkill{Name: s.Name, About: m.Description, Manual: m.Manual},
 		gateway.RemoteSkillFiles{Files: c.Files, Exec: c.Exec, Left: c.Left}, true
 }
+
+// maxShared is how much of the skills' files a Library tells another
+// magpie, and the most of one file: base64 in JSON, it stays under what
+// a remote reads (provider.maxRemoteLibrary).
+const (
+	maxSharedAll  = 24 << 20
+	maxSharedFile = 8 << 20
+)

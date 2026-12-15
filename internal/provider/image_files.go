@@ -10,9 +10,7 @@ const DeepSeekHost = "api.deepseek.com"
 // deepseek_files.go, #5407). ImageFilesOff turns that off; this says only
 // where it can apply.
 func (p Provider) ImageFilesAt(to Protocol) bool {
-	if p.Account != nil || p.IsPlugin() {
-		return false
-	}
+
 	if to != Chat && to != Responses && to != Anthropic {
 		return false
 	}

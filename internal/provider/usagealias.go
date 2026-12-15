@@ -144,9 +144,6 @@ func UsageAliasFor(id string) (from, to, counted string, ok bool, err error) {
 	return e.from, e.to, usageAliasOf(s.UsageAliases)(e.from), true, nil
 }
 
-// UsageAliases are the aliases the user set, as settings.json has them.
-func UsageAliases() map[string]string { return maps.Clone(usageAliasesNow()) }
-
 // lastAliases is the last UsageAliases read, for when settings.json can't
 // be read: a failed read is not "no aliases", and usage would otherwise be
 // shown split until the file reads again.
@@ -171,13 +168,6 @@ func usageAliasesNow() map[string]string {
 // reads no settings or providers. It is nil when no names need mapping.
 func UsageAlias() func(string) string {
 	return usageAliasFrom(usageAliasesNow(), usageGroupNames())
-}
-
-// UsageAliasKeyed is UsageAlias and the UsageNamesKey of the names it was
-// made from, from one read of them.
-func UsageAliasKeyed() (func(string) string, string) {
-	aliases, groups := usageAliasesNow(), usageGroupNames()
-	return usageAliasFrom(aliases, groups), usageNamesKey(aliases, groups)
 }
 
 func usageAliasFrom(aliases, groups map[string]string) func(string) string {
@@ -230,9 +220,6 @@ func usageNamesKey(aliases, groups map[string]string) string {
 	}{aliases, groups})
 	return string(b)
 }
-
-// UsageAliasIn maps only the user aliases m, without the current group catalog.
-func UsageAliasIn(m map[string]string) func(string) string { return usageAliasOf(m) }
 
 func usageAliasOf(m map[string]string) func(string) string {
 	by := aliasIndex(m)

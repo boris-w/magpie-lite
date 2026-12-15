@@ -169,23 +169,6 @@ func TestToolSearchKeepsThePrefix(t *testing.T) {
 	}
 }
 
-// The same three turns on a Codex account go as Codex sent them, and kept
-// the prefix before this change as after.
-func TestToolSearchKeepsThePrefixOnCodex(t *testing.T) {
-	codexSignedIn(t)
-	up := &searchUpstream{}
-	chatgptBase(t, up)
-	postTurns(t, New(), toolSearchTurns("codex/gpt-5.5"))
-	sent := up.sent()
-	if len(sent) != 3 {
-		t.Fatalf("upstream asked %d times, want 3", len(sent))
-	}
-	prefixKept(t, sent)
-	if !strings.Contains(string(sent[2]), `"tool_search_call"`) || !strings.Contains(string(sent[2]), `"type":"tool_search"`) {
-		t.Fatalf("Codex's search did not go as Codex sent it: %s", sent[2])
-	}
-}
-
 // DeepSeek's own API is sent a deepseek-flash turn's tool search as the
 // client sent it, the found tools in the search's output where they were
 // found; a model it doesn't run the search for (deepseek-v4-pro ignores

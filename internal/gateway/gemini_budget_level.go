@@ -49,7 +49,7 @@ func geminiBudgetAsLevel(p provider.Provider, proto provider.Protocol, model, up
 		}
 		return geminiNativeBudgetAsLevel(p, m, body)
 	case provider.Chat:
-		if !refused && !(later && geminiCompat(p.VendorHost(), model)) || !bodyHas(body, "hinking_budget") && !bodyHas(body, "hinkingBudget") {
+		if !refused && !(later && geminiCompat(p.Host(), model)) || !bodyHas(body, "hinking_budget") && !bodyHas(body, "hinkingBudget") {
 			return body
 		}
 		return geminiCompatBudgetAsLevel(p, m, body)

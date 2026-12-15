@@ -8,7 +8,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/yetone/magpie/internal/maskrec"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -45,10 +44,6 @@ func TestBlockedKindHoldsTheRequestBack(t *testing.T) {
 		if rec.Code != 400 || strings.Contains(raw, key[3:]) || !strings.Contains(raw, "API_KEY") || !strings.Contains(raw, "sk-") {
 			t.Fatalf("%s: %d %s", tc.path, rec.Code, raw)
 		}
-		rs, _ := maskrec.List(0, 1, maskrec.Filter{})
-		if len(rs) != 1 || !rs[0].Blocked || len(rs[0].Values) != 1 || rs[0].Values[0].Action != "block" {
-			t.Fatalf("%s: recorded %+v", tc.path, rs)
-		}
 	}
 	if n := hit.Load(); n != 0 {
 		t.Fatalf("the vendor was sent %d requests", n)
@@ -80,19 +75,11 @@ func TestWarnedKindGoesAsWritten(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(string(got), mail) || strings.Contains(string(got), key) {
 		t.Fatalf("%d, sent %s", rec.Code, got)
 	}
-	rs, _ := maskrec.List(0, 1, maskrec.Filter{})
-	if len(rs) != 1 || rs[0].N != 1 || len(rs[0].Values) != 2 {
-		t.Fatalf("recorded %+v", rs)
-	}
-	for _, v := range rs[0].Values {
-		if v.Kind == "EMAIL" && (v.Action != "warn" || rs[0].Snips[v.Placeholder] != "") {
-			t.Fatalf("warned value %+v, snip %q", v, rs[0].Snips[v.Placeholder])
-		}
-	}
 	ts := s.Trace(t.Context(), 0, 0)
 	for _, rt := range ts.Routes {
-		if rt.ID == rs[0].Route && (rt.Masked == nil || rt.Masked.Warned != 1 || rt.Masked.Distinct != 1) {
-			t.Fatalf("route's masked: %+v", rt.Masked)
+		if rt.Masked != nil && rt.Masked.Warned == 1 && rt.Masked.Distinct == 1 && rt.Masked.N == 1 {
+			return
 		}
 	}
+	t.Fatalf("no recent route with one masked and one warned value: %+v", ts.Routes)
 }

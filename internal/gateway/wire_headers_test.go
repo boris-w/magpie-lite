@@ -1,16 +1,12 @@
 package gateway
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
-
-	"github.com/yetone/magpie/internal/provider"
 )
 
 // A recent call keeps its HTTP headers both ways (usrname1833 on Discord:
@@ -87,35 +83,6 @@ func TestRecentCallHeadersEachTry(t *testing.T) {
 	data, _ := json.Marshal(h)
 	if strings.Contains(string(data), "first-secret") || strings.Contains(string(data), "second-secret") {
 		t.Errorf("a key shown:\n%s", data)
-	}
-}
-
-// A request handed to a plugin is kept as handed, under the plugin's name;
-// past headerTriesMost, only counted; and a call whose context keeps no
-// log (magpie's own) keeps nothing.
-func TestPluginHandOffHeaders(t *testing.T) {
-	l := &headerLog{in: http.Header{"Cookie": {"a=b"}}}
-	ctx := t.Context()
-	req := httptest.NewRequest("POST", "https://plugin.invalid/v1/messages", nil).WithContext(context.WithValue(ctx, headerLogKey{}, l))
-	req.Header.Set("X-Api-Key", "plugin-key-secret-123")
-	req.Header.Set("Anthropic-Version", "2023-06-01")
-	for range headerTriesMost + 3 {
-		provider.SendsThroughPlugin("cursor", req)(&http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}}, nil)
-	}
-	h := l.masked()
-	if len(h.Upstream) != headerTriesMost || h.More != 3 {
-		t.Fatalf("%d kept, %d more", len(h.Upstream), h.More)
-	}
-	u := h.Upstream[0]
-	if u.Plugin != "cursor" || u.Request["X-Api-Key"][0] == "plugin-key-secret-123" || u.Request["Anthropic-Version"][0] != "2023-06-01" ||
-		u.Response["Content-Type"][0] != "text/event-stream" || h.Request["Cookie"][0] == "a=b" {
-		t.Errorf("%+v", h)
-	}
-	// none kept for a request with no log
-	bare := httptest.NewRequest("POST", "https://plugin.invalid/v1/messages", nil)
-	provider.SendsThroughPlugin("cursor", bare)(nil, io.EOF)
-	if (Call{}).Headers() != nil {
-		t.Error("a call with no log has headers")
 	}
 }
 

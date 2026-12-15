@@ -18,10 +18,10 @@ func TestGeminiBase(t *testing.T) {
 		"https://generativelanguage.googleapis.com/":                                                           "https://generativelanguage.googleapis.com/v1beta",
 		"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse": "https://generativelanguage.googleapis.com/v1beta",
 		"https://relay.example/proxy/v1beta/models":                                                            "https://relay.example/proxy/v1beta",
-		"https://relay.example":          "https://relay.example",
-		"https://relay.example/":         "https://relay.example",
-		"relay.example:8080":             "https://relay.example:8080",
-		"https://relay.example/proxy/v1": "https://relay.example/proxy/v1",
+		"https://relay.example":                                                                                "https://relay.example",
+		"https://relay.example/":                                                                               "https://relay.example",
+		"relay.example:8080":                                                                                   "https://relay.example:8080",
+		"https://relay.example/proxy/v1":                                                                       "https://relay.example/proxy/v1",
 	} {
 		if got := GeminiBase(in); got != want {
 			t.Errorf("GeminiBase(%q) = %q, want %q", in, got, want)
@@ -154,17 +154,6 @@ func TestCustomGeminiProvider(t *testing.T) {
 		if k != "AIza-test|" {
 			t.Errorf("signed %q", k)
 		}
-	}
-}
-
-// Factory's sign-in keeps its own generate route and its Bearer token.
-func TestFactoryGeminiUnchanged(t *testing.T) {
-	p := Provider{ID: "factory", Key: "tok", Account: &Account{}}
-	if !p.FactoryGemini() || p.Base(Gemini) != factoryAPI+"/api/llm/g/v1" {
-		t.Errorf("factory base %q", p.Base(Gemini))
-	}
-	if h := AuthHeaders(p, Gemini); h["Authorization"] != "Bearer tok" || h["x-goog-api-key"] != "" {
-		t.Errorf("factory auth %v", h)
 	}
 }
 

@@ -112,8 +112,6 @@ func chatEffort(c *cRequest) string {
 	return ""
 }
 
-func parseChat(body []byte) (*Request, error) { return readChat(body, false) }
-
 // readChat is parseChat; for facts (readFacts) it leaves out what they
 // never read, as readResponses does: the assistant's words and calls, the
 // tools' outputs, and the copies of raw values a parse kept would need. A
@@ -637,16 +635,8 @@ func dataURL(p Part) string {
 // built-in's, for show, which Cursor's is none, and its fast mode was lost
 // on every request magpie translated (#1360).
 func buildHost(p provider.Provider) string {
-	if p.IsPlugin() {
-		switch id := p.PluginProvider(); id {
-		case "cursor", provider.CommandCodePlanID, "devin", "qoder", "qoder-cn":
-			// the plugin's own id, never the built-in's API host a moved
-			// account shows (api.commandcode.ai), which lost a moved Command
-			// Code Go conversation its reasoning
-			return id
-		}
-	}
-	return p.VendorHost()
+
+	return p.Host()
 }
 
 // failedAsText are the plugins whose vendor has no failed mark on a tool
@@ -1823,26 +1813,6 @@ func (m *mdCode) find(s, close string, last bool) (at, hold int) {
 		}
 	}
 	return -1, 0
-}
-
-// afterThought is t without a leading thinking block (any of thoughtTags,
-// as a streamed reply's is read), a whole reply's thinking where its API
-// leaves it in the text; t when it has none. No opening tag is a prefix of
-// another's whole tag, so at most one matches.
-func afterThought(t string) string {
-	lead := strings.TrimLeft(t, leadSpace)
-	for open, end := range thoughtTags {
-		rest, ok := strings.CutPrefix(lead, open)
-		if !ok {
-			continue
-		}
-		var m mdCode
-		if i, _ := m.find(rest, end, true); i >= 0 {
-			return strings.TrimSpace(rest[i+len(end):])
-		}
-		return t
-	}
-	return t
 }
 
 // markedThought sends a piece of text Gemini marked as a thought

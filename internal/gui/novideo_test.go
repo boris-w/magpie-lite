@@ -14,7 +14,7 @@ import (
 // process aborted on omarchy (avk458 on X). A browser tab plays video in
 // the user's own browser and is never told.
 func TestBootSaysNoVideo(t *testing.T) {
-	builtinHome(t)
+	uiTestHome(t)
 	prev := webkitPlaysVideo
 	t.Cleanup(func() { webkitPlaysVideo = prev })
 	boot := func(h http.Handler) string {

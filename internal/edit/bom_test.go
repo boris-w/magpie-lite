@@ -1,7 +1,6 @@
 package edit
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,92 +71,6 @@ func TestJSONSettingsWithBOM(t *testing.T) {
 	}
 	if got := read(t, p); got != claudeSettingsCRLF {
 		t.Fatalf("set back, the file is not the user's own bytes:\n%q\nwant\n%q", got, claudeSettingsCRLF)
-	}
-}
-
-func TestPatchJSONKeepsBOM(t *testing.T) {
-	out, err := PatchJSON([]byte(claudeSettingsCRLF), []KV{{Path: "model", Value: "x"}}, []string{"alwaysThinkingEnabled"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.HasPrefix(out, []byte(utf8BOM)) || bytes.HasPrefix(out[3:], []byte(utf8BOM)) || !bytes.Contains(out, []byte(`"model": "x"`)) || bytes.Contains(out, []byte("alwaysThinking")) {
-		t.Fatalf("PatchJSON through a BOM: %q", out)
-	}
-}
-
-// VS Code's chatLanguageModels.json, an array at the top level.
-func TestJSONItemWithBOM(t *testing.T) {
-	in := utf8BOM + "[\r\n  {\r\n    \"vendor\": \"customoai\",\r\n    \"name\": \"mine\"\r\n  }\r\n]\r\n"
-	p := tmpFile(t, "chatLanguageModels.json", in)
-	if _, ok := GetJSONItem(p, map[string]string{"name": "mine"}); !ok {
-		t.Fatal("GetJSONItem through a BOM found nothing")
-	}
-	if err := SetJSONItem(p, map[string]string{"name": "magpie"}, map[string]any{"vendor": "customoai", "name": "magpie"}); err != nil {
-		t.Fatal(err)
-	}
-	keptAsWritten(t, p, `"name": "mine"`, `"name": "magpie"`)
-	if err := DelJSONItem(p, map[string]string{"name": "magpie"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := read(t, p); got != in {
-		t.Fatalf("DelJSONItem through a BOM:\n%q\nwant\n%q", got, in)
-	}
-}
-
-// Codex's config.toml saved by a Windows editor: Codex itself reads through
-// the BOM (its toml parser skips one), where magpie refused the file with
-// "UTF-8 BOM is not supported".
-func TestTOMLConfigWithBOM(t *testing.T) {
-	in := utf8BOM + "model = \"gpt-5\"\r\n\r\n[model_providers.mine]\r\nname = \"Mine\"\r\nbase_url = \"https://example.com/v1\"\r\n"
-	p := tmpFile(t, "config.toml", in)
-	if v, ok := GetTOMLTop(p, "model"); !ok || v != "gpt-5" {
-		t.Fatalf("GetTOMLTop through a BOM: %q %v", v, ok)
-	}
-	if tables, err := TOMLTables(p); err != nil || len(tables) != 1 {
-		t.Fatalf("TOMLTables through a BOM: %v %v", tables, err)
-	}
-	if err := SetTOMLTop(p, KV{Path: "model_provider", Value: "magpie"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := SetTOMLTable(p, "model_providers.magpie", KV{Path: "name", Value: "magpie"}); err != nil {
-		t.Fatal(err)
-	}
-	keptAsWritten(t, p, `model_provider = "magpie"`, "[model_providers.magpie]", "[model_providers.mine]")
-	if err := DelTOMLTable(p, "model_providers.magpie"); err != nil {
-		t.Fatal(err)
-	}
-	if err := DelTOMLTop(p, "model_provider"); err != nil {
-		t.Fatal(err)
-	}
-	if got := read(t, p); got != in {
-		t.Fatalf("taken back off, the file is not the user's own bytes:\n%q\nwant\n%q", got, in)
-	}
-}
-
-// The first key of a .env or YAML file is its own, not one with the BOM
-// glued to its name.
-func TestEnvAndYAMLWithBOM(t *testing.T) {
-	env := tmpFile(t, ".env", utf8BOM+"OPENAI_API_KEY=sk-own\r\nOTHER=1\r\n")
-	if v, ok := GetEnvFile(env, "OPENAI_API_KEY"); !ok || v != "sk-own" {
-		t.Fatalf("GetEnvFile through a BOM: %q %v", v, ok)
-	}
-	if err := SetEnvFile(env, KV{Path: "OPENAI_API_KEY", Value: "magpie"}); err != nil {
-		t.Fatal(err)
-	}
-	got := keptAsWritten(t, env, "OPENAI_API_KEY=magpie", "OTHER=1")
-	if strings.Count(got, "OPENAI_API_KEY") != 1 {
-		t.Fatalf("SetEnvFile added the key beside the first one: %q", got)
-	}
-	y := tmpFile(t, "config.yaml", utf8BOM+"model: mine\r\nprovider: own\r\n")
-	if v, ok := GetYAMLTop(y, "model"); !ok || v != "mine" {
-		t.Fatalf("GetYAMLTop through a BOM: %q %v", v, ok)
-	}
-	if err := SetYAMLTop(y, KV{Path: "model", Value: "magpie"}); err != nil {
-		t.Fatal(err)
-	}
-	got = keptAsWritten(t, y, "model: magpie", "provider: own")
-	if strings.Count(got, "model:") != 1 {
-		t.Fatalf("SetYAMLTop added the key beside the first one: %q", got)
 	}
 }
 

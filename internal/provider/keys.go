@@ -86,10 +86,6 @@ type KeyInfo struct {
 	// with, where it isn't the provider's (key_access_key.go); nil with
 	// none.
 	AccessKey *KeyAccessKeyInfo `json:"accessKey,omitempty"`
-	// Qianfan is the Baidu Cloud console sign-in of its own account its
-	// Token Plan is read with, where it isn't the provider's
-	// (qianfan_plan.go); nil with none.
-	Qianfan *KeySignInInfo `json:"qianfan,omitempty"`
 }
 
 // KeySpend is a key's spend cap as its row tells it: the cap, what magpie
@@ -275,10 +271,10 @@ func KeyID(key string) string { return keyID(key) }
 func (p Provider) KeyList() []KeyInfo {
 	var out []KeyInfo
 	if p.Key != "" {
-		out = append(out, KeyInfo{ID: keyID(p.Key), Name: p.KeyName, Masked: Mask(p.Key), Active: true, On: true, Protocol: p.KeyProtocol, Weight: p.KeyWeight, Plan: p.KeyPlan, BalanceAuth: p.keyBalanceAuthInfo(p.Key), AccessKey: p.keyAccessKeyInfo(p.Key), Qianfan: p.qianfanKeyInfo(p.Key)})
+		out = append(out, KeyInfo{ID: keyID(p.Key), Name: p.KeyName, Masked: Mask(p.Key), Active: true, On: true, Protocol: p.KeyProtocol, Weight: p.KeyWeight, Plan: p.KeyPlan, BalanceAuth: p.keyBalanceAuthInfo(p.Key), AccessKey: p.keyAccessKeyInfo(p.Key)})
 	}
 	for _, k := range p.Keys {
-		out = append(out, KeyInfo{ID: keyID(k.Key), Name: k.Name, Masked: Mask(k.Key), On: !k.Off, OffUntil: keyOffUntil(k), Protocol: k.Protocol, Weight: k.Weight, Plan: k.Plan, BalanceAuth: p.keyBalanceAuthInfo(k.Key), AccessKey: p.keyAccessKeyInfo(k.Key), Qianfan: p.qianfanKeyInfo(k.Key)})
+		out = append(out, KeyInfo{ID: keyID(k.Key), Name: k.Name, Masked: Mask(k.Key), On: !k.Off, OffUntil: keyOffUntil(k), Protocol: k.Protocol, Weight: k.Weight, Plan: k.Plan, BalanceAuth: p.keyBalanceAuthInfo(k.Key), AccessKey: p.keyAccessKeyInfo(k.Key)})
 	}
 	return out
 }
@@ -309,11 +305,6 @@ func (p Provider) KeysOn() []KeyAccount {
 // keysListed counts KeysOn's lists (KeysListed).
 var keysListed atomic.Int64
 
-// KeysListed is how many times a provider's keys on have been listed in
-// this process: a test counts them, not the time a page or request took,
-// to say they are listed once and not once a key (@NetRozee on X).
-func KeysListed() int64 { return keysListed.Load() }
-
 // AddKey saves one more key for a provider, on: it takes requests after
 // the ones before it. It becomes the first when the provider has none.
 func AddKey(id, name, key string, proto Protocol) error {
@@ -325,9 +316,7 @@ func AddKey(id, name, key string, proto Protocol) error {
 	if err != nil {
 		return err
 	}
-	if p.Account != nil {
-		return errors.New("a signed-in account has no keys")
-	}
+
 	// nothing pasted: the key the provider is asked with when the user has
 	// none (OpenCode Zen's public, #1795); for any other, nothing to add
 	anon := false
@@ -402,9 +391,7 @@ func AllKeys(id string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if p.Account != nil {
-		return nil, errors.New("a signed-in account has no keys")
-	}
+
 	var out []string
 	seen := map[string]bool{}
 	add := func(k string) {
@@ -431,9 +418,7 @@ func AddKeys(id string, keys []string, proto Protocol) (added, had int, err erro
 	if err != nil {
 		return 0, 0, err
 	}
-	if p.Account != nil {
-		return 0, 0, errors.New("a signed-in account has no keys")
-	}
+
 	seen := map[string]bool{}
 	for _, k := range p.KeyList() {
 		seen[k.ID] = true
@@ -598,9 +583,6 @@ func SetKeyWeight(id, keyRef string, weight int) error {
 	return Save(*p)
 }
 
-// WeightOf is the key's weight as Weighted routing counts it: 1 when none.
-func (k KeyAccount) WeightOf() int { return max(k.Weight, 1) }
-
 // WithKey is p using key k: at k's plan's endpoints when k is for a plan
 // of its own (KeyAccount.Plan), and its endpoints narrowed to k's
 // protocol when k has one. It has none left when p doesn't serve that
@@ -744,18 +726,12 @@ func RemoveKey(id, keyRef string) error {
 	if !ok {
 		return fmt.Errorf("%s has no such key", p.Name)
 	}
-	gone := p.Key
 	if i >= 0 {
-		gone = p.Keys[i].Key
 		p.Keys = append(p.Keys[:i], p.Keys[i+1:]...)
 	} else if _, ok := promote(p); !ok {
 		return errors.New("that's the only key in use; turn another on before removing it")
 	}
-	if err := Save(*p); err != nil {
-		return err
-	}
-	// its own account's sign-in goes with it (qianfan_plan.go)
-	return forgetQianfanKeys(id, keyID(gone))
+	return Save(*p)
 }
 
 // RemoveKeys forgets several keys at once (361 on Discord: hundreds of
@@ -772,11 +748,9 @@ func RemoveKeys(id string, refs []string) (removed int, err error) {
 		gone[r] = true
 	}
 	var kept []KeyAccount
-	var goneIDs []string
 	for _, k := range p.Keys {
 		if gone[keyID(k.Key)] {
 			removed++
-			goneIDs = append(goneIDs, keyID(k.Key))
 			continue
 		}
 		kept = append(kept, k)
@@ -784,7 +758,6 @@ func RemoveKeys(id string, refs []string) (removed int, err error) {
 	firstGone := p.Key != "" && gone[keyID(p.Key)]
 	if firstGone {
 		removed++
-		goneIDs = append(goneIDs, keyID(p.Key))
 	}
 	if removed == 0 {
 		return 0, fmt.Errorf("%s has none of these keys", p.Name)
@@ -799,8 +772,7 @@ func RemoveKeys(id string, refs []string) (removed int, err error) {
 	if err := Save(*p); err != nil {
 		return 0, err
 	}
-	// their own accounts' sign-ins go with them (qianfan_plan.go)
-	return removed, forgetQianfanKeys(id, goneIDs...)
+	return removed, nil
 }
 
 // RenameKey names one of a provider's keys, "Personal", "Team".
@@ -877,8 +849,7 @@ func ReplaceKey(id, keyRef, key string) (was, now string, err error) {
 	if err := Save(*p); err != nil {
 		return "", "", err
 	}
-	// its own account's sign-in, kept apart, follows it (qianfan_plan.go)
-	return keyRef, now, moveQianfanKey(id, keyRef, now)
+	return keyRef, now, nil
 }
 
 // moveKeyed moves m's entry for the key was, if it has one, to now.

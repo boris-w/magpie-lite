@@ -22,23 +22,6 @@ import (
 // the ones asked for; nil when it sends them as asked.
 func (g Group) MemberEffortMap(id string) map[string]string { return g.EffortMaps[id] }
 
-// SetMemberEffortMap has the group's member id send to[l] when l is
-// asked; an empty map sends every level as asked.
-func (g *Group) SetMemberEffortMap(id string, to map[string]string) {
-	g.EffortMaps = renamedEffortMaps(g.EffortMaps, func(m string) string {
-		if m == id {
-			return ""
-		}
-		return m
-	})
-	if to = cleanEffortMap(to); len(to) > 0 {
-		if g.EffortMaps == nil {
-			g.EffortMaps = map[string]map[string]string{}
-		}
-		g.EffortMaps[id] = to
-	}
-}
-
 // renamedEffortMaps is maps with each member as to spells it now, those
 // it gives "" dropped; nil when none is left. Two members spelled as one
 // keep the map of the one already spelled so, else the first's in the

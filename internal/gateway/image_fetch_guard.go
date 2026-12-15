@@ -188,9 +188,6 @@ var dialPinned = func(ctx context.Context, d *net.Dialer, network, addr string) 
 	return d.DialContext(ctx, network, addr)
 }
 
-// privateDialer dials only public addresses.
-var privateDialer = guardDialer(publicAddr)
-
 // publicTransport sends a request to a public address only (see above), or
 // one fetchPrivate or also names.
 type publicTransport struct{ also []string }
@@ -352,10 +349,6 @@ func onThisComputer(proxy *url.URL) bool {
 // addresses only (and fetchPrivate's), through at most imageRedirects
 // redirects, each checked the same.
 var publicClient = guardedClient()
-
-// PublicClient is publicClient, for a download outside the gateway of a
-// URL magpie didn't choose (generate_image's of a vendor's image).
-func PublicClient() *http.Client { return publicClient }
 
 // guardedClient is publicClient that also reaches also's hosts
 // ("name:port").

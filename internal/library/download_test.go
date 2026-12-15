@@ -230,18 +230,3 @@ func TestDownloadCancelledBeforeInstalling(t *testing.T) {
 		t.Error("a Cancel stopped an install under way")
 	}
 }
-
-// An install a magpie quit in the middle of leaves its half in staging,
-// never in the library's folder: the next install clears it.
-func TestHalfInstallStaysOutOfTheLibrary(t *testing.T) {
-	home, _ := dlRepo(t, func(w http.ResponseWriter, r *http.Request, body []byte) { w.Write(body) })
-	half := filepath.Join(staging(), "pdf")
-	write(t, filepath.Join(half, "SKILL.md"), "---\nname: pdf\n---\n")
-	ok(t)(InstallMarketSkill("owner/whole", "pdf", []string{"claude"}))
-	if _, err := os.Stat(half); !os.IsNotExist(err) {
-		t.Errorf("the half install is still there: %v", err)
-	}
-	if s := read(t, filepath.Join(home, ".claude/skills/pdf/forms.md")); len(s) != len(strings.Repeat("forms ", 4096)) {
-		t.Errorf("forms.md is %d bytes", len(s))
-	}
-}

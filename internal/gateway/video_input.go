@@ -60,7 +60,7 @@ func takesAudio(id, model string) bool {
 func hearsOn(p provider.Provider, proto provider.Protocol) bool {
 	switch proto {
 	case provider.Anthropic:
-		return p.IsPlugin()
+		return false
 	case provider.Responses:
 		return !p.MistralResponses()
 	case provider.Chat:

@@ -124,18 +124,6 @@ func TestEmptyCallIDRelayedWithOne(t *testing.T) {
 	}
 }
 
-// The same request reaches WorkBuddy AI moved onto its plugin with the
-// made id too: the edit runs before the plugin's fetch.
-func TestEmptyCallIDReachesPluginWithOne(t *testing.T) {
-	f := &fake{t: t, reply: chatStreamHello, refuse: workBuddyPairing}
-	movedFake(t, "workbuddy-ai", f)
-	code, body := postTo(t, New(), "/v1/chat/completions", fmt.Sprintf(emptyCallIDTurns, "workbuddy-ai/fake-1"))
-	if code != 200 {
-		t.Fatalf("%d %s", code, body)
-	}
-	checkMadeIDs(t, sentCallIDs(t, f.got))
-}
-
 // Translated, a Chat request's empty call id goes to a Messages upstream
 // as a tool_use id its result names, and to a Responses upstream as a
 // call_id its output names: neither takes an empty one.

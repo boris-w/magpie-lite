@@ -12,8 +12,7 @@ package gateway
 // taken out only when they are read (CallHeaders), by what each header is
 // (redact.ScrubHeader): Authorization, x-api-key, cookies, any *-Token,
 // *-Secret, *-Key a credential is in, and any value that is a Bearer or a
-// key. Nothing is kept past the ring's 40 calls but in the archive, which
-// keeps them masked, as it keeps everything.
+// key. The ring keeps only the last 40 calls.
 
 import (
 	"context"
@@ -23,7 +22,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/redact"
 )
 
@@ -112,14 +110,6 @@ func upstreamBegins(req *http.Request, plugin string) func(*http.Response, error
 	}
 }
 
-func init() {
-	// a plugin's account sends through the plugin, past the gateway's
-	// transport (provider.Provider.Do)
-	provider.SendsThroughPlugin = func(id string, req *http.Request) func(*http.Response, error) {
-		return upstreamBegins(req, id)
-	}
-}
-
 // CallHeaders is a call's headers both ways, every secret taken out.
 type CallHeaders struct {
 	// Request: the client's, as it reached magpie
@@ -188,4 +178,35 @@ func scrubURL(u *url.URL) string {
 	}
 	c.Fragment, c.RawFragment = "", ""
 	return c.String()
+}
+
+func scrubHeaders(h http.Header) map[string][]string {
+	out := make(map[string][]string, len(h))
+	for k, vs := range h {
+		s := make([]string, len(vs))
+		for i, v := range vs {
+			s[i] = redact.ScrubHeader(k, v)
+		}
+		out[k] = s
+	}
+	return out
+}
+
+// scrubQuery is a query string with the values of secret-named fields
+// (key=, access_token=) and any secret in the others taken out.
+func scrubQuery(q string) string {
+	vs, err := url.ParseQuery(q)
+	if err != nil {
+		return redact.Scrub(q)
+	}
+	for k, v := range vs {
+		for i := range v {
+			if redact.SecretName(k) {
+				v[i] = redact.Scrubbed
+			} else {
+				v[i] = redact.Scrub(v[i])
+			}
+		}
+	}
+	return vs.Encode()
 }

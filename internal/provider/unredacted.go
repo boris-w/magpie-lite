@@ -22,9 +22,7 @@ func (p Provider) SkipsRedaction() bool {
 	if !p.Unredacted {
 		return false
 	}
-	if p.Account != nil {
-		return true // the agent's sign-in or a plugin's: its vendor is where it goes
-	}
+
 	for _, b := range []string{p.Chat, p.Responses, p.Anthropic, p.Gemini, p.Decide} {
 		if b != "" {
 			return true

@@ -5,11 +5,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/provider"
@@ -180,31 +178,6 @@ func TestMiniMaxKeysMakeH3Videos(t *testing.T) {
 		if filmsMiniMax(p) || len(Videomakers(p)) != 0 {
 			t.Fatalf("%s makes MiniMax videos", p.ID)
 		}
-	}
-}
-
-// A MiniMax model the user marked Video is listed beside H3 and made at
-// MiniMax's video API as H3 is (Hank on Discord, the Token Plan's sibling).
-func TestMiniMaxMakesTheVideoModelTheUserMarks(t *testing.T) {
-	fresh(t)
-	up := newFakeMiniMax(t)
-	p := minimaxProvider(t, "minimax", "minimax", up)
-	if err := catalog.SaveLive("minimax", p.Chat, []catalog.Model{{ID: "MiniMax-M3"}, {ID: "MiniMax-H4"}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := provider.SetModelKind("minimax/MiniMax-H4", provider.KindVideo); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.ContainsFunc(Videomakers(p), func(m catalog.Model) bool { return m.ID == "MiniMax-H4" && m.Films }) {
-		t.Fatalf("videomakers %v", Videomakers(p))
-	}
-	code, _, raw, _ := request(t, New(), http.MethodPost, "/v1/videos", "application/json", `{"model":"minimax/MiniMax-H4","prompt":"a magpie lands on a branch"}`)
-	if code != 200 {
-		t.Fatalf("create: %d %s", code, raw)
-	}
-	paths, bodies, _ := up.seen()
-	if paths[0] != "POST /v2/video_generation" || !strings.Contains(bodies[0], `"model":"MiniMax-H4"`) {
-		t.Fatalf("paths %v body %s", paths, bodies[0])
 	}
 }
 
@@ -406,61 +379,6 @@ func TestMiniMaxVideoFailuresSayWhy(t *testing.T) {
 	code, obj, raw, _ = request(t, s, http.MethodGet, "/v1/videos/"+id+"/content", "", "")
 	if code != 409 || !strings.Contains(errorOf(obj), "change what the video asks for") {
 		t.Fatalf("failed content: %d %s", code, raw)
-	}
-}
-
-// generate_video, with no model to name, makes its video with H3 when a
-// MiniMax key is all that makes videos; a task still queued when the call
-// has waited its time answers with the id to wait on, and asking again
-// while it is still queued says so again.
-func TestImageMCPMakesMiniMaxVideos(t *testing.T) {
-	fresh(t)
-	up := newFakeMiniMax(t)
-	minimaxProvider(t, "minimax-cn", "minimax-cn", up)
-	if m := AutoVideomaker(); m != "minimax-cn/MiniMax-H3" {
-		t.Fatalf("auto videomaker %q", m)
-	}
-	t.Setenv("MAGPIE_PUBLIC_URL", "")
-	s := New()
-	h := lanGuard(s.Handler())
-	was, wasPoll := imageMCPWithin, imageMCPPoll
-	t.Cleanup(func() { imageMCPWithin, imageMCPPoll = was, wasPoll })
-	imageMCPWithin, imageMCPPoll = 30*time.Millisecond, time.Millisecond
-	m := readImageReply(t, imagePost(h, "127.0.0.1:5000", imageToolCall(GenerateVideoTool, map[string]any{"prompt": "STUCK kite", "seconds": 4})))
-	text := m.Result.Content[0].Text
-	i := strings.Index(text, `"video_minimax-cn.424010985738699.`)
-	if m.Result.IsError || i < 0 || !strings.Contains(text, GenerationResultTool) {
-		t.Fatalf("still queued: %+v", m)
-	}
-	id := strings.Trim(strings.Fields(text[i:])[0], `".,`)
-	m = readImageReply(t, imagePost(h, "127.0.0.1:5000", imageToolCall(GenerationResultTool, map[string]any{"id": id})))
-	if m.Result.IsError || !strings.Contains(m.Result.Content[0].Text, id) {
-		t.Fatalf("still queued again: %+v", m)
-	}
-	imageMCPWithin = time.Minute
-	m = readImageReply(t, imagePost(h, "127.0.0.1:5000", imageToolCall(GenerateVideoTool, map[string]any{"prompt": "a kite", "seconds": 4})))
-	urls := urlsIn(m.Result.Content[0].Text)
-	if m.Result.IsError || len(urls) != 1 || !strings.HasSuffix(urls[0], "/content") {
-		t.Fatalf("made: %+v", m)
-	}
-	if w := imageGet(h, "127.0.0.1:5000", urls[0]); w.Code != 200 || w.Body.String() != "minimax-mp4-bytes" {
-		t.Fatalf("content: %d %s", w.Code, w.Body.String())
-	}
-	paths, bodies, _ := up.seen()
-	if paths[0] != "POST /v2/video_generation" || !strings.Contains(bodies[0], `"duration":4`) || !strings.Contains(bodies[0], `"ratio":"16:9"`) {
-		t.Fatalf("paths %v body %s", paths, bodies[0])
-	}
-}
-
-// A subscription that makes videos keeps its place as the one a request
-// naming no model goes to: a MiniMax key, paid by the second, comes after.
-func TestMiniMaxComesAfterOtherVideomakers(t *testing.T) {
-	grokSignedIn(t)
-	newGrokMedia(t)
-	up := newFakeMiniMax(t)
-	minimaxProvider(t, "minimax", "minimax", up)
-	if m := AutoVideomaker(); !strings.HasPrefix(m, "grok/") {
-		t.Fatalf("auto videomaker %q", m)
 	}
 }
 

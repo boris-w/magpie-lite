@@ -28,52 +28,6 @@ func benchChunks(b testing.TB, n, size int) []*rowChunk {
 	return chunks
 }
 
-// BenchmarkChunkRowsPass is one pass over a history's chunks, as a page's
-// pass reads them: with its strings copied (visitBlocks) and lent.
-func BenchmarkChunkRowsPass(b *testing.B) {
-	chunks := benchChunks(b, 40, 3000)
-	b.Run("copied", func(b *testing.B) {
-		b.ReportAllocs()
-		for range b.N {
-			n := 0
-			visitBlocks(chunks, time.Time{}, func(Record) { n++ })
-			if n != 40*3000 {
-				b.Fatal(n)
-			}
-		}
-	})
-	// a collection between passes, as polls while an agent works see:
-	// what a pass keeps in a sync.Pool is gone by the next
-	b.Run("copied after a collection", func(b *testing.B) {
-		b.ReportAllocs()
-		for range b.N {
-			b.StopTimer()
-			runtime.GC()
-			runtime.GC()
-			b.StartTimer()
-			n := 0
-			visitBlocks(chunks, time.Time{}, func(Record) { n++ })
-			if n != 40*3000 {
-				b.Fatal(n)
-			}
-		}
-	})
-	b.Run("lent", func(b *testing.B) {
-		b.ReportAllocs()
-		for range b.N {
-			rows := lentRows()
-			n := 0
-			for _, c := range chunks {
-				n += len(rows.of(c).Rows)
-			}
-			rows.release()
-			if n != 40*3000 {
-				b.Fatal(n)
-			}
-		}
-	})
-}
-
 // A pass that copies its strings decodes into the buffer passes keep, not
 // a sync.Pool's, which each collection empties: after one, the pass made
 // its decode buffer again, and grew it to the largest block (#4372). What

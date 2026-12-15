@@ -39,7 +39,6 @@ function serve(lang) {
     if (url.pathname === "/wails/runtime.js") return route.fulfill({ contentType: "text/javascript", body: "export const Window = {};" });
     if (url.pathname === "/api/state") return route.fulfill({ json: { agents: [{ id: "codex", name: "Codex", path: "/test/config.toml", icon: "codex-color", wired: false, fields: [{ key: "model", label: "model", value: "kimi/k3", options }] }], profiles: [], settings: { lang, theme: "light", guideHidden: true } } });
     if (url.pathname === "/api/model-speeds") return route.fulfill({ json: speeds });
-    if (url.pathname === "/api/agents/cli") return route.fulfill({ json: { agents: {}, pending: false } });
     if (url.pathname === "/api/groups") return route.fulfill({ json: { groups: [] } });
     if (url.pathname === "/api/usage/quotas") return route.fulfill({ json: [] });
     if (url.pathname.startsWith("/api/")) return route.fulfill({ json: {} });

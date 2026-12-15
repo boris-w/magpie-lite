@@ -20,15 +20,15 @@ func TestDueFetchedFromACopy(t *testing.T) {
 	ps := []Provider{{
 		ID: "acct", Key: "k", Keys: []KeyAccount{{Key: "a"}}, Models: []string{"m1"},
 		Headers: map[string]string{"x": "1"},
-		Account: &Account{Agent: "codex", User: "u@example.com"},
+		Chat:    "https://relay.example/v1", Decide: "https://openrouter.ai/api/v1",
 	}}
 	due, _ := newDueWaiting(ps, true)
 	if len(due) != 1 {
-		t.Fatalf("due = %d, want the account never listed", len(due))
+		t.Fatalf("due = %d, want the decision list never fetched", len(due))
 	}
-	due[0].p.Keys[0].Key = "changed"
-	due[0].p.Models[0] = "changed"
-	due[0].p.Headers["x"] = "changed"
+	due[0].Keys[0].Key = "changed"
+	due[0].Models[0] = "changed"
+	due[0].Headers["x"] = "changed"
 	if ps[0].Keys[0].Key != "a" || ps[0].Models[0] != "m1" || ps[0].Headers["x"] != "1" {
 		t.Fatalf("a due provider's fetch changed the shared list: %+v", ps[0])
 	}

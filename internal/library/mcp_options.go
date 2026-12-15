@@ -10,7 +10,7 @@ import (
 // ServerOpts are the settings a server takes beside its command or URL,
 // typed as key=value words on the command line (#6111, Abandon332 on X):
 // header=K=V (or K: V), env=K=V, timeout=SECS, call-timeout=SECS,
-// idle=SECS|never, agents=a,b, --local. A word
+// idle=SECS|never, agents=a,b. A word
 // the line means as the child's own argument comes after "--".
 type ServerOpts struct {
 	Headers  map[string]string
@@ -23,7 +23,6 @@ type ServerOpts struct {
 	Idle     *int
 	Agents   []string // the words of agents=, for the caller to resolve
 	HasAgent bool
-	Local    *bool
 }
 
 // optionNames are the words that, as key=value, are never a child's
@@ -48,11 +47,6 @@ func SplitServerWords(words []string) (cmd []string, o ServerOpts, err error) {
 		if w == "--" {
 			cmd = append(cmd, words[i+1:]...)
 			break
-		}
-		if w == "--local" {
-			t := true
-			o.Local = &t
-			continue
 		}
 		k, v, ok := strings.Cut(w, "=")
 		if !ok || strings.HasPrefix(k, "-") {
@@ -196,9 +190,6 @@ func (o ServerOpts) Apply(s *Server) error {
 	if o.Idle != nil {
 		s.KeepAlive = *o.Idle < 0
 		s.IdleTimeout = max(*o.Idle, 0)
-	}
-	if o.Local != nil {
-		s.Local = *o.Local
 	}
 	return nil
 }

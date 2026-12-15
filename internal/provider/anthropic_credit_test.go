@@ -90,7 +90,6 @@ func TestNoCreditHintScopedToAnthropicKeys(t *testing.T) {
 		body   string
 	}{
 		"relay":         {Provider{ID: "relay", Anthropic: "https://relay.example.com", Key: "sk-x"}, http.StatusBadRequest, anthropicCreditTooLow},
-		"account":       {Provider{ID: "claude", Anthropic: "https://api.anthropic.com", Account: &Account{User: "a@b.c"}}, http.StatusBadRequest, anthropicCreditTooLow},
 		"other refusal": {key, http.StatusBadRequest, `{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: Field required"}}`},
 		"other status":  {key, http.StatusTooManyRequests, anthropicCreditTooLow},
 		"chat only":     {Provider{ID: "o", Chat: "https://api.anthropic.com/v1", Key: "sk-x"}, http.StatusBadRequest, anthropicCreditTooLow},

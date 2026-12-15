@@ -38,7 +38,6 @@ function serve(lang, posts, relays = [relay], favicon = () => ({ icon: ICON.favi
     const body = req.method() === "POST" ? req.postDataJSON() || {} : null;
     if (body && url.pathname.startsWith("/api/")) posts.push({ path: url.pathname, body });
     if (url.pathname === "/api/state") return json(state);
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     if (url.pathname === "/api/providers" || url.pathname === "/api/provider/save") return json(providers);
     if (url.pathname === "/api/groups") return json({ groups: [] });
     if (url.pathname === "/api/icons/favicon") return json(await favicon(body));

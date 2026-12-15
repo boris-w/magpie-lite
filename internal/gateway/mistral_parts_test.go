@@ -105,24 +105,6 @@ func TestMistralPartsWholeFlattened(t *testing.T) {
 	}
 }
 
-// Replies of other upstreams pass byte for byte, streamed or not.
-func TestChatRelayWithoutPartsUntouched(t *testing.T) {
-	line := `data: {"choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":null}]}` + "\n"
-	if got := string(tidyLine([]byte(line))); got != line {
-		t.Fatalf("%s", got)
-	}
-	up := `{"id":"c1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"hi"} ,"finish_reason":"stop"}]}`
-	fresh(t)
-	a := &scripted{replies: []reply{{200, "application/json", up}}}
-	scriptedOn(t, "a", provider.Chat, a)
-	rec := httptest.NewRecorder()
-	New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions",
-		strings.NewReader(`{"model":"a/m","messages":[{"role":"user","content":"hi"}]}`)))
-	if rec.Code != 200 || rec.Body.String() != up {
-		t.Fatalf("%d %s", rec.Code, rec.Body.String())
-	}
-}
-
 // Spoken to Claude Code's API or to Codex's, the same stream is thinking
 // and then the text: a chunk of parts was not read at all, so both were
 // lost.

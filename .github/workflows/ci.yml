@@ -1,0 +1,166 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go vet and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GO_IMAGE: golang:1.26-bookworm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch Go modules
+        run: |
+          mkdir -p "$RUNNER_TEMP/modules"
+          docker run --rm --user "$(id -u):$(id -g)" -w /src \
+            -e HOME=/tmp -v "$PWD:/src:ro" -v "$RUNNER_TEMP/modules:/go/pkg/mod" \
+            "$GO_IMAGE" go mod download
+      - name: Run the suite with only loopback networking and a temporary home
+        shell: bash
+        run: |
+          git archive HEAD | docker run --rm -i --network none --user "$(id -u):$(id -g)" \
+            --add-host=www.python.org:93.184.216.34 -v "$RUNNER_TEMP/modules:/go/pkg/mod:ro" \
+            -e HOME=/tmp/home -e GOCACHE=/tmp/gocache -e GOFLAGS=-buildvcs=false \
+            -e GOPROXY=off -e GOTOOLCHAIN=local -e CGO_ENABLED=0 -e GOMAXPROCS=4 \
+            "$GO_IMAGE" sh -ec '
+              mkdir -p "$HOME" /tmp/src
+              cd /tmp/src
+              tar xf -
+              go vet -tags nogui ./...
+              go test -json -p=3 -timeout=25m -tags nogui -count=1 ./...
+            ' | python3 build/ci/go-results.py
+
+  ui:
+    name: Browser / ${{ matrix.suite }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [integration, gateway, mcp, skills]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.suite == 'integration'
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the real gateway and its packed UI
+        if: matrix.suite == 'integration'
+        run: |
+          make assets-pack
+          CGO_ENABLED=0 go build -tags nogui,grpcnotrace,packedassets -trimpath -o "$RUNNER_TEMP/magpie" .
+      - name: Install Playwright
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1.66.0
+          engines=(chromium)
+          if [[ "$SUITE" == integration ]]; then engines+=(webkit); fi
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps "${engines[@]}"
+      - name: Exercise the original Magpie pages
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          MAGPIE_LITE_BIN: ${{ runner.temp }}/magpie
+          ARTIFACT_DIR: ${{ runner.temp }}/screens
+          SUITE: ${{ matrix.suite }}
+        run: |
+          cd internal/gui/tests
+          if [[ "$SUITE" == integration ]]; then
+            node --test --test-reporter=spec lite.test.cjs
+            exit 0
+          fi
+          export BROWSER=chromium LANGS=en WIDTHS=980
+          case "$SUITE" in
+            gateway) files=(gateway-key-{mcp,routing}.test.cjs usage-mcp-tools.test.cjs provider-many-keys.test.cjs model-same-name-tell.test.cjs library-{groups,agentless-skills,env-refs,toggle-status,servers-bulk,zed-mcp}.test.cjs) ;;
+            mcp) files=(mcp-*.test.cjs library-mcp-*.test.cjs) ;;
+            skills) files=(skill-*.test.cjs library-{new-skill,skill-agent}.test.cjs) ;;
+            *) exit 1 ;;
+          esac
+          node --test --test-reporter=spec --test-concurrency=2 --test-timeout=300000 --test-force-exit "${files[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && matrix.suite == 'integration'
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screens/*.png
+          if-no-files-found: warn
+          retention-days: 5
+
+  package:
+    name: Package / ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            os: macos-15
+          - target: darwin-amd64
+            os: macos-15-intel
+          - target: windows
+            os: ubuntu-24.04
+          - target: linux
+            os: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build and check archives
+        run: bash build/ci/package.sh "${{ matrix.target }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ matrix.target }}
+          path: release-files/*
+          if-no-files-found: error
+          retention-days: 5
+
+  draft:
+    name: Draft tagged release
+    needs: [go, ui, package]
+    if: github.repository == 'boris-w/magpie-lite' && github.event_name == 'push' && startsWith(github.ref,'refs/tags/v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: packages
+      - name: Check the six archives and prepare a draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd packages
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          prefix="magpie-lite-$GITHUB_REF_NAME"
+          files=("$prefix"-{darwin,windows}-{amd64,arm64}.zip "$prefix"-linux-{amd64,arm64}.tar.gz)
+          sha256sum "${files[@]}" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "Magpie Lite $GITHUB_REF_NAME" --generate-notes "${files[@]}" SHA256SUMS

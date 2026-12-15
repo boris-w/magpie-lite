@@ -102,7 +102,7 @@ func deciderNames() []deciderName {
 		}
 	}
 	for _, p := range All() {
-		if p.DecideOnly() || p.IsPlugin() && p.Decides() {
+		if p.DecideOnly() {
 			add(cmp.Or(p.Name, p.ID), p.Name, p.ID)
 		}
 	}

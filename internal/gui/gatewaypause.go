@@ -3,7 +3,6 @@ package gui
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -12,7 +11,6 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/edit"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -89,30 +87,6 @@ type pauseJSON struct {
 	Fix    *gatewayFixJSON `json:"fix,omitempty"`
 }
 
-// pause hooks, vars for the tests: the agents connected now, whether one
-// is, and an agent's Disconnect and connect.
-var (
-	pauseWired      = func() []*agent.Agent { return wiredOf(agent.Detected()) }
-	pauseIsWired    = func(a *agent.Agent) bool { return a.Wired() }
-	pauseDisconnect = func(a *agent.Agent) error { return a.Disconnect() }
-	pauseConnect    = func(a *agent.Agent) error { _, err := a.ConnectHow(); return err }
-	pauseFind       = agent.Find
-)
-
-// wiredOf is those of as with magpie in their config.
-func wiredOf(as []*agent.Agent) []*agent.Agent {
-	var out []*agent.Agent
-	for _, a := range as {
-		if a.Wired() {
-			out = append(out, a)
-		}
-	}
-	return out
-}
-
-// pauseGateway disconnects every connected agent and stops the gateway
-// this process serves. An agent that can't be disconnected leaves the
-// gateway serving, with those disconnected before it connected again.
 func pauseGateway() pauseJSON {
 	pauseMu.Lock()
 	defer pauseMu.Unlock()
@@ -122,42 +96,19 @@ func pauseGateway() pauseJSON {
 	if !pausable.Load() {
 		return pauseJSON{Error: "only the app pauses its gateway"}
 	}
-	var done []*agent.Agent
 	ids := []string{}
-	for _, a := range pauseWired() {
-		err := pauseDisconnect(a)
-		// on magpie through the agents it runs (Orca), which go off on
-		// their own turn, and come back with them
-		var follows *agent.FollowsError
-		if errors.As(err, &follows) {
-			continue
-		}
-		if err != nil {
-			for _, b := range done {
-				if err := pauseConnect(b); err != nil {
-					log.Printf("gateway pause: %s not connected again: %v", b.ID, err)
-				}
-			}
-			return pauseJSON{Agent: a.Name, Error: err.Error()}
-		}
-		done = append(done, a)
-		ids = append(ids, a.ID)
-	}
 	b, _ := json.Marshal(pauseFile{Agents: ids})
 	err := os.MkdirAll(filepath.Dir(pausePath()), 0o755)
 	if err == nil {
 		err = edit.WriteAtomic(pausePath(), b)
 	}
 	if err != nil {
-		for _, b := range done {
-			_ = pauseConnect(b)
-		}
 		return pauseJSON{Error: err.Error()}
 	}
 	gatewayMu.Lock()
 	stopServedLocked()
 	gatewayMu.Unlock()
-	log.Printf("gateway: paused; %d agents disconnected", len(ids))
+	log.Print("gateway: paused")
 	if onPaused != nil {
 		onPaused()
 	}
@@ -200,34 +151,11 @@ func resumeGateway() pauseJSON {
 		return pauseJSON{Paused: true, Agents: ids, Fix: &out}
 	}
 	res := pauseJSON{Agents: ids}
-	var errs []error
-	for _, id := range ids {
-		a, err := pauseFind(id)
-		if err != nil || pauseIsWired(a) {
-			continue // gone since, or connected by hand meanwhile
-		}
-		if err := pauseConnect(a); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", a.Name, err))
-			if res.Agent == "" {
-				res.Agent = a.Name
-			}
-		}
-	}
-	if len(errs) > 0 {
-		res.Error = errors.Join(errs...).Error()
-	}
-	log.Printf("gateway: resumed; %d agents connected again", len(ids)-len(errs))
+	log.Print("gateway: resumed")
 	if onPaused != nil {
 		onPaused()
 	}
 	return res
-}
-
-// resumeOnWire resumes a paused gateway once an agent was put on it.
-func resumeOnWire(a *agent.Agent) {
-	if a != nil && pausedNow() && pauseIsWired(a) {
-		resumeGateway()
-	}
 }
 
 // gatewayPauseRoutes: POST /api/gateway/pause {"on": true|false}.

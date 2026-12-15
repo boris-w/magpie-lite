@@ -5,18 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/masking"
-	"github.com/yetone/magpie/internal/maskrec"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -49,16 +46,6 @@ func maskingFor(ctx context.Context) (context.Context, gwmw.Masker, error) {
 	return ctx, m, err
 }
 
-// redacted masks a request's secrets, as the settings say, before it goes
-// to a vendor, and wraps w so what the vendor answers has them back; done
-// writes what the wrapper still holds. Nothing masked, nothing wrapped. It
-// fails closed: masking wanted with no masker serving, or a masker that
-// fails, is an error, and the request goes nowhere (gwmw.Masking).
-func redacted(ctx context.Context, w http.ResponseWriter, body []byte) (http.ResponseWriter, []byte, func(), error) {
-	w, body, done, _, err := redactedHits(ctx, w, body)
-	return w, body, done, err
-}
-
 // redactedHits is redacted with what it swapped, for the record of it
 // (noteMasked). A masker that waits (for the local model's turn) stops
 // waiting when ctx ends, and the request goes nowhere.
@@ -71,9 +58,7 @@ func redactedHits(ctx context.Context, w http.ResponseWriter, body []byte) (http
 		b []byte
 		h maskHits
 	}
-	began := time.Now()
 	defer noteRedacting(ctx)()
-	ctx, unread := masking.WithUnread(ctx)
 	o, err := gwmw.Safely(func() out {
 		if t, ok := m.(gwmw.ContextTeller); ok {
 			b, hits := t.JSONHitsContext(ctx, body)
@@ -86,7 +71,6 @@ func redactedHits(ctx context.Context, w http.ResponseWriter, body []byte) (http
 		b, n := m.JSON(body)
 		return out{b, maskHits{n: n}}
 	})
-	o.h.took, o.h.unread = time.Since(began), unread()
 	if err == nil {
 		err = blocked(o.h)
 	}
@@ -102,35 +86,7 @@ func redactedHits(ctx context.Context, w http.ResponseWriter, body []byte) (http
 	// placeholders a turn of only new, unmasked words doesn't carry, and
 	// the model writes them back in its answer
 	rw, done := m.Writer(w)
-	done = toldBack(rw, done, &o.h)
 	return rw, o.b, done, o.h, nil
-}
-
-// toldBack is done, which then tells the request's record what rw put
-// back in the answer, where rw counts it and the request was recorded.
-func toldBack(rw http.ResponseWriter, done func(), h *maskHits) func() {
-	c, ok := rw.(interface{ Put() map[string]int })
-	if !ok {
-		return done
-	}
-	key := new(int64)
-	h.key = key
-	return func() {
-		done()
-		missed := 0
-		if c, ok := rw.(interface{ Unresolved() int }); ok {
-			missed = c.Unresolved()
-		}
-		maskrec.Restored(*key, c.Put(), missed)
-	}
-}
-
-// redactedPrompt masks a parsed image or video prompt before any vendor
-// body is built, including multipart forms, and restores the reply's text.
-// It fails closed as redacted does.
-func redactedPrompt(ctx context.Context, w http.ResponseWriter, prompt string) (http.ResponseWriter, string, func(), error) {
-	w, masked, done, _, err := redactedPromptHits(ctx, w, prompt)
-	return w, masked, done, err
 }
 
 // redactedPromptHits is redactedPrompt with what it swapped.
@@ -144,15 +100,7 @@ func redactedPromptHits(ctx context.Context, w http.ResponseWriter, prompt strin
 	}
 	// put back even with nothing masked, as redactedHits does
 	rw, done := m.Writer(w)
-	done = toldBack(rw, done, &h)
 	return rw, masked, done, h, nil
-}
-
-// maskedText is s masked as the settings say, and how many values it
-// swapped; an error when it can't be (fail closed).
-func maskedText(ctx context.Context, s string) (string, int, error) {
-	_, masked, h, err := maskTextHits(ctx, s)
-	return masked, h.n, err
 }
 
 // maskTextHits is maskedText with the masker that masked it and what it
@@ -167,9 +115,7 @@ func maskTextHits(ctx context.Context, s string) (gwmw.Masker, string, maskHits,
 		s string
 		h maskHits
 	}
-	began := time.Now()
 	defer noteRedacting(ctx)()
-	ctx, unread := masking.WithUnread(ctx)
 	o, err := gwmw.Safely(func() out {
 		if t, ok := m.(gwmw.ContextTeller); ok {
 			got, hits := t.TextHitsContext(ctx, s)
@@ -182,7 +128,6 @@ func maskTextHits(ctx context.Context, s string) (gwmw.Masker, string, maskHits,
 		got, n := m.Text(s)
 		return out{got, maskHits{n: n}}
 	})
-	o.h.took, o.h.unread = time.Since(began), unread()
 	if err == nil {
 		err = blocked(o.h)
 	}
@@ -223,7 +168,6 @@ func (e maskBlocked) Error() string {
 func blocked(h maskHits) error {
 	for _, x := range h.hits {
 		if x.Action == "block" {
-			noteBlocked(h)
 			return maskBlocked{x}
 		}
 	}
@@ -238,15 +182,6 @@ func maskStatus(err error) int {
 		return http.StatusBadRequest
 	}
 	return http.StatusServiceUnavailable
-}
-
-// restored is s with what a masker masked before put back; s when none
-// serves.
-func restored(s string, escaped bool) string {
-	if m, ok := gwmw.Served(); ok {
-		return m.Restore(s, escaped)
-	}
-	return s
 }
 
 // restoring wraps w so values masked before come back, when a masker
@@ -390,15 +325,7 @@ func maskedQuery(ctx context.Context, query string, p *provider.Provider) (strin
 	if p != nil && p.SkipsRedaction() {
 		return query, nil
 	}
-	_, masked, h, err := maskTextHits(ctx, query)
-	if err == nil {
-		id := ""
-		if p != nil {
-			id = p.ID
-		}
-		noteMasked(nil, "search", h, masked, 0, id, "")
-		noteRulesAlone(nil, h)
-	}
+	_, masked, _, err := maskTextHits(ctx, query)
 	return masked, err
 }
 
@@ -607,24 +534,4 @@ func maskRouteFor(r *http.Request, h maskHits) string {
 		}
 	}
 	return to
-}
-
-// codexMaskRoute is maskRouteFor for a turn of Codex's on its own ChatGPT
-// sign-in (codexUpstreamOn masks it there): masked here only when a
-// model is set that can take it, so nobody else's turn is masked twice.
-// A turn held back (redact.Block) is left to be held back there.
-func codexMaskRoute(r *http.Request, rest string, body []byte) string {
-	if rest != "/responses" || !MaskRoute(settings.Shared().RedactRouteTo) {
-		return ""
-	}
-	// one the user set to go unmasked goes there as written anyway
-	// (codexUpstreamOn), and stays on it
-	if !apiKey(r.Header) && codexRouteUnmasked(nil) {
-		return ""
-	}
-	_, _, _, hits, err := redactedHits(r.Context(), httptest.NewRecorder(), body)
-	if err != nil {
-		return ""
-	}
-	return maskRouteFor(agentTurn(r), hits)
 }

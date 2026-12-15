@@ -19,65 +19,6 @@ func entryOf(t *testing.T, id, name string) map[string]any {
 	return es[name]
 }
 
-// A server's call timeout (steinxia on X) reaches each agent that reads one
-// in a server's entry, under the agent's own key and in its own unit; an
-// agent that reads none is given nothing, and a server with none gives
-// nobody a key it didn't have.
-func TestCallTimeoutKeys(t *testing.T) {
-	s := &Server{Name: "render", Transport: "stdio", Command: "npx", Args: []string{"render-mcp"}, CallTimeout: 900}
-	for _, c := range []struct {
-		f   *mcpFile
-		key string
-		v   int
-	}{
-		{&mcpFile{Format: fmtClaude}, "timeout", 900000},
-		{&mcpFile{Format: fmtCodex}, "tool_timeout_sec", 900},
-		{&mcpFile{Format: fmtGemini}, "timeout", 900000},
-		{&mcpFile{Format: fmtOpenCode}, "timeout", 900000},
-		{&mcpFile{Format: fmtCopilot}, "timeout", 900000},
-		{&mcpFile{Format: fmtGoose}, "timeout", 900},
-		{&mcpFile{Format: fmtHermes}, "timeout", 900},
-		{&mcpFile{Format: fmtCline}, "timeout", 900},
-		{&mcpFile{Format: fmtKimi}, "toolTimeoutMs", 900000},
-		{&mcpFile{Format: fmtKiro}, "timeout", 900000},
-		{&mcpFile{Format: fmtGrok}, "tool_timeout_sec", 900},
-		{&mcpFile{Format: fmtOpenClaw}, "requestTimeoutMs", 900000},
-		{&mcpFile{Format: fmtPiNative}, "timeout", 900},
-		{&mcpFile{Format: fmtPiNative, Call: &omoCallKey}, "requestTimeoutMs", 900000},
-		{&mcpFile{Format: fmtPi}, "requestTimeoutMs", 900000},
-		{&mcpFile{Format: fmtOmp}, "timeout", 900000},
-		{&mcpFile{Format: fmtOmp, Call: &atomCallKey}, "timeout_ms", 900000},
-		{&mcpFile{Format: fmtDsh}, "toolCallTimeoutMs", 900000},
-		// Zed holds a context server to ten minutes at most
-		{&mcpFile{Format: fmtZed}, "timeout", 600},
-	} {
-		if v, ok := valueOf(c.f.encode(s), c.key); !ok || v != c.v {
-			t.Errorf("format %d: %s = %v (%v), want %d", c.f.Format, c.key, v, ok, c.v)
-		}
-		plain := *s
-		plain.CallTimeout = 0
-		if v, ok := valueOf(c.f.encode(&plain), c.key); ok && c.f.Format != fmtGoose {
-			t.Errorf("format %d: no call timeout, yet %s = %v", c.f.Format, c.key, v)
-		}
-	}
-	for _, f := range []*mcpFile{{Format: fmtCrush}, {Format: fmtCommandCode}, {Format: fmtDevin}, {Format: fmtZCode}, {Format: fmtTrae}, {Format: fmtCursor}, {Format: fmtAlma}, {Format: fmtDesktop}, {Format: fmtLiveAgent}, {Format: fmtClaude, NoCallKey: true}} {
-		for _, e := range f.encode(s) {
-			if strings.Contains(strings.ToLower(e.k), "timeout") {
-				t.Errorf("format %d (no tool timeout of its own) was given %s", f.Format, e.k)
-			}
-		}
-	}
-	// magpie's own servers keep the longer timeouts they had, where they
-	// had them, and no more
-	search := &Server{Name: searchServerName, Transport: "stdio", Command: "/opt/magpie"}
-	if v, _ := valueOf((&mcpFile{Format: fmtCodex}).encode(search), "tool_timeout_sec"); v != 120 {
-		t.Errorf("Codex's search entry: %v", v)
-	}
-	if _, ok := valueOf((&mcpFile{Format: fmtGrok}).encode(search), "tool_timeout_sec"); ok {
-		t.Error("Grok, whose own wait is 6000s, was given search's 120")
-	}
-}
-
 // The timeout follows the Library: set, changed and taken off again, in
 // the user-wide file of each agent given the server.
 func TestCallTimeoutFollowsLibrary(t *testing.T) {
@@ -282,56 +223,5 @@ func TestCallTimeoutOwnKeys(t *testing.T) {
 	}
 	if s := read(t, patch); strings.Contains(s, "toolCallTimeoutMs") {
 		t.Errorf("dsh kept the timeout taken off:\n%s", s)
-	}
-}
-
-// connor_yang on Discord: PI-Desktop's magpie went "failed" often. On the
-// first list after magpie starts, the hub's tools/list waits up to
-// gateway.HubListWait for servers still starting, and PI-Desktop gives
-// tools/list the 10s of its start unless its timeoutSeconds is set; Codex
-// gives the start and the list 30s unless startup_timeout_sec is. Each
-// marked the whole hub failed when a server took longer. The hub's entry
-// now outwaits the hub: Codex's startup key past the list's wait, and
-// PI-Desktop's one key past the list's and a call's alike. Claude Code,
-// whose timeout is a call's alone, is given none, and a value the user
-// wrote on the hub's entry stays.
-func TestHubEntryOutwaitsHubList(t *testing.T) {
-	h := hubSandbox(t)
-	piDesktopHere(t, h)
-	ok(t)(SaveServer("", Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "fs"}, Agents: []string{"claude", "codex", "pi-desktop"}}))
-	ok(t)(SetMCPHub(true))
-	list := int(gateway.HubListWait().Seconds())
-	call := int(gateway.HubCallWait().Seconds())
-
-	pd := entryOf(t, "pi-desktop", HubEntry)
-	if pd == nil || numberOf(pd["timeoutSeconds"]) <= max(list, call) {
-		t.Fatalf("PI-Desktop's hub entry: timeoutSeconds %v, not past the hub's %ds list and %ds call waits: %v", pd["timeoutSeconds"], list, call, pd)
-	}
-	cx := entryOf(t, "codex", HubEntry)
-	if cx == nil || numberOf(cx["startup_timeout_sec"]) <= list {
-		t.Fatalf("Codex's hub entry: startup_timeout_sec %v, not past the hub's %ds list wait: %v", cx["startup_timeout_sec"], list, cx)
-	}
-	if cx["tool_timeout_sec"] != nil {
-		t.Errorf("Codex's hub entry was given a call timeout: %v", cx)
-	}
-	if e := entryOf(t, "claude", HubEntry); e == nil || e["timeout"] != nil {
-		t.Errorf("Claude Code's hub entry: %v", e)
-	}
-
-	// a longer call timeout behind the hub still wins
-	ok(t)(SaveServer("fs", Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "fs"}, CallTimeout: 300, Agents: []string{"claude", "codex", "pi-desktop"}}))
-	if e := entryOf(t, "pi-desktop", HubEntry); !isNumber(e["timeoutSeconds"], 300+hubCallMargin) {
-		t.Errorf("PI-Desktop's hub entry with a 300s server: %v", e["timeoutSeconds"])
-	}
-
-	// PI-Desktop's own on the hub's entry
-	p := filepath.Join(h, ".agents", "servers", HubEntry+".json")
-	m := readPIDesktopServer(t, p)
-	m["timeoutSeconds"] = 45
-	b, _ := json.MarshalIndent(m, "", "  ")
-	write(t, p, string(b))
-	ok(t)(SaveServer("fs", Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "fs"}, Agents: []string{"claude", "codex", "pi-desktop"}}))
-	if e := entryOf(t, "pi-desktop", HubEntry); !isNumber(e["timeoutSeconds"], 45) {
-		t.Errorf("the user's timeoutSeconds on PI-Desktop's hub entry became %v", e["timeoutSeconds"])
 	}
 }

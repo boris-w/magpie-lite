@@ -107,7 +107,7 @@ func (s *Server) ownSearch(ctx context.Context, p provider.Provider, query strin
 // service, a ChatGPT account named with codexSearchModel by the backend's
 // search, any other by its model.
 func (s *Server) searchBy(ctx context.Context, p provider.Provider, model, query, effort string) (string, []Hit, error) {
-	if provider.KimiCodeSearch(p) != "" || model == codexSearchModel && codexSearches(p) {
+	if provider.KimiCodeSearch(p) != "" {
 		// the plan's service is asked with the key itself: the one
 		// magpie's own requests are set to, if any, and none other while
 		// it is off (ownAccountOn); a model's search is held in serve
@@ -121,9 +121,6 @@ func (s *Server) searchBy(ctx context.Context, p provider.Provider, model, query
 	// search service's ask, logged as one for its own model is
 	if provider.KimiCodeSearch(p) != "" {
 		return s.askOwnSearch(ctx, p, provider.KimiCodeSearch(p), query, s.kimiSearch)
-	}
-	if model == codexSearchModel && codexSearches(p) {
-		return s.codexSearchBy(ctx, p, query)
 	}
 	return s.searchWith(ctx, p, model, query, effort)
 }

@@ -247,7 +247,7 @@ function renderGatewayKeys() {
     tick.onclick = () => gatewayKeyAction(k.off ? "on-key" : "off-key", { key: k.id });
     // the copy sits by the key it copies (the owner: stranded among the
     // badges it read as nobody's); Rotate and Remove wait in the row's menu
-    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), ...(!gatewayOnly && k.memory && gatewayKeyCanAdmin(k) ? [gatewayMemoryTag()] : []), ...(!gatewayOnly && k.library && gatewayKeyCanAdmin(k) ? [gatewayLibraryTag(k)] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...(gatewayOnly ? [] : gatewayMCPBadge(k)), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), ...gatewaySessionsBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
+    row.append(tick, gatewayRename(k), el("span", "plan mono", k.masked), copyCallerKeyBtn(k), el("span", "grow"), ...(k.browser ? [gatewayBrowserTag()] : k.readOnly ? [gatewayReadOnlyTag()] : k.admin && gatewayKeyCanAdmin(k) ? [gatewayAdminTag(k)] : []), gatewayModelsBadge(k), ...gatewayKeptOutBadge(k), ...gatewayMCPBadge(k), gatewayQuotasBadge(k), ...(k.browser || k.readOnly ? [] : [gatewayConcurrencyBadge(k), ...gatewaySessionsBadge(k), gatewayTierBadge(k), gatewayRoutingBadge(k), gatewayRedactBadge(k)]), gatewayLimitBadge(k), gatewayKeyMore(k));
     const under = gatewayLimit?.id === k.id ? [gatewayLimitEditor(k)] : [...keyUsed(k).map((u) => gatewayLimitLine(k, u)), ...gatewaySpendLine(k)];
     if (under.length) row.classList.add("with-limit"), row.append(...under);
     list.append(row);
@@ -356,7 +356,7 @@ function gatewayKeyMore(k) {
         : { name: "Make read-only", icon: EYE_GLYPH, run: () => gatewayKeyAccess(k, true), off: k.lan, why: k.lan ? t("The sharing key is given to agents, so it can't be read-only") : "" }]),
       // the MCP servers and tools it may use (wakaka on Discord); the
       // Browser key connects the extension alone
-      ...(gatewayOnly || k.browser ? [] : [{ name: "MCP servers", icon: MCP_GLYPH, run: () => gatewayMCPPick(k, more) }]),
+      ...(k.browser ? [] : [{ name: "MCP servers", icon: MCP_GLYPH, run: () => gatewayMCPPick(k, more) }]),
       // every account but some, those signed in later too (LeiWang_2000
       // on X); the Browser key uses no account
       // a name of the key's own for a model it may use (tsingchao on X)
@@ -396,15 +396,8 @@ function gatewayAdvanced(k, anchor) {
   openRowMenu(anchor, [
     ...(!gatewayKeyCanList(k) ? [] : [{ name: "Models listed", icon: LIST_GLYPH, run: () => gatewayKindsPick(k, anchor) }]),
     ...(gatewayKeyCanAdmin(k) ? [{ name: "Management API", icon: ADVANCED_GLYPH, run: () => gatewayAdminPick(k, anchor) }] : []),
-    ...(!gatewayOnly && gatewayKeyCanAdmin(k) ? [{ name: "Library API", icon: LIBRARY_GLYPH, run: () => gatewayLibraryPick(k, anchor) }] : []),
-    ...(gatewayOnly ? [] : [{ name: "Magpie Memory", icon: MEMORY_GLYPH, run: () => gatewayMemoryPick(k, anchor), off: !gatewayKeyCanAdmin(k), why: gatewayMemoryWhyNot(k) }]),
+
   ]);
-}
-// gatewayMemoryWhyNot is why k can't use Magpie Memory from other
-// computers, as access's memory-key refuses it, "" when it can
-function gatewayMemoryWhyNot(k) {
-  if (gatewayKeyCanAdmin(k)) return "";
-  return t(k.lan ? "The sharing key is given to agents, so it can't use memory from other computers: add a key for that" : "An issued or expiring key can't use memory from other computers: add a key of your own for that");
 }
 // gatewayKeyCanList: a key whose /v1/models may list more than chat
 // models: one that uses models, not the sharing key (gatewayKindsPick).
@@ -429,28 +422,6 @@ function gatewayKindsPick(k, anchor) {
     if (out) status(t(v ? "{name} lists image and video models too" : "{name} lists chat models", { name: k.name }), "ok");
   }, "Models listed", "sess-menu");
 }
-const MEMORY_GLYPH = "M3 3.5h10v9H3zM5.5 6h5M5.5 8h5M5.5 10h3";
-// gatewayMemoryPick sets whether the key's agents on other computers may
-// read and save Magpie Memory (/mcp/magpie/memory and the hub's
-// magpie-memory, Niapyaya on X). This computer's agents always may.
-function gatewayMemoryPick(k, anchor) {
-  const opts = [
-    { v: "", name: "From this computer" },
-    { v: "any", name: "From any computer" },
-  ];
-  openProtoMenu(anchor, opts, k.memory ? "any" : "", async (v) => {
-    if (v === (k.memory ? "any" : "")) return;
-    const out = await gatewayKeyAction("memory-key", { key: k.id, memory: v === "any" });
-    if (out) status(t(v ? "{name} can read and save Magpie Memory from any computer" : "{name} uses Magpie Memory from this computer only", { name: k.name }), "ok");
-  }, "Magpie Memory", "sess-menu");
-}
-// a key whose agents elsewhere read and save Magpie Memory says so in its
-// row, always: what it saves goes into every agent's instructions here
-function gatewayMemoryTag() {
-  const tag = el("span", "amodels key-readonly key-memory set", t("Memory from any computer"));
-  tag.title = t("This key's agents on other computers can read and save Magpie Memory, and are given the Library's skills, while magpie is shared");
-  return tag;
-}
 // gatewayAdminPick sets how the key may use the management API
 // (/v1/magpie/admin/): not at all, from this computer, or from any
 async function gatewayAdminPick(k, anchor) {
@@ -464,29 +435,6 @@ async function gatewayAdminPick(k, anchor) {
     const out = await gatewayKeyAction("admin-key", { key: k.id, admin: v });
     if (out) status(t(v === "any" ? "{name} can manage magpie from any computer" : v ? "{name} can manage magpie from this computer" : "{name} can't manage magpie", { name: k.name }), "ok");
   }, "Management API", "sess-menu");
-}
-const LIBRARY_GLYPH = "M3 3h3v10H3zM7 3h3v10H7zM11 4.2l2-.5 2 8.3-2 .5z";
-// gatewayLibraryPick sets how the key may write the Library's instructions
-// and skills through the management API's /library/ routes, and nothing
-// else there (new_niu_ma on X): not at all, from this computer, or from any
-function gatewayLibraryPick(k, anchor) {
-  const opts = [
-    { v: "", name: "Off" },
-    { v: "local", name: "From this computer" },
-    { v: "any", name: "From any computer" },
-  ];
-  openProtoMenu(anchor, opts, k.library || "", async (v) => {
-    if (v === (k.library || "")) return;
-    const out = await gatewayKeyAction("library-key", { key: k.id, library: v });
-    if (out) status(t(v === "any" ? "{name} can write the Library's instructions and skills from any computer" : v ? "{name} can write the Library's instructions and skills from this computer" : "{name} can't write the Library", { name: k.name }), "ok");
-  }, "Library API", "sess-menu");
-}
-// a key that can write the Library says so in its row, always: what it
-// writes goes into every agent's instructions and skills here
-function gatewayLibraryTag(k) {
-  const tag = el("span", "amodels key-readonly key-library set", t("Writes the Library"));
-  tag.title = t(k.library === "any" ? "This key can change the Library's instructions and skills through the management API, from any computer" : "This key can change the Library's instructions and skills through the management API, from this computer");
-  return tag;
 }
 // a key that can manage magpie says so in its row, always
 function gatewayAdminTag(k) {
@@ -1245,11 +1193,10 @@ const KEY_ROUTINGS = [
 ];
 function gatewayRoutingBadge(k) {
   const own = k.routing || "";
-  const opts = KEY_ROUTINGS.filter(([v]) => v === own || !(ROTATION.has(v) && featuresOff.has("rotation")))
-    .map(([v, name]) => ({ v, name }))
-    .concat(jsRoutings(own).filter(([v]) => !KEY_ROUTINGS.some(([id]) => id === v)).map(([v, name]) => ({ v, name, literalName: true })));
+  const opts = KEY_ROUTINGS
+    .map(([v, name]) => ({ v, name }));
   const cur = opts.find((o) => o.v === own) || opts[0];
-  const word = (o) => o.literalName ? o.name : t(o.name);
+  const word = (o) => t(o.name);
   const b = el("button", "amodels key-routing" + (own ? " set" : ""));
   b.type = "button";
   b.textContent = own ? word(cur) : t("Group routing");
@@ -1707,27 +1654,7 @@ function gatewayLimitEditor(k) {
   }
   foot.append(cancel, save);
   if (which) box.append(which);
-  // the limits are the Key limits built-in's: off, Save was refused with
-  // "turn the plugin on" and nothing here said where (the scattered
-  // settings audit after netube99 on X); the line shows only while it is
-  // off (data-feature-off) and turns it on in place
-  const off = el("div", "klf-off");
-  off.dataset.featureOff = "budget";
-  const on = el("button", "text", t("Turn on"));
-  on.type = "button";
-  on.onclick = async (e) => {
-    e.stopPropagation();
-    on.disabled = true;
-    try {
-      applyFeatures(prefs.builtins = await api("plugins/builtin", { id: "budget", on: true }));
-      status(t("Saved"), "ok", 1500);
-    } catch (err) {
-      status(t(err.message), "err");
-    }
-    on.disabled = false;
-  };
-  off.append(el("span", "", t("Off in Plugins › Built-in")), on);
-  box.append(off, fields, hint, err);
+  box.append(fields, hint, err);
   if (used) {
     // count from 0 again, tokens and cost together (#1509)
     const zero = el("button", "text klf-reset", t("Reset usage"));
@@ -1821,11 +1748,6 @@ function restLineOf(r, model, title, name, lifted) {
   else line.append(go), add("why", t(off ? "The next request asks it again. Refused again, it stays out." : "Ends the rest: the next request asks it again. Refused again, it rests again."));
   return line;
 }
-
-const accountRestLines = (p, user) => {
-  const u = String(user).toLowerCase(), rs = p.accountRests?.[u] || [];
-  return rs.filter(restShown).map((r) => restLineOf(r, r.model, r.model ? t("Until then {model} goes to another account; its other models are used as before", { model: r.model }) : t("The gateway passes this account over until then, and tries the next one"), r.model ? r.model + " · " + shownText(p, user) : shownText(p, user), () => p.accountRests[u] = rs.filter((x) => x !== r)));
-};
 
 // a key's rest, worded as the Routing page words a failure
 const KEY_FAIL = { rate: "rate limited", credit: "out of credit", quota: "quota used up", other: "failed", auth: "sign-in required", verify: "needs verification", refused: "refused (safety filter)", proxy: "proxy not reachable", slow: "slow to start", suspended: "suspended by the vendor", restricted: "restricted by the vendor" };

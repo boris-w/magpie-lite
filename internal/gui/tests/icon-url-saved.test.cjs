@@ -34,7 +34,6 @@ function serve(lang, posts) {
     const body = req.method() === "POST" ? req.postDataJSON() || {} : null;
     if (body && url.pathname.startsWith("/api/")) posts.push({ path: url.pathname, body });
     if (url.pathname === "/api/state") return json(state);
-    if (url.pathname === "/api/plugins") return json({ plugins: [] });
     const list = () => ({ providers: [relay], presets: [], excluded: [], gateway: { running: true, window: true } });
     if (url.pathname === "/api/providers") return json(list());
     if (url.pathname === "/api/groups") return json({ groups: [] });

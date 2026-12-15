@@ -147,28 +147,6 @@ func TestGroupToldItsLargestWindow(t *testing.T) {
 	t.Fatal("no group deepseek")
 }
 
-// #120: a subscription's models take the window the user sets on it, over
-// the one its backend says (Codex: 272K) — kept through the account's save.
-func TestContextSetOnAccount(t *testing.T) {
-	signIn(t)
-	of := func() int {
-		for _, e := range Served() {
-			if e.ID == "codex/gpt-5.5" {
-				return e.Context
-			}
-		}
-		t.Fatal("no codex/gpt-5.5")
-		return 0
-	}
-	before := of()
-	if err := Save(Provider{ID: "codex", Contexts: map[string]int{"*": 872000}}); err != nil {
-		t.Fatal(err)
-	}
-	if got := of(); got != 872000 {
-		t.Errorf("set: %d, was %d", got, before)
-	}
-}
-
 // #2112: OpenCode Go set to 512K for all of its models, to spend less.
 // cat-jam-free, which models.dev says takes 262144, is told 262144, not
 // 512K; DeepSeek V4.1 Flash (1M) is told the 512K set, and so is a model

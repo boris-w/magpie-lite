@@ -17,17 +17,6 @@ const (
 	noWindow     = 0x08000000
 )
 
-// alive reports whether pid is still running.
-func alive(pid int) bool {
-	h, err := syscall.OpenProcess(synchronize, false, uint32(pid))
-	if err != nil {
-		return false
-	}
-	defer syscall.CloseHandle(h)
-	ev, _ := syscall.WaitForSingleObject(h, 0)
-	return ev == waitTimeout
-}
-
 // detach starts a relaunched magpie outside this one's console, so it
 // outlives it. It gets no console at all, so Windows ignores the
 // CREATE_NO_WINDOW proc may have set.
@@ -46,22 +35,4 @@ func Reexec(exe string, args, env []string) error {
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return proc.StartReaped(cmd)
-}
-
-// trialStart starts path suspended and ends it at once: Windows checks a
-// program when it creates its process, so one Smart App Control or
-// another application control policy won't run fails here, and none of
-// one it will run runs.
-func trialStart(path string) error {
-	cmd := proc.Command(path)
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.CreationFlags |= suspended | noWindow
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	cmd.Process.Kill()
-	cmd.Wait()
-	return nil
 }

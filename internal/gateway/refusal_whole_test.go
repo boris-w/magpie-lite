@@ -1,10 +1,7 @@
 package gateway
 
 import (
-	"io"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -29,84 +26,6 @@ func liveRests() []string {
 	return out
 }
 
-// A Codex account's refusal said inside its stream — response.failed or
-// the error event, with a code (cyber_policy) and no type, or after some
-// of the reply — is told to a client answered whole (stream:false
-// Responses, Chat and Messages, each streamed upstream) as a refusal: the
-// next account is asked and nobody rests (#3274). Before, the whole path
-// answered it 502 api_error: the same account was asked again, and every
-// account but the last rested, so two such turns benched a pool.
-func TestStreamRefusalAnsweredWholeRestsNobody(t *testing.T) {
-	refusals := []struct {
-		name   string
-		events []string
-	}{
-		{"response.failed", []string{
-			`data: {"type":"response.created","response":{"id":"r0"}}`,
-			`data: {"type":"response.failed","response":{"id":"r0","status":"failed","error":{"code":"cyber_policy","message":"` + cyberPolicyMsg + `"}}}`}},
-		{"error event", []string{
-			`data: {"type":"response.created","response":{"id":"r0"}}`,
-			`data: {"type":"error","code":"cyber_policy","message":"` + cyberPolicyMsg + `","param":null}`}},
-		{"after some text", []string{
-			`data: {"type":"response.created","response":{"id":"r0"}}`,
-			`data: {"type":"response.output_text.delta","delta":"Sure, "}`,
-			`data: {"type":"response.failed","response":{"id":"r0","status":"failed","error":{"code":"cyber_policy","message":"` + cyberPolicyMsg + `"}}}`}},
-	}
-	routes := []struct{ name, path, body string }{
-		{"responses", "/v1/responses", `{"model":"codex/gpt-5.5","stream":false,"input":"ping"}`},
-		{"chat", "/v1/chat/completions", `{"model":"codex/gpt-5.5","messages":[{"role":"user","content":"ping"}]}`},
-		{"messages", "/v1/messages", `{"model":"codex/gpt-5.5","max_tokens":64,"messages":[{"role":"user","content":"ping"}]}`},
-	}
-	for _, x := range refusals {
-		refuse := func(w http.ResponseWriter) {
-			w.Header().Set("Content-Type", "text/event-stream")
-			io.WriteString(w, sse(x.events...))
-		}
-		for _, rt := range routes {
-			ask := func(s *Server) (int, string) {
-				rec := httptest.NewRecorder()
-				s.Handler().ServeHTTP(rec, httptest.NewRequest("POST", rt.path, strings.NewReader(rt.body)))
-				return rec.Code, rec.Body.String()
-			}
-			t.Run(x.name+"/"+rt.name+"/next answers", func(t *testing.T) {
-				codexSignedIn(t, "b@example.com")
-				var tried []string
-				chatgptRefusing(t, &tried, refuse)
-				s := New()
-				code, body := ask(s)
-				if code != 200 || !strings.Contains(body, "pong") || strings.Join(tried, ",") != "acct-1,acct-2" {
-					t.Fatalf("status %d (tried %v): %s", code, tried, body)
-				}
-				if r := lastRoute(s); len(r.Tries) != 2 || r.Tries[0].Fail != failRefused || r.Tries[0].Rest != nil {
-					t.Fatalf("tries: %+v", r.Tries)
-				}
-				if rs := liveRests(); len(rs) > 0 {
-					t.Fatalf("set aside by a refusal: %v", rs)
-				}
-			})
-			t.Run(x.name+"/"+rt.name+"/nobody left", func(t *testing.T) {
-				codexSignedIn(t, "b@example.com", "c@example.com")
-				var tried []string
-				chatgptRefusing(t, &tried, refuse, "acct-2", "acct-3")
-				s := New()
-				code, body := ask(s)
-				if code != 400 || !strings.Contains(body, "refused this request") || !strings.Contains(body, "cyber_policy") ||
-					strings.Join(tried, ",") != "acct-1,acct-2,acct-3" {
-					t.Fatalf("status %d (tried %v): %s", code, tried, body)
-				}
-				for _, try := range lastRoute(s).Tries {
-					if try.Fail != failRefused || try.Rest != nil {
-						t.Fatalf("tries: %+v", lastRoute(s).Tries)
-					}
-				}
-				if rs := liveRests(); len(rs) > 0 {
-					t.Fatalf("set aside by a refusal: %v", rs)
-				}
-			})
-		}
-	}
-}
-
 // restAfter, wherever it is reached, rests nobody for a 400 whose error
 // object is the safety filter's (#3274's cyber_policy), counting no
 // failure; read from the error's code, a 400 that only echoes the same
@@ -125,7 +44,7 @@ func TestRestAfterPolicyRefusal(t *testing.T) {
 	} {
 		t.Run(x.name, func(t *testing.T) {
 			s := &Server{}
-			c := candidate{p: provider.Provider{ID: "codex", Account: &provider.Account{Agent: "codex", User: "refusal-" + strings.ReplaceAll(x.name, " ", "-") + "@x.com"}}, model: "gpt-5.5", rest: "codex#" + x.name}
+			c := candidate{p: provider.Provider{ID: "codex", Key: "key"}, model: "gpt-5.5", rest: "codex#" + x.name}
 			t.Cleanup(func() {
 				clearRest(c.restKey())
 				clearRest(c.restID())

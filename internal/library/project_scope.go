@@ -3,7 +3,6 @@ package library
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -50,11 +49,6 @@ var (
 	projectOffAgents      = []string{"claude", "codex"}
 	projectSkillOffAgents = []string{"claude"}
 )
-
-// ProjectOffAgents are the agents a project can turn a global server off
-// for, and ProjectSkillOffAgents a global skill.
-func ProjectOffAgents() []string      { return slices.Clone(projectOffAgents) }
-func ProjectSkillOffAgents() []string { return slices.Clone(projectSkillOffAgents) }
 
 // claudeLocal is what magpie wrote in Claude Code's record of a project.
 type claudeLocal struct {
@@ -443,7 +437,7 @@ func (l *Library) syncSkillsOff(p *Project, fail func(what string, err error)) {
 	sort.Strings(mine)
 	p.Overrides = mine
 	// the file holds the project's plugins' hooks too (project_plugins.go)
-	if len(mine) == 0 && len(p.HookRecs["claude"]) == 0 && len(p.ClaudeWrote) == 0 {
+	if len(mine) == 0 {
 		p.dropMadeFile(claudeSettingsRel)
 	}
 }
@@ -464,12 +458,6 @@ func (p *Project) dropMadeFile(rel string) {
 		format = fmtCodex
 	}
 	blank := blankFile(abs, format)
-	if !blank && rel == projectHookFiles["cursor"] {
-		// the "version": 1 magpie wrote with Cursor's hooks is not the user's
-		doc, err := edit.Read(abs)
-		doc = edit.TrimBOM(doc)
-		blank = err == nil && json.Valid(doc) && canonical(doc) == `{"version":1}`
-	}
 	if blank {
 		if err := os.Remove(abs); err != nil && !os.IsNotExist(err) {
 			return
@@ -499,9 +487,7 @@ func (l *Library) syncTrees(p *Project, res *Result, hubs map[string]*Server) {
 		if t == nil {
 			t = &Project{Dir: d}
 		}
-		t.Copy, t.Skills, t.Servers, t.ServersOff, t.SkillsOff, t.Subagents = p.Copy, p.Skills, p.Servers, p.ServersOff, p.SkillsOff, p.Subagents
-		t.Instr, t.InstrAgents, t.Plugins, t.ClaudePlugins, t.Hooks, t.Pi = p.Instr, p.InstrAgents, p.Plugins, p.ClaudePlugins, p.Hooks, p.Pi
-		t.piFromOld = p.piFromOld
+		t.Copy, t.Skills, t.Servers, t.ServersOff, t.SkillsOff = p.Copy, p.Skills, p.Servers, p.ServersOff, p.SkillsOff
 		l.syncFolder(t, res, hubs)
 		trees = append(trees, t)
 	}
@@ -514,8 +500,7 @@ func (l *Library) syncTrees(p *Project, res *Result, hubs map[string]*Server) {
 		}
 		// no longer one of the repository's worktrees, or no longer the
 		// project's: what magpie put there comes out
-		t.Skills, t.Servers, t.ServersOff, t.SkillsOff, t.Subagents = nil, nil, nil, nil, nil
-		t.Instr, t.InstrAgents, t.Plugins, t.ClaudePlugins, t.Hooks, t.Pi = "", nil, nil, nil, nil, nil
+		t.Skills, t.Servers, t.ServersOff, t.SkillsOff = nil, nil, nil, nil
 		l.syncFolder(t, res, nil)
 		if t.holds() {
 			trees = append(trees, t)
@@ -538,79 +523,14 @@ func (p *Project) tree(dir string) *Project {
 
 // holds says whether magpie has anything of its own in the folder still.
 func (p *Project) holds() bool {
-	return len(p.Placed) > 0 || len(p.Wrote) > 0 || len(p.CodexOff) > 0 || len(p.Overrides) > 0 || len(p.MadeFiles) > 0 || len(p.AgentFiles) > 0 || len(p.InstrFiles) > 0 || len(p.HookRecs) > 0 || len(p.ClaudeWrote) > 0 || len(p.PiRecs) > 0
+	return len(p.Placed) > 0 || len(p.Wrote) > 0 || len(p.CodexOff) > 0 || len(p.Overrides) > 0 || len(p.MadeFiles) > 0
 }
 
 // ignored are the files and folders of the project magpie put there, which
 // are kept out of git.
 func (p *Project) ignored() []string {
 	out := slices.Concat(p.Placed, p.MadeFiles)
-	for _, f := range p.AgentFiles {
-		out = append(out, f.Path)
-	}
-	// a file magpie made for the project's instructions; one of the
-	// user's, in git or not, stays as git has it
-	for _, f := range p.InstrFiles {
-		if f.Made {
-			out = append(out, f.Path)
-		}
-	}
 	return out
-}
-
-// treesChanged says whether a project's repository has a worktree its
-// records don't, or lost one: the library is synced again then
-// (keepProjectTrees), for a worktree made with git to follow its project.
-func (l *Library) treesChanged() bool {
-	for _, p := range l.Projects {
-		// v0.1.4702's literal Pi entries, to take out of the files
-		if p.piStrays {
-			return true
-		}
-		// a folder made a repository since (git init): its entries go
-		// into the new info/exclude
-		if len(p.ignored()) > 0 {
-			if g, ok := gitOf(p.Dir); ok {
-				b, _ := os.ReadFile(filepath.Join(g.Common, "info", "exclude"))
-				if !strings.Contains(string(b), excludeBegin(p.Dir)) {
-					return true
-				}
-			}
-		}
-		// kept to its own checkout: no worktree follows it, and the
-		// change that kept it so took them out
-		if p.MainOnly {
-			continue
-		}
-		if len(p.Skills)+len(p.Servers)+len(p.ServersOff)+len(p.SkillsOff)+len(p.Subagents)+len(p.InstrAgents)+len(p.Plugins)+len(p.Hooks)+len(p.ClaudePlugins)+len(p.Pi) == 0 && len(p.Trees) == 0 {
-			continue
-		}
-		dirs := p.treeDirs()
-		if len(dirs) != len(p.Trees) {
-			return true
-		}
-		for _, d := range dirs {
-			if p.tree(d) == nil {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// keepProjectTrees syncs the library again when a project's repository
-// has a new worktree, or lost one, or the project's folder became a
-// repository.
-func keepProjectTrees() {
-	mu.Lock()
-	l, err := load()
-	mu.Unlock()
-	if err != nil || !l.treesChanged() {
-		return
-	}
-	if _, err := change(func(*Library) error { return nil }); err != nil {
-		log.Println("library: a project's worktrees:", err)
-	}
 }
 
 // ---- changing -------------------------------------------------------------

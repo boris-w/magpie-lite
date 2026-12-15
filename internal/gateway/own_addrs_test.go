@@ -27,42 +27,6 @@ func heldOwnAddrs(t *testing.T, read func() ([]net.Addr, error)) (now *time.Time
 	return now, reads
 }
 
-// This computer's addresses are asked of the system once a second at
-// most, however many requests from another address come in, and an
-// address it gains is seen once that second is up.
-func TestOwnAddrsReadOncePerSecond(t *testing.T) {
-	lan := &net.IPNet{IP: net.ParseIP("192.168.50.7"), Mask: net.CIDRMask(24, 32)}
-	addrs := []net.Addr{lan}
-	now, reads := heldOwnAddrs(t, func() ([]net.Addr, error) { return addrs, nil })
-	mine, other := netip.MustParseAddr("192.168.50.7"), netip.MustParseAddr("192.168.50.8")
-	for range 1000 {
-		if !ownAddr(mine) || ownAddr(other) {
-			t.Fatal("wrong answer from the first read")
-		}
-	}
-	if *reads != 1 {
-		t.Fatalf("%d reads for 1000 asks in one instant", *reads)
-	}
-	addrs = append(addrs, &net.IPNet{IP: net.ParseIP("192.168.50.8"), Mask: net.CIDRMask(24, 32)})
-	*now = now.Add(ownAddrsFresh - time.Millisecond)
-	if ownAddr(other) || *reads != 1 {
-		t.Fatalf("read again inside the second (%d reads)", *reads)
-	}
-	*now = now.Add(time.Millisecond)
-	if !ownAddr(other) || *reads != 2 {
-		t.Fatalf("an address gained isn't seen after the second (%d reads)", *reads)
-	}
-	// a clock set back reads again rather than trusting a read from the future
-	*now = now.Add(-time.Hour)
-	if ownAddr(other); *reads != 3 {
-		t.Fatalf("a clock set back kept the read (%d reads)", *reads)
-	}
-	// ownIP and the IPv4-in-IPv6 form of an address read the same list
-	if !ownIP(net.ParseIP("192.168.50.8")) || !ownIP(net.ParseIP("192.168.50.8").To4()) || ownIP(net.ParseIP("10.0.0.1")) || *reads != 3 {
-		t.Fatalf("ownIP disagrees, or read again (%d reads)", *reads)
-	}
-}
-
 // A failed read is none of this computer's, as it was, and is asked again
 // after the second like any other.
 func TestOwnAddrsFailedRead(t *testing.T) {

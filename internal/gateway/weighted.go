@@ -26,9 +26,7 @@ import (
 // keyWeight is a candidate's weight: its account's (provider.AccountWeights,
 // rubbzha on X) or its key's, 1 when none.
 func keyWeight(c candidate) int {
-	if c.p.Account != nil {
-		return c.p.AccountWeight(c.p.Account.User)
-	}
+
 	return max(c.p.KeyWeight, 1)
 }
 

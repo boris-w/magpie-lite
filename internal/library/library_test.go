@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -39,16 +38,6 @@ func agyHere(t *testing.T, h string) {
 	write(t, filepath.Join(h, ".gemini", "bin", "agy.exe"), "")
 }
 
-// zcodeAppHere installs ZCode's app in home h, where magpie looks for it
-// on macOS and Windows; there ~/.zcode alone is what an uninstall leaves.
-func zcodeAppHere(t *testing.T, h string) {
-	t.Helper()
-	write(t, filepath.Join(h, "Applications", "ZCode.app", "Contents", "Info.plist"),
-		"<plist><dict><key>CFBundleIdentifier</key><string>dev.zcode.app</string><key>CFBundleShortVersionString</key><string>4.2.0</string></dict></plist>")
-	t.Setenv("LOCALAPPDATA", filepath.Join(h, "AppData", "Local"))
-	write(t, filepath.Join(h, "AppData", "Local", "Programs", "ZCode", "ZCode.exe"), "MZ")
-}
-
 func sandbox(t *testing.T) string {
 	t.Helper()
 	h := t.TempDir()
@@ -56,40 +45,12 @@ func sandbox(t *testing.T) string {
 	t.Setenv("USERPROFILE", h)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(h, ".config"))
 	t.Setenv("XDG_STATE_HOME", "")
-	// Gemini CLI is found by its binary alone
-	bin := filepath.Join(h, "bin")
-	testenv.Program(t, filepath.Join(bin, "gemini"), "#!/bin/sh\n")
-	write(t, filepath.Join(bin, "gemini.exe"), "")
-	// the other fixture agents' CLIs beside their folders, as on a machine
-	// where they are really installed: with the folder alone each would be
-	// gone (CLIMissing, #2177) and no target of the library's. Only these:
-	// a stand-in for an agent no folder here keeps would have it detected
-	// by its binary alone in every test.
-	for _, name := range []string{
-		"claude", "codex", "opencode", "mimo", "deveco", "pi", "goose",
-		"cursor-agent", "copilot", "crush", "dsh",
-	} {
-		testenv.Program(t, filepath.Join(bin, name), "#!/bin/sh\n")
-		write(t, filepath.Join(bin, name+".exe"), "")
-	}
-	t.Setenv("PATH", bin)
-	// never the machine's global node_modules
-	roots := piGlobalRoots
-	piGlobalRoots = func() []string { return nil }
-	t.Cleanup(func() { piGlobalRoots = roots })
-	// a terminal's PATH is the test's, never the developer's login shell's
-	up := userPath
-	userPath = func() []string { return filepath.SplitList(os.Getenv("PATH")) }
-	t.Cleanup(func() { userPath = up })
 	for _, k := range agentenv.Vars {
 		t.Setenv(k, "")
 	}
+	t.Setenv("PATH", t.TempDir())
 	t.Setenv("APPDATA", "")
 	t.Setenv("LOCALAPPDATA", "")
-	// never the developer's own GitHub token, sent to a fake GitHub
-	for _, k := range GitHubTokenEnv {
-		t.Setenv(k, "")
-	}
 	for _, f := range []string{
 		".claude/settings.json", ".codex/config.toml", ".gemini/settings.json",
 		".config/opencode/opencode.json", ".config/mimocode/mimocode.json", ".config/deveco/deveco.jsonc", ".pi/agent/settings.json", ".config/goose/config.yaml",
@@ -103,10 +64,6 @@ func sandbox(t *testing.T) string {
 	if err := settings.SetMCPTelemetry(true); err != nil {
 		t.Fatal(err)
 	}
-	// a sync the test set going in the background (resync) ends before
-	// the folder and the environment above go: one still writing into
-	// .config/magpie fails the folder's removal (#9117)
-	t.Cleanup(resyncs.Wait)
 	return h
 }
 
@@ -129,6 +86,7 @@ func holdCLI(t *testing.T, h, bin string) {
 	if bin == "" {
 		return
 	}
+	t.Setenv("PATH", filepath.Join(h, "bin"))
 	testenv.Program(t, filepath.Join(h, "bin", bin), "#!/bin/sh\n")
 	write(t, filepath.Join(h, "bin", bin+".exe"), "")
 }
@@ -174,31 +132,13 @@ func TestTargets(t *testing.T) {
 	}
 }
 
-// On Windows Crush's crush.json is in %LOCALAPPDATA%\crush, but its CRUSH.md
-// is read from ~/.config/crush, as everywhere else; one beside crush.json is
-// never read.
-func TestCrushInstructionsWhereCrushReadsThem(t *testing.T) {
-	h := sandbox(t)
-	app := filepath.Join(h, "AppData", "Local")
-	t.Setenv("LOCALAPPDATA", app)
-	write(t, filepath.Join(app, "crush", "crush.json"), "")
-	shared := "Use tabs."
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{"crush"}}))
-	if s := read(t, filepath.Join(h, ".config", "crush", "CRUSH.md")); s != blockBegin+"\nUse tabs.\n"+blockEnd+"\n" {
-		t.Errorf("~/.config/crush/CRUSH.md:\n%q", s)
-	}
-	if _, err := os.Stat(filepath.Join(app, "crush", "CRUSH.md")); !os.IsNotExist(err) {
-		t.Error("a CRUSH.md Crush doesn't read was written beside crush.json")
-	}
-}
-
 // Alma takes skills, in ~/.config/alma/skills (#824), MCP servers, in
 // ~/.config/alma/mcp.json (#1292), and instructions, in
 // ~/.config/alma/USER.md, which its main chat reads into its system
 // prompt (#2315).
 func TestTakesAlma(t *testing.T) {
 	sandbox(t)
-	for _, kind := range []string{"instructions", "skills", "mcp"} {
+	for _, kind := range []string{"skills", "mcp"} {
 		if id, err := Takes("alma", kind); err != nil || id != "alma" {
 			t.Errorf("%s: %q %v", kind, id, err)
 		}
@@ -216,98 +156,6 @@ func almaHere(t *testing.T, h string) string {
 	}
 	os.MkdirAll(filepath.Join(cfg, "alma"), 0o755)
 	return filepath.Join(h, ".config", "alma", "USER.md")
-}
-
-// almaFront is how Alma reads its owner from USER.md (getOwnerInfo in
-// 0.4.164's out/main/index.js): the YAML front matter, from the file's
-// first line, unanchored otherwise.
-var almaFront = regexp.MustCompile(`^---\n([\s\S]*?)\n---`)
-
-// Jie211's USER.md, as Alma's own setup writes one, keeps its front matter
-// first and its profile whole when Alma is given the shared instructions:
-// magpie's part goes after it, and turning Alma off leaves the file as it
-// was (#2315).
-func TestAlmaInstructionsKeepTheProfile(t *testing.T) {
-	h := sandbox(t)
-	user := almaHere(t, h)
-	if tg := targetByID("alma"); tg == nil || tg.Instructions != user || !tg.Profile {
-		t.Fatalf("alma: %+v", tg)
-	}
-	mine := "---\nname: \"Jie\"\ntelegram_id: \"123456789\"\ndiscord_id: \"\"\n---\n# About My Human\n- Name: Jie\n- Language: 中文\n"
-	write(t, user, mine)
-	shared := "交流用中文，代码注释和文档默认用英文。"
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{"alma"}}))
-	got := read(t, user)
-	if want := mine + "\n" + blockBegin + "\n" + shared + "\n" + blockEnd + "\n"; got != want {
-		t.Errorf("USER.md:\n%q\nwant\n%q", got, want)
-	}
-	if m := almaFront.FindStringSubmatch(got); m == nil || !strings.Contains(m[1], `telegram_id: "123456789"`) {
-		t.Errorf("Alma no longer reads its owner from USER.md:\n%s", got)
-	}
-	ok(t)(SaveInstructions(InstructionsChange{Agents: []string{}}))
-	if got := read(t, user); got != mine {
-		t.Errorf("USER.md after Alma is off:\n%q", got)
-	}
-}
-
-// Alma with no USER.md gets one with magpie's part alone, taken away again
-// when Alma is turned off.
-func TestAlmaInstructionsWithoutUserMD(t *testing.T) {
-	h := sandbox(t)
-	user := almaHere(t, h)
-	shared := "Reply in English."
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{"alma"}}))
-	if got := read(t, user); got != blockBegin+"\n"+shared+"\n"+blockEnd+"\n" {
-		t.Errorf("USER.md:\n%q", got)
-	}
-	ok(t)(SaveInstructions(InstructionsChange{Agents: []string{}}))
-	if _, err := os.Stat(user); !os.IsNotExist(err) {
-		t.Errorf("USER.md left behind: %v", err)
-	}
-}
-
-// Moving Alma's own lines into the shared text would take its owner's
-// profile out of USER.md, and the telegram_id Alma knows its owner by,
-// into every agent's file: it is refused and nothing changes (#2315).
-func TestAlmaProfileIsNotImported(t *testing.T) {
-	h := sandbox(t)
-	user := almaHere(t, h)
-	mine := "---\nname: \"Jie\"\ntelegram_id: \"123456789\"\n---\n# About My Human\n- Name: Jie\n"
-	write(t, user, mine)
-	if _, err := ImportInstructions("alma"); err == nil || !strings.Contains(err.Error(), "profile") {
-		t.Errorf("import: %v", err)
-	}
-	if got := read(t, user); got != mine {
-		t.Errorf("USER.md:\n%q", got)
-	}
-	v, err := ReadInstructions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v.Shared != "" {
-		t.Errorf("shared text: %q", v.Shared)
-	}
-	i := slices.IndexFunc(v.Agents, func(a AgentInstructions) bool { return a.Agent == "alma" })
-	if i < 0 || !v.Agents[i].Profile || v.Agents[i].On {
-		t.Errorf("alma on the page: %+v", v.Agents)
-	}
-}
-
-// Claude Desktop keeps its instructions in its own settings and OpenChamber
-// reads OpenCode's: the refusal says where they go instead, and lists the
-// agents here that take that kind (MOMO on Discord: "has no user-wide
-// place" said neither).
-func TestTakesSaysWhereInstead(t *testing.T) {
-	sandbox(t)
-	_, err := Takes("claude-desktop", "instructions")
-	if err == nil || !strings.Contains(err.Error(), "give them to claude") || !strings.Contains(err.Error(), "agents here that take instructions: ") || !strings.Contains(err.Error(), "gemini") {
-		t.Errorf("claude-desktop instructions: %v", err)
-	}
-	for _, kind := range []string{"instructions", "mcp", "skills"} {
-		if _, err := Takes("openchamber", kind); err == nil || !strings.Contains(err.Error(), "give them to opencode") {
-			t.Errorf("openchamber %s: %v", kind, err)
-		}
-	}
 }
 
 // Every format writes a server so that reading it back gives it again, and
@@ -699,115 +547,6 @@ func TestImportServer(t *testing.T) {
 	}
 }
 
-func TestInstructions(t *testing.T) {
-	h := sandbox(t)
-	cl := filepath.Join(h, ".claude/CLAUDE.md")
-	write(t, cl, "# Mine\n\nBe brief.\n")
-	shared := "Use tabs."
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{"claude", "codex"}}))
-	s := read(t, cl)
-	if !strings.HasPrefix(s, "# Mine\n\nBe brief.\n\n"+blockBegin+"\nUse tabs.\n"+blockEnd) {
-		t.Errorf("claude:\n%s", s)
-	}
-	cx := filepath.Join(h, ".codex/AGENTS.md")
-	if s := read(t, cx); s != blockBegin+"\nUse tabs.\n"+blockEnd+"\n" {
-		t.Errorf("codex:\n%q", s)
-	}
-	extra := "Codex only."
-	ok(t)(SaveInstructions(InstructionsChange{Extra: map[string]*string{"codex": &extra}}))
-	if s := read(t, cx); !strings.Contains(s, "Use tabs.\n\nCodex only.") {
-		t.Errorf("codex extra:\n%s", s)
-	}
-
-	// edited in the file: left alone until the library changes
-	write(t, cl, strings.Replace(read(t, cl), "Use tabs.", "Use spaces.", 1))
-	ok(t)(Sync())
-	if !strings.Contains(read(t, cl), "Use spaces.") {
-		t.Error("an edit in the file was undone")
-	}
-	iv, _ := ReadInstructions()
-	for _, a := range iv.Agents {
-		if a.Agent == "claude" && (!a.Edited || a.Own != 3) {
-			t.Errorf("claude: %+v", a)
-		}
-	}
-	ok(t)(SaveInstructions(InstructionsChange{Rewrite: []string{"claude"}}))
-	if !strings.Contains(read(t, cl), "Use tabs.") {
-		t.Error("rewrite didn't")
-	}
-
-	// off: magpie's part goes, the user's stays; a file only magpie wrote goes
-	ok(t)(SaveInstructions(InstructionsChange{Agents: []string{}}))
-	if s := read(t, cl); s != "# Mine\n\nBe brief.\n" {
-		t.Errorf("claude after:\n%q", s)
-	}
-	if _, err := os.Stat(cx); !os.IsNotExist(err) {
-		t.Error("codex's AGENTS.md, only magpie's, is still there")
-	}
-	if es, _ := os.ReadDir(BackupDir()); len(es) == 0 {
-		t.Error("nothing was backed up")
-	}
-}
-
-// TestInstructionsSetLinkedToAgentsFile is #2349: instructions.md linked to
-// the file Claude Code reads. The set was read with magpie's part in it, so
-// each sync wrote the whole file into its own part again and it doubled.
-func TestInstructionsSetLinkedToAgentsFile(t *testing.T) {
-	h := sandbox(t)
-	cl := filepath.Join(h, ".claude/CLAUDE.md")
-	write(t, cl, "# Mine\n\nBe brief.\n")
-	set := filepath.Join(Dir(), "instructions.md")
-	if err := os.MkdirAll(filepath.Dir(set), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(cl, set); err != nil {
-		t.Skip("no symlinks here:", err)
-	}
-	ok(t)(SaveInstructions(InstructionsChange{Agents: []string{"claude", "codex"}}))
-	for range 3 {
-		ok(t)(Sync())
-	}
-	if s := read(t, cl); s != "# Mine\n\nBe brief.\n" {
-		t.Errorf("claude's file, the set's own, was written into:\n%q", s)
-	}
-	cx := filepath.Join(h, ".codex/AGENTS.md")
-	if s := read(t, cx); s != blockBegin+"\n# Mine\n\nBe brief.\n"+blockEnd+"\n" {
-		t.Errorf("codex:\n%q", s)
-	}
-	iv, _ := ReadInstructions()
-	if iv.Shared != "# Mine\n\nBe brief." {
-		t.Errorf("shared: %q", iv.Shared)
-	}
-
-	// a file grown before: every part magpie wrote into itself comes out
-	grown := "# Mine\n\nBe brief.\n"
-	for range 4 {
-		grown = withBlock(grown, strings.TrimSpace(grown))
-	}
-	write(t, cl, grown)
-	ok(t)(Sync())
-	if s := read(t, cl); s != "# Mine\n\nBe brief.\n" {
-		t.Errorf("grown file after a sync:\n%q", s)
-	}
-	if s := read(t, cx); s != blockBegin+"\n# Mine\n\nBe brief.\n"+blockEnd+"\n" {
-		t.Errorf("codex after:\n%q", s)
-	}
-}
-
-func TestImportInstructions(t *testing.T) {
-	h := sandbox(t)
-	gm := filepath.Join(h, ".gemini/GEMINI.md")
-	write(t, gm, "Always answer in French.\n")
-	ok(t)(ImportInstructions("gemini"))
-	iv, _ := ReadInstructions()
-	if iv.Shared != "Always answer in French." {
-		t.Errorf("shared: %q", iv.Shared)
-	}
-	if s := read(t, gm); s != blockBegin+"\nAlways answer in French.\n"+blockEnd+"\n" {
-		t.Errorf("gemini:\n%q", s)
-	}
-}
-
 func skill(t *testing.T, dir, name, desc string) {
 	write(t, filepath.Join(dir, "SKILL.md"), "---\nname: "+name+"\ndescription: "+desc+"\n---\n\n# "+name+"\n")
 	write(t, filepath.Join(dir, "scripts/run.sh"), "echo hi\n")
@@ -1185,7 +924,7 @@ func TestClaudeDesktopMCP(t *testing.T) {
 		holdApp(t, h, "Claude.app", "com.anthropic.claudefordesktop")
 	}
 	tg := targetByID("claude-desktop")
-	if tg == nil || tg.MCP == nil || tg.MCP.Path != p || tg.Instructions != "" || tg.Skills != "" {
+	if tg == nil || tg.MCP == nil || tg.MCP.Path != p || tg.Skills != "" {
 		t.Fatalf("claude-desktop target: %+v", tg)
 	}
 	ok(t)(SaveServer("", Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "fs"}, Agents: []string{"claude-desktop"}}))
@@ -1288,160 +1027,6 @@ command = "/Applications/Codex.app/Contents/Resources/SkyComputerUseClient"
 	}
 	if !own["computer-use"] {
 		t.Errorf("the Codex app's own server isn't its own: %v", own)
-	}
-}
-
-// TestInstructionSets: several sets are kept, Activate switches one on
-// alone, and the agents read that one; switching rewrites their files
-// (#106).
-func TestInstructionSets(t *testing.T) {
-	h := sandbox(t)
-	cx := filepath.Join(h, ".codex/AGENTS.md")
-	first := "Use tabs."
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &first, Agents: []string{"codex"}}))
-	work := "Company rules."
-	ok(t)(SaveInstructions(InstructionsChange{Create: &InstrSet{ID: "work", Name: "Work"}, Texts: map[string]*string{"work": &work}}))
-	if s := read(t, cx); !strings.Contains(s, "Use tabs.") || strings.Contains(s, "Company") {
-		t.Errorf("a new set was written before it was switched to:\n%s", s)
-	}
-	ok(t)(SaveInstructions(InstructionsChange{Activate: "work"}))
-	if s := read(t, cx); !strings.Contains(s, "Company rules.") || strings.Contains(s, "tabs") {
-		t.Errorf("after switching:\n%s", s)
-	}
-	iv, _ := ReadInstructions()
-	if iv.Shared != work || len(iv.Sets) != 2 || iv.Sets[0].Text != first || !iv.Sets[1].On || iv.Sets[1].Name != "Work" {
-		t.Errorf("view: %+v", iv)
-	}
-	// the page's text is the set on's; a profile taken now switches back to it
-	snap, _ := Snapshot()
-	ok(t)(SaveInstructions(InstructionsChange{Activate: "default", Rename: &InstrSet{ID: "default", Name: "Home"}}))
-	if s := read(t, cx); !strings.Contains(s, "Use tabs.") {
-		t.Errorf("back to the first:\n%s", s)
-	}
-	ok(t)(Restore(snap))
-	if s := read(t, cx); !strings.Contains(s, "Company rules.") {
-		t.Errorf("a profile's set wasn't put back:\n%s", s)
-	}
-	ok(t)(SaveInstructions(InstructionsChange{Activate: "default"}))
-	ok(t)(SaveInstructions(InstructionsChange{Remove: "work"}))
-	iv, _ = ReadInstructions()
-	if len(iv.Sets) != 1 || iv.Sets[0].Name != "Home" || !iv.Sets[0].On {
-		t.Errorf("after removing: %+v", iv.Sets)
-	}
-	if _, err := os.Stat(setPath("work")); !os.IsNotExist(err) {
-		t.Error("a removed set's file stayed")
-	}
-	if _, err := SaveInstructions(InstructionsChange{Remove: "default"}); err == nil {
-		t.Error("the first set was removed")
-	}
-}
-
-// DeepSeek Harness takes instructions in $DSH_HOME/AGENTS.md, skills in
-// $DSH_HOME/skills, and a server as a dsh-mcp-client row an insert of
-// magpie's adds to every profile's patch list; the user's own entries,
-// rows and !!js values stay as they are.
-func TestDsh(t *testing.T) {
-	h := sandbox(t)
-	d := filepath.Join(h, "dsh-home")
-	t.Setenv("DSH_HOME", d)
-	web, desk := filepath.Join(d, "profiles/web/cordis.patch.yml"), filepath.Join(d, "profiles/desktop/cordis.patch.yml")
-	head := "# Your patch layer for this dsh profile\n"
-	user := head + "- id: llm-deepseek\n  config:\n    thinking: enabled\n" +
-		"- insert:\n    - id: mcp-engram\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        serverName: engram\n        transport: stdio\n        command: engram\n        args: [mcp]\n        cwd: !!js process.cwd()\n" +
-		"    - id: mcp-web\n      name: '@deepseek-ai/dsh-mcp-client'\n      config:\n        serverName: web\n        transport: streamable-http\n        url: http://localhost:3000/mcp\n        toolCallTimeoutMs: 5000\n"
-	write(t, web, user)
-	write(t, desk, head+"[]\n")
-	write(t, filepath.Join(d, "AGENTS.md"), "# Mine\n")
-
-	tg := targetByID("dsh")
-	if tg == nil || tg.Instructions != filepath.Join(d, "AGENTS.md") || tg.Skills != filepath.Join(d, "skills") ||
-		tg.MCP == nil || tg.MCP.Path != web || !slices.Equal(tg.MCP.Also, []string{desk}) {
-		t.Fatalf("dsh target: %+v %+v", tg, tg.MCP)
-	}
-	got, err := tg.MCP.read()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := got["engram"]; s == nil || s.Command != "engram" || !slices.Equal(s.Args, []string{"mcp"}) {
-		t.Errorf("engram read as %+v", s)
-	}
-	if s := got["web"]; s == nil || s.Transport != "http" || s.URL != "http://localhost:3000/mcp" {
-		t.Errorf("web read as %+v", s)
-	}
-
-	shared := "Use tabs."
-	ok(t)(SaveInstructions(InstructionsChange{Shared: &shared, Agents: []string{"dsh"}}))
-	if s := read(t, filepath.Join(d, "AGENTS.md")); !strings.HasPrefix(s, "# Mine\n\n"+blockBegin+"\nUse tabs.\n"+blockEnd) {
-		t.Errorf("AGENTS.md:\n%s", s)
-	}
-
-	src := filepath.Join(h, "src/skills")
-	skill(t, filepath.Join(src, "pdf"), "pdf", "Read PDFs")
-	ok(t)(InstallSkills(src, []string{"pdf"}, []string{"dsh"}))
-	if _, err := os.Stat(filepath.Join(d, "skills/pdf/SKILL.md")); err != nil {
-		t.Error(err)
-	}
-
-	fs := Server{Name: "fs", Transport: "stdio", Command: "npx", Args: []string{"-y", "@mcp/fs"}, Env: map[string]string{"TOKEN": "t\"q"}, Agents: []string{"dsh"}}
-	ok(t)(SaveServer("", fs))
-	// the user's web, now magpie's: out of the user's insert, its timeout kept
-	ok(t)(SaveServer("", Server{Name: "web", Transport: "http", URL: "https://example.com/mcp", Headers: map[string]string{"Authorization": "Bearer x"}, Agents: []string{"dsh"}}))
-	// dsh-mcp-client has no SSE
-	if r, err := SaveServer("", Server{Name: "ev", Transport: "sse", URL: "https://example.com/sse", Agents: []string{"dsh"}}); err != nil ||
-		len(r.Problems) != 1 || r.Problems[0].Error != errNoSSE.Error() {
-		t.Errorf("ev: %+v %v", r, err)
-	}
-	ok(t)(RemoveServer("ev"))
-	for _, p := range []string{web, desk} {
-		f := &mcpFile{Path: p, Format: fmtDsh}
-		got, err := f.read()
-		if err != nil {
-			t.Fatalf("%s: %v", p, err)
-		}
-		if s := got["fs"]; s == nil || !s.same(&fs) {
-			t.Errorf("%s: fs read back as %+v\n%s", p, s, read(t, p))
-		}
-		if s := got["web"]; s == nil || s.URL != "https://example.com/mcp" || s.Headers["Authorization"] != "Bearer x" {
-			t.Errorf("%s: web read back as %+v\n%s", p, s, read(t, p))
-		}
-		if got["ev"] != nil {
-			t.Errorf("%s has ev over SSE", p)
-		}
-		if s := read(t, p); !strings.HasPrefix(s, head) {
-			t.Errorf("%s lost its head:\n%s", p, s)
-		}
-	}
-	s := read(t, web)
-	for _, want := range []string{"- id: llm-deepseek\n  config:\n    thinking: enabled\n", "serverName: engram", "cwd: !!js process.cwd()",
-		"toolCallTimeoutMs: 5000", "- insert: # magpie\n    - id: magpie-mcp-fs\n      name: \"@deepseek-ai/dsh-mcp-client\""} {
-		if !strings.Contains(s, want) {
-			t.Errorf("web profile lacks %q:\n%s", want, s)
-		}
-	}
-	if strings.Count(s, "serverName") != 3 {
-		t.Errorf("web profile:\n%s", s)
-	}
-	if es, _ := os.ReadDir(BackupDir()); len(es) == 0 {
-		t.Error("nothing was backed up")
-	}
-
-	// off again: magpie's inserts go, the user's stay
-	ok(t)(RemoveServer("fs"))
-	ok(t)(RemoveServer("web"))
-	ok(t)(SaveInstructions(InstructionsChange{Agents: []string{}}))
-	ok(t)(RemoveSkill("pdf"))
-	if s := read(t, desk); s != head+"[]\n" {
-		t.Errorf("desktop:\n%q", s)
-	}
-	s = read(t, web)
-	if strings.Contains(s, "# magpie") || !strings.Contains(s, "serverName: engram") || !strings.Contains(s, "cwd: !!js process.cwd()") {
-		t.Errorf("web:\n%s", s)
-	}
-	if s := read(t, filepath.Join(d, "AGENTS.md")); s != "# Mine\n" {
-		t.Errorf("AGENTS.md after: %q", s)
-	}
-	if _, err := os.Lstat(filepath.Join(d, "skills/pdf")); !os.IsNotExist(err) {
-		t.Error("dsh still has the skill")
 	}
 }
 
@@ -1589,44 +1174,5 @@ func TestEveryServerAgents(t *testing.T) {
 	}
 	if _, err := EveryServerAgents(nil, false); err == nil {
 		t.Error("no agents named was taken")
-	}
-}
-
-// Fate on Discord: with the Default set empty, a set made and written and
-// Claude Code switched on left CLAUDE.md as it was, since the agents read
-// the empty Default. A set added, or one given text, while the set in use
-// is empty is the one the agents read; one in use with text stays so.
-func TestInstructionSetTakesAnEmptyOnesPlace(t *testing.T) {
-	h := sandbox(t)
-	md := filepath.Join(h, ".claude/CLAUDE.md")
-	write(t, md, "# Mine\n")
-	ok(t)(SaveInstructions(InstructionsChange{Create: &InstrSet{ID: "work", Name: "Work"}}))
-	work := "Company rules."
-	ok(t)(SaveInstructions(InstructionsChange{Texts: map[string]*string{"work": &work}}))
-	ok(t)(SaveInstructions(InstructionsChange{Agents: []string{"claude"}}))
-	if s := read(t, md); !strings.HasPrefix(s, "# Mine\n\n"+blockBegin+"\nCompany rules.\n"+blockEnd) {
-		t.Errorf("CLAUDE.md:\n%s", s)
-	}
-	// off: magpie's part out, the user's own as it was
-	ok(t)(SaveInstructions(InstructionsChange{Agents: []string{}}))
-	if s := read(t, md); s != "# Mine\n" {
-		t.Errorf("switched off:\n%q", s)
-	}
-	ok(t)(SaveInstructions(InstructionsChange{Agents: []string{"claude"}}))
-
-	// a set in use with text isn't left for a new one
-	ok(t)(SaveInstructions(InstructionsChange{Create: &InstrSet{ID: "home", Name: "Home"}}))
-	home := "Home rules."
-	ok(t)(SaveInstructions(InstructionsChange{Texts: map[string]*string{"home": &home}}))
-	if s := read(t, md); !strings.Contains(s, "Company rules.") || strings.Contains(s, "Home") {
-		t.Errorf("a set with text was left for another:\n%s", s)
-	}
-
-	// an existing set given text while the set in use is emptied
-	empty := ""
-	ok(t)(SaveInstructions(InstructionsChange{Texts: map[string]*string{"work": &empty}}))
-	ok(t)(SaveInstructions(InstructionsChange{Texts: map[string]*string{"home": &home}}))
-	if s := read(t, md); !strings.Contains(s, "Home rules.") {
-		t.Errorf("the set given text wasn't read:\n%s", s)
 	}
 }

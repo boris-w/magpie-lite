@@ -2,8 +2,6 @@ package gateway
 
 import (
 	"context"
-	"io"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -71,51 +69,6 @@ func TestAgentCanceledIsNoError(t *testing.T) {
 	}
 	if recs[0].ErrType != usage.CanceledErrType {
 		t.Errorf("the usage log's error type %q, want %q: the record keeps that it was the agent's cancel", recs[0].ErrType, usage.CanceledErrType)
-	}
-}
-
-// TestCodexGoneMidReplyIsNoFailure: Codex signed in to ChatGPT, its turn
-// relayed to the backend as it came, gone mid-reply (Esc, or its window
-// closed) is logged 499 as a routed request is (#4866), and like one is the
-// agent's cancel: on its route, in the Routing totals and on its usage
-// record, canceled and no failure.
-func TestCodexGoneMidReplyIsNoFailure(t *testing.T) {
-	setup(t, provider.Chat, &fake{t: t})
-	chatgpt(t, func(w http.ResponseWriter, r *http.Request) {
-		io.ReadAll(r.Body)
-		w.Header()["Content-Type"] = nil // as the ChatGPT backend sends it
-		io.WriteString(w, sse(`data: {"type":"response.created","response":{"id":"r1","status":"in_progress"}}`,
-			`data: {"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":"wor"}`))
-		w.(http.Flusher).Flush()
-		select {
-		case <-r.Context().Done():
-		case <-time.After(30 * time.Second):
-		}
-	})
-	s := New()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	req := httptest.NewRequestWithContext(ctx, "POST", CodexPath+"/responses", strings.NewReader(`{"model":"gpt-5.5","stream":true,"input":"hi"}`))
-	req.Header.Set("Authorization", "Bearer chatgpt-token")
-	req.Header.Set("chatgpt-account-id", "acct-1")
-	// Codex leaves as the reply's first bytes reach it
-	s.Handler().ServeHTTP(&cancelOnWrite{ResponseRecorder: httptest.NewRecorder(), cancel: cancel}, req)
-
-	r := lastRoute(s)
-	s.trace.mu.Lock()
-	totals := s.trace.totals
-	s.trace.mu.Unlock()
-	if r.Status != usage.StatusCanceled || !r.Canceled || totals.Errors != 0 {
-		t.Fatalf("route %d %q canceled %v, Routing errors %d: want the agent's cancel, no error", r.Status, r.Error, r.Canceled, totals.Errors)
-	}
-	var recs []usage.Record
-	usage.Visit(time.Time{}, func(rec usage.Record) { recs = append(recs, rec) })
-	if len(recs) != 1 {
-		t.Fatalf("%d usage records, want the one call", len(recs))
-	}
-	if rec := recs[0]; !rec.Canceled() || rec.Failed() || rec.ErrType != usage.CanceledErrType {
-		t.Fatalf("usage record %d %q type %q: canceled %v failed %v, want the agent's cancel (%s), not failed",
-			rec.Status, rec.Error, rec.ErrType, rec.Canceled(), rec.Failed(), usage.CanceledErrType)
 	}
 }
 

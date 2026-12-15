@@ -59,18 +59,6 @@ type lookAnswer struct {
 	err  error
 }
 
-// LookPath is exec.LookPath, with a version manager's wrapper script found
-// there given as the program it runs (Unwrap). Where it is on PATH is kept
-// while the PATH folders are unchanged (Look); Unwrap keeps its own answer
-// by the script's size and time.
-func LookPath(name string) (string, error) {
-	p, err := Look(name)
-	if err != nil {
-		return p, err
-	}
-	return Unwrap(name, p), nil
-}
-
 // Look is exec.LookPath as it is, a wrapper script given as itself, the
 // answer kept while the PATH folders are unchanged.
 func Look(name string) (string, error) {
@@ -79,16 +67,6 @@ func Look(name string) (string, error) {
 		return lookAnswer{p, err}
 	})
 	return a.path, a.err
-}
-
-// Forget drops every answer kept by LookPath and FindTool, so the next
-// asks again: the reader asked to look for agents again.
-func Forget() {
-	looks.Lock()
-	looks.m, looks.env, looks.stamp, looks.checked = nil, "", "", time.Time{}
-	looks.gen++
-	looks.Unlock()
-	forgetListings()
 }
 
 // looked is the answer kept for key, or ask's, kept.

@@ -78,11 +78,6 @@ func TestClineKeyRefusedSaysTheKey(t *testing.T) {
 		t.Errorf("403 given %q", got)
 	}
 	// a Cline sign-in (a plugin's account) renews and words its own 401
-	signed := p
-	signed.Account = &Account{}
-	if got := signed.Explain("ClinePass: "+said, http.StatusUnauthorized, []byte(clineUnauthorized)); got != "ClinePass: "+said {
-		t.Errorf("signed-in Explain: %q", got)
-	}
 	// another vendor's 401 is passed on as it was
 	other := Provider{ID: "relay", Name: "Relay", Key: "sk-x", Chat: srv.URL + "/v1", Models: []string{"gpt-5"}}
 	if other.IsCline() {

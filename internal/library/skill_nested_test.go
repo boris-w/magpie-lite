@@ -180,16 +180,3 @@ func TestHermesSameNameInCategory(t *testing.T) {
 		t.Fatalf("Hermes's entry %s isn't the library's", p)
 	}
 }
-
-// Taken out of every agent, a skill in a category folder goes to the
-// backups from where it is.
-func TestHermesRemoveFoundInCategory(t *testing.T) {
-	_, sk := hermesSkills(t)
-	ok(t)(RemoveFoundSkill("macos-apps"))
-	if _, err := os.Lstat(filepath.Join(sk, "apple/macos-apps")); !os.IsNotExist(err) {
-		t.Fatalf("still there: %v", err)
-	}
-	if !realFolder(filepath.Join(sk, "apple/apple-notes")) {
-		t.Fatal("Hermes's own beside it went too")
-	}
-}

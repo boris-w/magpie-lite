@@ -27,13 +27,6 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 )
 
-// AccountModelsForTest is p as a signed-in agent whose model list is models,
-// so a test can count how often the list is read.
-func AccountModelsForTest(p Provider, models func() []catalog.Model) Provider {
-	p.Account = &Account{Agent: p.ID, models: models, magpieList: true}
-	return p
-}
-
 // Result is what a probe of one endpoint came back with.
 type Result struct {
 	Account  string   `json:"account,omitempty"`
@@ -202,16 +195,6 @@ func (p Provider) test(ctx context.Context) []Result {
 		ctx, b := q.tested(p.loggedAs(ctx, q), sent, url, asClient(client, proto, body, q.AsksWhole()))
 		return []Result{probe(ctx, q, proto, url, b, model, testWait)}
 	}
-	if p.isClaudeAccount() {
-		model := p.testModel(p, Anthropic)
-		q := p.routedTo(model)
-		return []Result{q.testClaude(p.loggedAs(ctx, q), model)}
-	}
-	if p.testsTranslated() {
-		model := p.testModel(p, CodeAssist)
-		q := p.routedTo(model)
-		return []Result{q.testTranslated(p.loggedAs(ctx, q), model)}
-	}
 	var out []Result
 	for _, proto := range p.Speaks() {
 		if p.IsVertex() && (proto == Chat || proto == Anthropic) {
@@ -279,7 +262,7 @@ func (p Provider) test(ctx context.Context) []Result {
 // provider part of model's name is asked for the rest of it, as the gateway
 // asks it (GeminiURLModel).
 func tiny(ctx context.Context, q Provider, proto Protocol, model string) (url, body string) {
-	if kind := q.retrievalOf(model); kind != "" && (proto == Chat || proto == Responses && q.Base(Chat) == "") && q.Account == nil {
+	if kind := q.retrievalOf(model); kind != "" && (proto == Chat || proto == Responses && q.Base(Chat) == "") {
 		// an embedding or rerank model chats nowhere: it is asked where
 		// the gateway sends it (retrieve), the OpenAI-style base's
 		// /embeddings or /rerank (heatonz on Discord: a relay serving
@@ -289,13 +272,11 @@ func tiny(ctx context.Context, q Provider, proto Protocol, model string) (url, b
 			return tinyRetrieval(base, kind, model)
 		}
 	}
-	if proto == Gemini && !q.IsVertex() && !q.FactoryGemini() {
+	if proto == Gemini && !q.IsVertex() {
 		model = q.GeminiURLModel(q.modelOf(ctx), model) // its URL names it, nothing else
 	}
 	url, body = tinyBody(q, proto, model)
-	if q.Account != nil && q.Account.Stream && body != "" {
-		body = strings.TrimSuffix(body, "}") + `,"stream":true}`
-	}
+
 	if q.OpenCodeShaped(model) && body != "" {
 		if q.ZenFreeOnGo(model) && proto != Gemini {
 			// one of Zen's free models an OpenCode Go key lists, asked at
@@ -386,14 +367,7 @@ func probeStreaming(q Provider, proto Protocol, body string) string {
 	if body == "" || proto != Chat && proto != Responses && proto != Anthropic {
 		return body
 	}
-	if q.Account != nil {
-		if q.Account.Stream {
-			if node, ok := WithStream([]byte(body)); ok {
-				return string(node)
-			}
-		}
-		return body
-	}
+
 	if !q.TakesStreamOff() {
 		return body
 	}
@@ -444,7 +418,7 @@ func (p Provider) ModelTest() string {
 		}
 		return "decide"
 	}
-	if p.isClaudeAccount() || p.testsTranslated() || p.IsVertex() {
+	if p.IsVertex() {
 		return ""
 	}
 	for _, pr := range p.Speaks() {
@@ -502,9 +476,7 @@ func tinyBody(q Provider, proto Protocol, model string) (url, body string) {
 		if q.IsVertex() {
 			return vertexTest(q, model)
 		}
-		if q.FactoryGemini() {
-			// Factory's generate route. droid sends no stream field.
-			return q.Base(Gemini) + "/generate", fmt.Sprintf(`{"model":%q,"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`, model)
+		{
 		}
 		if q.GeminiRelay() {
 			// a relay's, which may need the model in the body too, as the
@@ -597,17 +569,8 @@ func (p Provider) drawsOnImages(model string) bool {
 	if p.Chat == "" {
 		return false
 	}
-	if p.Account != nil {
-		return p.Account.Agent == "copilot" && slices.ContainsFunc(catalog.LiveDrawersShared(p.ID), func(m catalog.Model) bool { return m.ID == model })
-	}
-	return catalog.ImagesAPI(model)
-}
 
-// chatGPTDraws is whether model is one of the GPT Image family a ChatGPT
-// account draws with at its Codex backend's images API (the gateway's
-// drawsCodex and drawsFamily): the backend takes any gpt-image-* name.
-func (p Provider) chatGPTDraws(model string) bool {
-	return p.Account != nil && p.Account.Agent == "codex" && p.Base(Responses) != "" && strings.HasPrefix(model, "gpt-image-")
+	return catalog.ImagesAPI(model)
 }
 
 // tinyDrawing is the smallest images request for model: one picture of
@@ -676,7 +639,7 @@ const everyKeyAtOnce = 8
 // answer. Nil for a signed-in provider, one with fewer than two keys on,
 // or no models: TestModels is the test then.
 func (p Provider) TestEveryKey(ctx context.Context, models []string) []KeyTest {
-	if p.Account != nil || len(models) == 0 {
+	if len(models) == 0 {
 		return nil
 	}
 	on := p.KeysOn()
@@ -769,40 +732,22 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 	// its third account alone, was asked of the first and failed 503 "no
 	// available channel" while real requests were answered)
 	var acct Provider
-	if ref := testOnRef(ctx); ref != "" && p.Account != nil {
-		// the account the user picked to test (TestOn)
-		var found bool
-		if acct, found = p.accountNamed(ref); !found {
-			return Result{Model: model, Error: fmt.Sprintf("no account %q", ref)}
-		}
-	} else if ref != "" {
-		var found bool
-		if p, found = p.keyNamed(ref); !found {
-			return Result{Model: model, Error: "no such key"}
-		}
-		acct = p
-	} else {
-		var ok bool
-		if acct, ok = p.accountFor(model); !ok {
-			return Result{Model: model, Error: AccountsBarred}
+	{
+		ref := testOnRef(ctx)
+		if ref != "" {
+			var found bool
+			if p, found = p.keyNamed(ref); !found {
+				return Result{Model: model, Error: "no such key"}
+			}
+			acct = p
+		} else {
+			var ok bool
+			if acct, ok = p.accountFor(model); !ok {
+				return Result{Model: model, Error: AccountsBarred}
+			}
 		}
 	}
 	ctx, p = p.loggedAs(ctx, acct), acct
-	if p.isClaudeAccount() {
-		return p.testClaude(ctx, model)
-	}
-	if client == "" && p.chatGPTDraws(model) {
-		// a ChatGPT account's GPT Image draws on its Codex backend's images
-		// API, as the gateway draws it (drawImages): asked as a chat on
-		// /responses it is refused, "The 'gpt-image-2.5' model is not
-		// supported when using Codex with a ChatGPT account" (ChangQiu on
-		// Discord)
-		b, _ := json.Marshal(map[string]any{"model": model, "prompt": "a dot", "n": 1, "quality": "low"})
-		return probe(ctx, p, Chat, strings.TrimRight(p.Base(Responses), "/")+"/images/generations", b, model, drawWait)
-	}
-	if p.testsTranslated() || client == "" && p.pluginTranslated(model) {
-		return p.testTranslated(ctx, model)
-	}
 	var protos []Protocol
 	for _, pr := range p.Speaks() {
 		if pr == Chat || pr == Responses || pr == Anthropic || pr == Gemini {
@@ -854,7 +799,7 @@ func (p Provider) testOne(ctx context.Context, model string) Result {
 		// by is not one magpie sends them as
 		url, body := tinyDrawing(q, model)
 		r := probe(ctx, q, proto, url, []byte(body), model, drawWait)
-		if !r.OK && q.Account == nil && ((r.Status == 404 || r.Status == 405) && HostOf(q.Chat) != "openrouter.ai" || r.Status == 400 && catalog.PointsToChat(r.Error)) {
+		if !r.OK && ((r.Status == 404 || r.Status == 405) && HostOf(q.Chat) != "openrouter.ai" || r.Status == 400 && catalog.PointsToChat(r.Error)) {
 			url, body := tiny(ctx, q, proto, model)
 			ctx, b := q.tested(ctx, model, url, body)
 			if c := probe(ctx, q, proto, url, b, model, testWait); c.OK {
@@ -982,14 +927,9 @@ func (p Provider) testWith(proto Protocol) (Provider, string, bool) {
 // goes to first (AccountsFor); ok is false when the user set every one
 // not to serve it. A provider of keys is left as it is.
 func (p Provider) accountFor(model string) (Provider, bool) {
-	if p.Account == nil {
-		return p, true
-	}
-	out, _, _ := p.AccountsFor(model, nil)
-	if len(out) == 0 {
-		return p, false
-	}
-	return out[0].Provider, true
+
+	return p, true
+
 }
 
 // routedTo is q, the key or account an endpoint's test goes with, as the
@@ -1010,10 +950,9 @@ func (q Provider) routedTo(model string) Provider {
 // the account the test asked, when that is another of p's than p (the
 // row says who answered, as the gateway's rows do).
 func (p Provider) loggedAs(ctx context.Context, q Provider) context.Context {
-	if q.Account == nil || p.Account != nil && q.Account.User == p.Account.User {
-		return ctx
-	}
-	return q.ownRequests(ctx, probelog.KindTest)
+
+	return ctx
+
 }
 
 // testOn is model's test on proto's endpoint with p's key, asked for by
@@ -1110,7 +1049,7 @@ func (p Provider) testModel(q Provider, proto Protocol, skip ...string) string {
 			}
 		}
 	}
-	if proto == Chat && q.Account == nil && !public {
+	if proto == Chat && !public {
 		// none to chat with: an embedding or rerank model its list
 		// keeps apart (catalog.LiveServing), asked where the gateway
 		// sends it (heatonz on Discord: a provider serving only those)
@@ -1201,7 +1140,7 @@ func AuthHeaders(p Provider, proto Protocol) map[string]string {
 		}
 		return map[string]string{"api-key": p.Key}
 	}
-	if proto == Gemini && !p.FactoryGemini() {
+	if proto == Gemini {
 		// Google's Gemini API takes an API key here, and turns one away as
 		// a Bearer token ("Expected OAuth 2 access token"); relays that
 		// answer as it does read it here too
@@ -1227,9 +1166,7 @@ func AuthHeaders(p Provider, proto Protocol) map[string]string {
 // request log as magpie's own, of kind (probelog), for p.
 func (p Provider) ownRequests(ctx context.Context, kind string) context.Context {
 	account := ""
-	if p.Account != nil {
-		account = p.Account.User
-	}
+
 	return probelog.With(ctx, kind, p.ID, account)
 }
 
@@ -1327,7 +1264,7 @@ func (p Provider) missingV1(proto Protocol, url string) (base, at string, ok boo
 // account's or a cloud's, with no version in its path (catalog.Versioned:
 // a vendor's …/v3 or …/v1beta is its API as written); "" otherwise.
 func (p Provider) v1Missable(proto Protocol) string {
-	if proto != Chat && proto != Responses || p.Account != nil || p.IsAzure() || p.IsBedrock() || p.IsVertex() {
+	if proto != Chat && proto != Responses || p.IsAzure() || p.IsBedrock() || p.IsVertex() {
 		return ""
 	}
 	base := strings.TrimRight(strings.TrimSpace(p.Base(proto)), "/")
@@ -1347,14 +1284,7 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 		r.Error = "no model to try: expose one, or refresh the model list"
 		return r
 	}
-	if p.IsPlugin() {
-		// the plugin host started and the account's loader run (a
-		// sign-in renewed) under the caller's time, as a warm host
-		// answers the gateway, not the probe's: a cold host took the
-		// whole of it (mingxia_16024)
-		p.warmPlugin(ctx)
-		wait = max(wait, pluginTestWait)
-	}
+
 	if p.IsRemoteMagpie() {
 		// it serves plugins' models too, and retries for them
 		// (pluginTestWait)
@@ -1367,13 +1297,13 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 	if logged {
 		rctx = probelog.Taken(ctx)
 	}
-	if !p.IsPlugin() && (p.Account == nil || p.Account.transport == nil && p.Account.clientFor == nil) {
-		// a plugin's or an account's own client may make no connection
-		// that tells the trace
-		var stop func()
-		rctx, stop = connecting(rctx)
-		defer stop()
-	}
+
+	// a plugin's or an account's own client may make no connection
+	// that tells the trace
+	var stop func()
+	rctx, stop = connecting(rctx)
+	defer stop()
+
 	req, err := http.NewRequestWithContext(rctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		r.Error = err.Error()
@@ -1403,11 +1333,7 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 	if client := testClient(ctx); client != "" {
 		clientHeaders(client, req.Header)
 	}
-	if p.IsPlugin() {
-		// a model its vendor has queued is said so at once, not waited
-		// out for minutes as an agent's turn is (Qoder's free models)
-		req.Header.Set(FallbackHeader, "1")
-	}
+
 	if p.IsRemoteMagpie() {
 		// its gateway takes no pause that ends past the test's wait, and
 		// the test is told the error (WaitHeader, plugins#827)
@@ -1419,19 +1345,10 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 	}
 	// the OpenCode account, else the user's key, and what OpenCode's
 	// Console gives it, as the gateway sends it (opencode_account.go)
-	OpenCodeFreeAuth(req)
 	if OpenCodeURL(url) {
 		// gzipped, as the gateway sends it and OpenCode 2.4.3 and later
 		// send theirs (opencode_gzip.go)
 		OpenCodeCompressed(req, body)
-	}
-	if p.chatGPTDraws(model) && strings.HasSuffix(req.URL.Path, "/images/generations") {
-		// as the gateway asks it: the images API answers in JSON, not the
-		// stream Codex's signing asks of its Responses, with Codex CLI's
-		// own ids (codex-rs ext/image-generation)
-		req.Header.Set("Accept", "application/json")
-		req.Header.Set("x-codex-imagegen-request-id", randomUUID())
-		req.Header.Set("x-codex-image-turn-id", randomUUID())
 	}
 	start := time.Now()
 	// each request sent, a retry's too, is a row; the last one carries
@@ -1481,17 +1398,6 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 		// a GLM Coding Plan's key at Zhipu's pay-as-you-go endpoint
 		res, err = RetryZhipuCoding(p, req, res, send)
 	}
-	if err == nil && OpenCodeURL(req.URL.String()) {
-		// one of Zen's free models whose key Zen turned away as a key,
-		// asked again signed out, as the gateway asks it
-		res, err = RetryZenFreePublic(p, proto, req, res, send)
-	}
-	if err == nil && OpenCodeURL(req.URL.String()) {
-		// a free model OpenCode Go turns away ("Model is unavailable",
-		// "isn't included in OpenCode Go") asked at Zen's free tier with
-		// the user's key, as the gateway asks it
-		res, err = RetryOpenCodeFreeOnZen(p, proto, req, res, send)
-	}
 	if err == nil {
 		// Zhipu's Responses API refuses a key 200, in an envelope: the
 		// refusal it is, not a green check (@xanahopper on X)
@@ -1537,14 +1443,7 @@ func probeOnce(ctx context.Context, p Provider, proto Protocol, url string, body
 	if hint := p.RefusalHint(res.StatusCode, b); hint != "" {
 		r.Error += " — " + hint
 	}
-	if p.IsPlugin() && res.StatusCode == http.StatusServiceUnavailable && res.Header.Get("Retry-After") != "" && strings.Contains(strings.ToLower(r.Error), "queued") {
-		// asked not to wait (FallbackHeader), a plugin says its vendor's
-		// queue at once. A model in a queue is served, and an agent's
-		// turn waits it out: not a failed test (Mr7Faith on X: Qoder's
-		// models were red all day while queued)
-		r.OK, r.Queued, r.Error = true, r.Error, ""
-		return r
-	}
+
 	r.otherAPI = catalog.WrongEndpoint(res.StatusCode, b)
 	r.Unserved = catalog.APIRefused(res.StatusCode, b)
 	r.modelGone = !r.otherAPI && !r.Unserved && modelUnservedHere(res.StatusCode, b)
@@ -2035,4 +1934,15 @@ func MarkupText(b []byte) string {
 		s = string(r[:300]) + "…"
 	}
 	return s
+}
+
+func placeOf(r Region) string {
+	id, name := strings.ToLower(r.ID), strings.ToLower(strings.TrimSpace(r.Name))
+	switch {
+	case id == "cn" || id == "china" || name == "china" || name == "china mainland" || name == "mainland china":
+		return "china"
+	case id == "global" || id == "intl" || name == "global" || name == "international":
+		return "global"
+	}
+	return ""
 }

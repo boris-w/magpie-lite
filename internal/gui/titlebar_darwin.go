@@ -284,16 +284,6 @@ func plainTitlebar(w *application.WebviewWindow) {
 	})
 }
 
-// solidFrame makes a titled window opaque, so its frame and shadow follow
-// its rounded corners (see the C solidFrame); on the main thread or off it.
-func solidFrame(w *application.WebviewWindow) {
-	application.InvokeSync(func() {
-		if p := w.NativeWindow(); p != nil {
-			C.solidFrame(p)
-		}
-	})
-}
-
 func nameWindow(*application.WebviewWindow, string) {}
 
 func ownFrame(*application.WebviewWindow) {}

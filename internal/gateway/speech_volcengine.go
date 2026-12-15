@@ -76,7 +76,7 @@ var isArkHost = func(h string) bool {
 // volcAgentPlan is whether p is a key at Volcengine Ark's Agent Plan:
 // asked at an Ark host's /api/plan (provider.volcPlanOf's rule).
 func volcAgentPlan(p provider.Provider) bool {
-	if p.Account != nil || p.IsPlugin() || p.IsRemoteMagpie() || p.Key == "" {
+	if p.IsRemoteMagpie() || p.Key == "" {
 		return false
 	}
 	for _, base := range []string{p.Base(provider.Chat), p.Base(provider.Responses), p.Base(provider.Anthropic)} {

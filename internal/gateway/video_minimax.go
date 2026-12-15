@@ -78,7 +78,7 @@ func minimaxHost(p provider.Provider) string {
 // filmsMiniMax is whether p is a MiniMax API key, which makes videos with
 // the H3 models: not a subscription's account, another magpie or a plugin.
 func filmsMiniMax(p provider.Provider) bool {
-	return p.Account == nil && !p.IsRemoteMagpie() && !p.IsPlugin() && minimaxHost(p) != ""
+	return !p.IsRemoteMagpie() && minimaxHost(p) != ""
 }
 
 // minimaxVideomakers are the H3 models as p's.

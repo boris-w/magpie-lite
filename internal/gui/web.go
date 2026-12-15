@@ -24,9 +24,7 @@ import (
 	"github.com/klauspost/compress/gzhttp"
 	"github.com/klauspost/compress/gzip"
 
-	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
-	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/update"
 )
@@ -125,9 +123,6 @@ func StartWeb(addr, version string) (*Web, error) {
 	}
 	w := &Web{Addr: ln.Addr().String(), key: key, quit: make(chan struct{})}
 	host, port, _ := net.SplitHostPort(w.Addr)
-	// artifacts' links name the page's address when it has a public one
-	// (#7665)
-	gateway.SetArtifactsAt(ArtifactsAt())
 	if ip := net.ParseIP(host); ip == nil || ip.IsUnspecified() {
 		host = "127.0.0.1"
 	}
@@ -148,18 +143,7 @@ func StartWeb(addr, version string) (*Web, error) {
 		ReadHeaderTimeout: 30 * time.Second,
 	}
 	go w.srv.Serve(ln)
-	if !edition.GatewayOnly {
-		// Settings' AutoRestart: magpie web runs on as the new version (#2096)
-		updates.autoRestart = func() bool {
-			if restartInto(true, false, "", true) {
-				quit()
-				return true
-			}
-			return false
-		}
-		updates.start()
-		news.start()
-	}
+
 	return w, nil
 }
 
@@ -183,8 +167,6 @@ func (w *Web) Wait() error {
 	if err != nil {
 		return err
 	}
-	// End and reap plugin hosts before replacing this process (#3285).
-	plugin.EndHosts()
 	return update.Reexec(exe, os.Args[1:], append(os.Environ(), webRunKey+"="+w.key))
 }
 
@@ -207,7 +189,6 @@ func (w *Web) Close() {
 		w.srv.Close()
 		close(pageDone)
 	}
-	gateway.SetArtifactsAt("")
 	// The gateway keeps idle Claude sessions as it ends. Wait for that
 	// before returning or replacing this process, or the next turn has
 	// to replay the whole conversation instead of resuming its session.
@@ -303,13 +284,6 @@ func webGuard(cookie, key, where string, box boxSignIn, next http.Handler) http.
 	_, pk.runs = webRunKeys.Load(key)
 	own := ownPageCheck()
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		// a plugin's page's files: a sandboxed frame's requests carry no
-		// cookie, and its token, which only a signed-in /api hands out,
-		// is the key (servePluginPage serves nothing without a good one)
-		if strings.HasPrefix(r.URL.Path, pluginPagePrefix) {
-			next.ServeHTTP(rw, r)
-			return
-		}
 		if q := r.URL.Query(); q.Has("k") {
 			q.Del("k")
 			u := *r.URL
@@ -450,13 +424,6 @@ func localPath(back string) string {
 		return "/"
 	}
 	return back
-}
-
-// webTurnedAway is the 401 page a browser opening the page without the key
-// sees: why, where the key is, and a field for it that signs it in and
-// comes back to back. The key itself is never on it.
-func webTurnedAway(rw http.ResponseWriter, r *http.Request, back, why, where string) {
-	webTurnedAwayAt(rw, r, back, why, where, nil)
 }
 
 // webTurnedAwayAt is webTurnedAway with "Sign in with passkey" under the
@@ -661,7 +628,7 @@ func closesWhenDraining(h http.Handler) http.Handler {
 // webHandler is what `magpie web` on port serves: the page and its API
 // behind the key, or box's sign-in, compressed for the browser.
 func webHandler(port, key, where string, box boxSignIn, page http.Handler) http.Handler {
-	return webCompressed(webArtifactPages(webGuard("magpie_web_"+port, key, where, box, webArtifactLinks(webOwnPage(page)))))
+	return webCompressed(webGuard("magpie_web_"+port, key, where, box, webOwnPage(page)))
 }
 
 // webOwnPage turns away a request for /api that another page sent with
@@ -803,6 +770,9 @@ type browserTab interface{ browserTab() }
 
 func (webHost) browserTab() {}
 
+var _ browserTab = webHost{}
+var _ browserTab = appWebHost{}
+
 // isWeb: the page is served to a browser, by `magpie web` or by the app.
 func isWeb(w Windows) bool { _, ok := w.(browserTab); return ok }
 
@@ -830,7 +800,7 @@ func ownWeb(w Windows) bool { _, ok := w.(webHost); return ok }
 // copy.
 func onePort(signedIn func(*http.Request) bool, page http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if !gateway.ClientPath(r.URL.Path) || strings.HasPrefix(r.URL.Path, gateway.ArtifactPagePath) && (!gateway.ArtifactsOpenAway() || webArtifactTab(r) && signedIn(r)) {
+		if !gateway.ClientPath(r.URL.Path) {
 			page.ServeHTTP(rw, r)
 			return
 		}

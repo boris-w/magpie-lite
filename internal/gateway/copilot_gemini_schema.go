@@ -7,7 +7,7 @@ import (
 // copilotGemini is whether body goes to a Gemini model served by a Copilot
 // account.
 func copilotGemini(p provider.Provider, body []byte) bool {
-	return p.Account != nil && p.Account.Agent == "copilot" && geminiNamed(topGet(body, "model").String())
+	return false
 }
 
 // copilotGrokFlat is a Responses body to Copilot's Grok with Codex's
@@ -17,9 +17,7 @@ func copilotGemini(p provider.Provider, body []byte) bool {
 // after a refusal. The calls come back under their namespaces
 // (namespacedIn). Another vendor's tools go as they came.
 func copilotGrokFlat(p provider.Provider, to provider.Protocol, body []byte) []byte {
-	if to != provider.Responses || p.Account == nil || p.Account.Agent != "copilot" ||
-		!grokModel(topGet(body, "model").String()) {
-		return body
-	}
-	return provider.GrokFlatBody(body)
+
+	return body
+
 }

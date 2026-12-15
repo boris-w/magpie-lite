@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/yetone/magpie/internal/access"
@@ -160,4 +161,21 @@ func (o *observed) attempt(call Call, attempt Try, providerID, effort string, he
 	for _, w := range o.watches {
 		w.Attempt(rec)
 	}
+}
+
+// agentSummaryReq is agentSummaryAsk of a parsed request.
+func agentSummaryReq(req *Request) bool {
+	if len(req.Messages) == 0 {
+		return false
+	}
+	last := req.Messages[len(req.Messages)-1]
+	if last.Role != "user" || len(last.Parts) == 0 {
+		return false
+	}
+	p := last.Parts[len(last.Parts)-1]
+	if p.Kind != Text {
+		return false
+	}
+	ask := strings.TrimSpace(p.Text)
+	return strings.HasPrefix(ask, "Describe your ") && strings.Contains(ask, " in 3-5 words")
 }

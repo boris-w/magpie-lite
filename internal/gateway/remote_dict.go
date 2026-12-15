@@ -729,11 +729,7 @@ func keptBodyRequests(next http.Handler) http.Handler {
 			}
 			r = r.WithContext(context.WithValue(r.Context(), dictCtx{}, dict))
 		}
-		var most int64
-		if strings.HasPrefix(r.URL.Path, CodexPath+"/") {
-			most = codexBodyLimit()
-		}
-		b, status, err := readBoundedRequestBody(w, r, requestLimits{body: most})
+		b, status, err := readBoundedRequestBody(w, r, requestLimits{})
 		if err != nil {
 			if dcz && status == http.StatusBadRequest {
 				miss(err.Error())

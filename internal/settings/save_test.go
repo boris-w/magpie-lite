@@ -16,7 +16,7 @@ func TestSaveKeepsCorruptSettings(t *testing.T) {
 		{"truncated", `{"theme":"dark","githubToken":"` + token + `"`},
 		{"theme type", `{"theme":7,"githubToken":"` + token + `"}`},
 		{"proxy type", `{"proxy":7,"githubToken":"` + token + `"}`},
-		{"nested type", `{"otel":{"headers":7},"githubToken":"` + token + `"}`},
+		{"nested type", `{"modelHeaders":{"m":7},"githubToken":"` + token + `"}`},
 		{"BOM truncated", "\ufeff" + `{"theme":"dark","githubToken":"` + token + `"`},
 		{"BOM type", "\ufeff" + `{"theme":7,"githubToken":"` + token + `"}`},
 		{"non-JSON whitespace", "\u00a0" + `{"theme":"dark","githubToken":"` + token + `"}`},
@@ -45,7 +45,7 @@ func TestSaveKeepsCorruptSettings(t *testing.T) {
 				if loaded {
 					s = Load()
 				}
-				s.NoAutoUpdate = true
+				s.ReduceMotion = true
 				if err := Save(s); err == nil {
 					t.Error("corrupt settings were accepted")
 				} else if !strings.Contains(err.Error(), Path()) || strings.Contains(err.Error(), token) {
@@ -81,11 +81,11 @@ func TestSaveRecoversEmptySettings(t *testing.T) {
 				t.Fatal(err)
 			}
 			s := Load()
-			s.Theme, s.NoAutoUpdate = "light", true
+			s.Theme, s.ReduceMotion = "light", true
 			if err := Save(s); err != nil {
 				t.Fatal(err)
 			}
-			if got := Load(); got.Theme != "light" || !got.NoAutoUpdate {
+			if got := Load(); got.Theme != "light" || !got.ReduceMotion {
 				t.Fatal("the preference change was not saved to the empty file")
 			}
 		})
@@ -106,12 +106,12 @@ func TestSettingsBOM(t *testing.T) {
 	if s.Theme != "dark" || s.Proxy != "direct" || s.Lang != "zh" || s.GitHubToken != token {
 		t.Error("loading a BOM file lost existing fields")
 	}
-	s.NoAutoUpdate = true
+	s.ReduceMotion = true
 	if err := Save(s); err != nil {
 		t.Fatal(err)
 	}
 	got := Load()
-	if !got.NoAutoUpdate || got.Theme != "dark" || got.Proxy != "direct" || got.Lang != "zh" || got.GitHubToken != token {
+	if !got.ReduceMotion || got.Theme != "dark" || got.Proxy != "direct" || got.Lang != "zh" || got.GitHubToken != token {
 		t.Fatal("editing a BOM file lost existing fields")
 	}
 }

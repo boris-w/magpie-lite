@@ -18,7 +18,6 @@ package provider
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"strings"
@@ -60,7 +59,7 @@ func ModelHeaders(pid, model string) map[string]string {
 // model's replaces the provider's of the same name in any case. p.Headers
 // itself when the model has none.
 func (p Provider) headersFor(model string) map[string]string {
-	if model == "" || p.Account != nil {
+	if model == "" {
 		return p.Headers
 	}
 	own := ModelHeaders(p.ID, model)
@@ -87,13 +86,6 @@ func hasFold(h map[string]string, name string) bool {
 	return false
 }
 
-// SetModelHeaders gives a provider's model, spelt "provider/model", the
-// headers h, in place of those it had; none takes them away.
-func SetModelHeaders(ref string, h map[string]string) error {
-	_, err := setModelHeaders(ref, h)
-	return err
-}
-
 // maxModelHeaders bounds the headers of one model, as a request carries.
 const maxModelHeaders = 32
 
@@ -104,9 +96,7 @@ func setModelHeaders(ref string, h map[string]string) (bool, error) {
 	}
 	h = cleanModelHeaders(h)
 	if len(h) > 0 {
-		if p.Account != nil {
-			return false, errors.New(p.Name + " is signed in: its requests carry its sign-in's headers, not a model's own")
-		}
+
 		if !p.serves(model) {
 			return false, fmt.Errorf("%s has no model %s (magpie provider %s lists them)", p.ID, model, p.ID)
 		}

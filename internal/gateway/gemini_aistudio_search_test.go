@@ -207,10 +207,6 @@ func TestGeminiKeySearchesScope(t *testing.T) {
 	if geminiKeySearches(relay) {
 		t.Error("a relay's Gemini URL searches by googleSearch")
 	}
-	signin := provider.Provider{ID: "antigravity", Account: &provider.Account{Agent: "antigravity", User: "u"}, Gemini: provider.AIStudioGemini}
-	if geminiKeySearches(signin) {
-		t.Error("a Google sign-in is taken for an AI Studio key")
-	}
 }
 
 // An AI Studio key that searches by googleSearch is a searcher like a

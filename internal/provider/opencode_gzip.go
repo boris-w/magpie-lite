@@ -29,13 +29,6 @@ import (
 // it again.
 var openCodeGzipOff atomic.Bool
 
-// OpenCodeGzipForTests sets whether bodies to OpenCode's gateway go
-// gzipped, for a test, and returns what puts it back.
-func OpenCodeGzipForTests(on bool) (restore func()) {
-	was := openCodeGzipOff.Swap(!on)
-	return func() { openCodeGzipOff.Store(was) }
-}
-
 // openCodeGzipFast is the size past which OpenCode gzips at level 1
 // (fastGzipThreshold, measured in the body's characters).
 const openCodeGzipFast = 2 << 20
@@ -95,6 +88,13 @@ func openCodeGzip(body []byte) ([]byte, error) {
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// OpenCodeGzipForTests sets whether bodies to OpenCode's gateway go
+// gzipped, for a test, and returns what puts it back.
+func OpenCodeGzipForTests(on bool) (restore func()) {
+	was := openCodeGzipOff.Swap(!on)
+	return func() { openCodeGzipOff.Store(was) }
 }
 
 // OpenCodePlain is a body req sends, read back plain: gunzipped when req
