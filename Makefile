@@ -71,8 +71,10 @@ build:
 cli:
 	$(OVERLAY) CGO_ENABLED=0 go build $$F -tags "nogui $(LEAN)" -trimpath -ldflags="$(LDFLAGS)" -o magpie .
 
+# Only the final macOS executable targets APP_GOARCH. Asset generators
+# still run on the build host's architecture.
 build-release: assets-pack
-	$(OVERLAY) $(LEANDEPS) go build $$M $$F -tags "$(TAGS) packedassets $(LEAN)" -trimpath -ldflags="$(LDFLAGS)" -o magpie .
+	$(OVERLAY) $(LEANDEPS) $(if $(APP_GOARCH),CGO_ENABLED=1 GOARCH=$(APP_GOARCH)) go build $$M $$F -tags "$(TAGS) packedassets $(LEAN)" -trimpath -ldflags="$(LDFLAGS)" -o magpie .
 
 install:
 	go install -tags "$(TAGS) $(LEAN)" -trimpath -ldflags="$(LDFLAGS)" .

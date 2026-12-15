@@ -11,9 +11,11 @@ mkdir -p release-files
 prefix="$PWD/release-files/magpie-lite-$version"
 docs=(LICENSE THIRD_PARTY_NOTICES README.md README.zh-CN.md)
 case "$1" in
-  darwin-*)
-    [[ "darwin-$(go env GOARCH)" == "$1" ]]
-    make VERSION="$version" app
+  darwin-amd64|darwin-arm64)
+    arch="${1#darwin-}"
+    make VERSION="$version" APP_GOARCH="$arch" app
+    [[ "$arch" == amd64 ]] && arch=x86_64
+    [[ "$(lipo -archs magpie.app/Contents/MacOS/magpie)" == "$arch" ]]
     mv magpie.app "Magpie Lite.app"
     plutil -lint "Magpie Lite.app/Contents/Info.plist"
     codesign --force --sign - --timestamp=none "Magpie Lite.app"

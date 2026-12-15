@@ -150,8 +150,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Apple clang can build both slices on an Intel runner.
           - target: darwin-arm64
-            os: macos-15
+            os: macos-15-intel
           - target: darwin-amd64
             os: macos-15-intel
           - target: windows
@@ -167,7 +168,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Check desktop test builds and window launch behavior
-        if: matrix.target == 'darwin-arm64'
+        if: matrix.target == 'darwin-amd64'
         run: |
           go test -tags production -count=1 -run '^Test(PlainOpenInTray|PendingMainCoalescesReentrantOpens|MainGoesThroughPage|ReentrantWindowCreationGuardsWired|MainOnFirstOpen)$' ./internal/gui
       - name: Compile Windows desktop tests

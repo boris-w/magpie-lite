@@ -11,7 +11,7 @@
 | Browser / mcp | The `mcp-*` and `library-mcp-*` browser tests, including the router, server health and editing. |
 | Browser / skills | The `skill-*` browser tests plus skill creation and client assignment. |
 | Docker image | Boot the gateway and Web listener without external networking, check the Library and verify the optional Git executable. |
-| Package | Build both CPU architectures for macOS, Windows and Linux. Check archives, compile the Windows desktop tests and run selected macOS window tests. |
+| Package | Build both CPU architectures for macOS, Windows and Linux. Compile the Windows desktop tests. Run selected window tests on Intel macOS and verify the architecture and signature of both Mac bundles. |
 
 The browser regression jobs exercise a selected subset of the upstream test directory. They default to Chromium with an English desktop viewport. Some fixtures require both engines, multiple languages or narrow windows. The integration job runs all ten browser/language combinations. Platform-specific tests that require a signed-in desktop are separate from the browser checks.
 
