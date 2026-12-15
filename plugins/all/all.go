@@ -1,5 +1,5 @@
-// Package all registers every built-in plugin. Only magpie's main imports
-// it: core never imports a plugin, and a plugin never imports another.
+// Package all gathers the upstream built-ins for the full test suite.
+// The Lite executable uses the smaller catalog in plugins/all/lite.
 package all
 
 import (

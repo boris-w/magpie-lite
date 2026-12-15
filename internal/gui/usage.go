@@ -18,6 +18,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/clientapp"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/sessions"
@@ -453,121 +454,123 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		provider.RefreshUsage(ctx, id, r.URL.Query().Get("user"))
 		writeJSON(rw, withTrayKinds(provider.WithModelScope(provider.WithAccountsOff(provider.WithModelsOff(provider.WithHeldWindows(provider.WithWindowPeriods(provider.WithWindowStarts(usage.WithWindowHolds(provider.InProviderOrder(provider.WithCheckins(provider.Quotas(ctx))), usage.Clock()), usage.Clock())), usage.Clock()))))))
 	})
-	// WorkBuddy's daily check-in pressed now, from the Usage card, for
-	// each account not in yet today, as `magpie accounts checkin` does; the
-	// card is read again after
-	mux.HandleFunc("POST /api/usage/workbuddy-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-		defer cancel()
-		rs := provider.CheckInWorkBuddy(ctx)
-		if rs == nil {
-			rs = []provider.WorkBuddyCheckin{}
-		}
-		writeJSON(rw, rs)
-	})
-	// and Trae CN's, for each Trae CN account (#694)
-	mux.HandleFunc("POST /api/usage/trae-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-		defer cancel()
-		rs := provider.CheckInTrae(ctx)
-		if rs == nil {
-			rs = []provider.WorkBuddyCheckin{}
-		}
-		writeJSON(rw, rs)
-	})
-	// and MiniMax Code's, for each MiniMax Code (China) account (#811)
-	mux.HandleFunc("POST /api/usage/minimax-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-		defer cancel()
-		rs := provider.CheckInMiniMax(ctx)
-		if rs == nil {
-			rs = []provider.WorkBuddyCheckin{}
-		}
-		writeJSON(rw, rs)
-	})
-	// and Qoder's daily credits, for each Qoder and Qoder CN account
-	mux.HandleFunc("POST /api/usage/qoder-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-		defer cancel()
-		rs := provider.CheckInQoder(ctx)
-		if rs == nil {
-			rs = []provider.WorkBuddyCheckin{}
-		}
-		writeJSON(rw, rs)
-	})
-	// and a plugin's own, for each account of the provider it names
-	mux.HandleFunc("POST /api/usage/plugin-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Provider string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Provider == "" {
-			fail(rw, errors.New("no provider"))
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-		defer cancel()
-		rs := provider.CheckInPlugins(ctx, in.Provider)
-		if rs == nil {
-			rs = []provider.WorkBuddyCheckin{}
-		}
-		writeJSON(rw, rs)
-	})
-	// and a relay's own, for each account of the provider it names
-	mux.HandleFunc("POST /api/usage/relay-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Provider string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Provider == "" {
-			fail(rw, errors.New("no provider"))
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-		defer cancel()
-		rs := provider.CheckInRelays(ctx, in.Provider)
-		if rs == nil {
-			rs = []provider.WorkBuddyCheckin{}
-		}
-		writeJSON(rw, rs)
-	})
-	// a button a plugin's card names, pressed (auth.action): the plugin
-	// runs it for that card's account, and the card is read again
-	mux.HandleFunc("POST /api/usage/plugin-action", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Provider, User, ID string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Provider == "" || in.ID == "" {
-			fail(rw, errors.New("no provider or action"))
-			return
-		}
-		out, err := runPluginAction(r.Context(), in.Provider, in.User, in.ID)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, out)
-	})
-	// and one account's, from Settings' Check in now (xiaowu_95660), by
-	// its vendor and key as /api/settings lists them: asked once now,
-	// whatever its switch says, which it leaves as it is
-	mux.HandleFunc("POST /api/usage/checkin-account", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ By, Key string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Key == "" {
-			fail(rw, errors.New("no account"))
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-		defer cancel()
-		rs := provider.CheckInAccount(ctx, in.By, in.Key)
-		if len(rs) == 0 {
-			fail(rw, errors.New("No daily check-in reaches this account"))
-			return
-		}
-		writeJSON(rw, rs[0])
-	})
-	// the accounts a check-in reaches whose provider is switched off, for
-	// the Usage page's folded Switched off group (wxkwxk666 on X): asks
-	// nothing, switches nothing on
-	mux.HandleFunc("GET /api/usage/checkins/off", func(rw http.ResponseWriter, r *http.Request) {
-		qs := provider.OffCheckins()
-		if qs == nil {
-			qs = []provider.SubscriptionQuota{}
-		}
-		writeJSON(rw, qs)
-	})
+	if !edition.GatewayOnly {
+		// WorkBuddy's daily check-in pressed now, from the Usage card, for
+		// each account not in yet today, as `magpie accounts checkin` does; the
+		// card is read again after
+		mux.HandleFunc("POST /api/usage/workbuddy-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+			defer cancel()
+			rs := provider.CheckInWorkBuddy(ctx)
+			if rs == nil {
+				rs = []provider.WorkBuddyCheckin{}
+			}
+			writeJSON(rw, rs)
+		})
+		// and Trae CN's, for each Trae CN account (#694)
+		mux.HandleFunc("POST /api/usage/trae-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+			defer cancel()
+			rs := provider.CheckInTrae(ctx)
+			if rs == nil {
+				rs = []provider.WorkBuddyCheckin{}
+			}
+			writeJSON(rw, rs)
+		})
+		// and MiniMax Code's, for each MiniMax Code (China) account (#811)
+		mux.HandleFunc("POST /api/usage/minimax-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+			defer cancel()
+			rs := provider.CheckInMiniMax(ctx)
+			if rs == nil {
+				rs = []provider.WorkBuddyCheckin{}
+			}
+			writeJSON(rw, rs)
+		})
+		// and Qoder's daily credits, for each Qoder and Qoder CN account
+		mux.HandleFunc("POST /api/usage/qoder-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+			defer cancel()
+			rs := provider.CheckInQoder(ctx)
+			if rs == nil {
+				rs = []provider.WorkBuddyCheckin{}
+			}
+			writeJSON(rw, rs)
+		})
+		// and a plugin's own, for each account of the provider it names
+		mux.HandleFunc("POST /api/usage/plugin-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Provider string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Provider == "" {
+				fail(rw, errors.New("no provider"))
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+			defer cancel()
+			rs := provider.CheckInPlugins(ctx, in.Provider)
+			if rs == nil {
+				rs = []provider.WorkBuddyCheckin{}
+			}
+			writeJSON(rw, rs)
+		})
+		// and a relay's own, for each account of the provider it names
+		mux.HandleFunc("POST /api/usage/relay-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Provider string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Provider == "" {
+				fail(rw, errors.New("no provider"))
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+			defer cancel()
+			rs := provider.CheckInRelays(ctx, in.Provider)
+			if rs == nil {
+				rs = []provider.WorkBuddyCheckin{}
+			}
+			writeJSON(rw, rs)
+		})
+		// a button a plugin's card names, pressed (auth.action): the plugin
+		// runs it for that card's account, and the card is read again
+		mux.HandleFunc("POST /api/usage/plugin-action", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Provider, User, ID string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Provider == "" || in.ID == "" {
+				fail(rw, errors.New("no provider or action"))
+				return
+			}
+			out, err := runPluginAction(r.Context(), in.Provider, in.User, in.ID)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, out)
+		})
+		// and one account's, from Settings' Check in now (xiaowu_95660), by
+		// its vendor and key as /api/settings lists them: asked once now,
+		// whatever its switch says, which it leaves as it is
+		mux.HandleFunc("POST /api/usage/checkin-account", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ By, Key string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Key == "" {
+				fail(rw, errors.New("no account"))
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+			defer cancel()
+			rs := provider.CheckInAccount(ctx, in.By, in.Key)
+			if len(rs) == 0 {
+				fail(rw, errors.New("No daily check-in reaches this account"))
+				return
+			}
+			writeJSON(rw, rs[0])
+		})
+		// the accounts a check-in reaches whose provider is switched off, for
+		// the Usage page's folded Switched off group (wxkwxk666 on X): asks
+		// nothing, switches nothing on
+		mux.HandleFunc("GET /api/usage/checkins/off", func(rw http.ResponseWriter, r *http.Request) {
+			qs := provider.OffCheckins()
+			if qs == nil {
+				qs = []provider.SubscriptionQuota{}
+			}
+			writeJSON(rw, qs)
+		})
+	}
 	// what was left of each window over time, for the quota cards' curves
 	// (#651); ?days= back
 	mux.HandleFunc("GET /api/usage/quotas/history", func(rw http.ResponseWriter, r *http.Request) {
@@ -594,6 +597,9 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		hist := provider.QuotaHistories(now.Add(-45*24*time.Hour), args.Get("provider"), args.Get("user"))
 		writeJSON(rw, usage.HistoricalWindowHolds(provider.CachedCards(now), hist, from, to))
 	})
+	if edition.GatewayOnly {
+		return
+	}
 	// spends one of a Codex account's rate-limit resets, which the page
 	// has asked the user about first: the one they chose (Credit, an id
 	// of its resets.each), else the one that runs out first; what it did

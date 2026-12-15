@@ -4,10 +4,10 @@ Magpie Lite starts from [upstream e5173824](https://github.com/yetone/magpie/tre
 
 ## Startup and storage
 
-- [main.go](../../main.go) registers the built-ins used by the gateway and calls `edition.UseGatewayOnly` before `cli.Main`. A plain `go build` selects Lite at entry. The [Makefile](../../Makefile) and [Dockerfile](../../Dockerfile) additionally set the `gatewayonly` build tag so the compiler can remove unreachable code. There is no preference for switching back to the full application.
+- [main.go](../../main.go) selects the [gateway built-ins](../../plugins/all/lite/lite.go) and calls `edition.UseGatewayOnly` before `cli.Main`. A plain `go build` selects Lite at entry. The [Makefile](../../Makefile) and [Dockerfile](../../Dockerfile) additionally set the `gatewayonly` build tag so the compiler can remove unreachable code. There is no preference for switching back to the full application.
 - [appdir](../../internal/appdir/appdir.go) uses `magpie-lite` for the installed configuration, cache and logs. The upstream portable `data` convention still applies. The gateway keeps its original ports and API formats. Another installation on the same port is left running. Use a separate port to run both.
 - [cli.run](../../internal/cli/main.go) rejects commands outside the gateway list before looking for installed clients. The desktop app opens the original window. The headless binary starts the original browser UI. `serve` runs the gateway alone unless `--web` is given.
-- [settings.AccountDiscoveryOff](../../internal/settings/accounts.go) and `KeychainOff` stay true in Lite. The gateway uses explicitly configured providers. Account sign-in, background renewal, client configuration changes, subscription bridges, automatic updates and cloud sync are outside this build. An Anthropic API provider still works through `/v1/messages`.
+- [settings.AccountDiscoveryOff](../../internal/settings/accounts.go) and `KeychainOff` stay true in Lite. The gateway uses explicitly configured providers. [Gateway mode](../../internal/gui/gatewaymode.go) keeps client transcripts out of Usage even with earlier session consent. The Usage page omits local subscription actions and check-ins. Account sign-in, background renewal, client configuration changes, subscription bridges, automatic updates and cloud sync are outside this build. An Anthropic API provider still works through `/v1/messages`.
 
 ## Interface and request path
 
@@ -21,7 +21,7 @@ Run the upstream package suite with `go test -tags nogui ./...` in an isolated t
 
 ```sh
 make build-release
-go test -tags 'nogui gatewayonly packedassets' -run '^Test(GatewayOnly|Packed)' ./internal/cli ./internal/gui ./internal/gateway
+go test -tags 'nogui gatewayonly packedassets' -run '^Test(GatewayOnly|Packed)' ./internal/cli ./internal/gui ./internal/gateway ./plugins/all/lite
 MAGPIE_LITE_BIN="$PWD/magpie" node --test internal/gui/tests/gateway-only.test.cjs
 ```
 

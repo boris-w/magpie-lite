@@ -89,6 +89,7 @@ async function check(t, engine, lang) {
   fs.mkdirSync(config, { recursive: true });
   fs.writeFileSync(path.join(config, "settings.json"), JSON.stringify({
     lang, theme: process.env.THEME || "light", gatewayMode: "off", noStats: true,
+    sessionReads: { asked: true, all: true },
   }));
   const env = {
     HOME: temp, USERPROFILE: temp, XDG_CONFIG_HOME: path.dirname(config),
@@ -170,6 +171,12 @@ async function check(t, engine, lang) {
     await page.waitForFunction((v) => view === v, v);
     await shot(v);
   }
+  const refresh = page.locator("#usageReload");
+  await refresh.waitFor();
+  assert.doesNotMatch((await refresh.getAttribute("title")) || "", /Claude|\/usage/i);
+  const refreshed = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/usage/quotas" && r.ok());
+  await refresh.click();
+  await refreshed;
   await page.locator("#prefs").click();
   await page.locator("#view-settings").waitFor();
   const tabs = page.locator("#setTabs [data-set]:not([hidden])");

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
@@ -1161,6 +1162,9 @@ func AskClaudeUsage() { askClaudeUsage(false) }
 func AskEveryClaudeUsage() { askClaudeUsage(true) }
 
 func askClaudeUsage(every bool) {
+	if edition.GatewayOnly {
+		return
+	}
 	markClaudeAsk(every)
 	AskUsage()
 	l := &loginUsageCache

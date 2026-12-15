@@ -2405,6 +2405,7 @@ function renderQuotaHid() {
 // Asked again whenever the cards come in.
 let offCards = [], offFor = null, offOpen = false, ciAllAt = "";
 function loadOffCards() {
+  if (gatewayOnly) return;
   return api("usage/checkins/off").then((qs) => { offCards = Array.isArray(qs) ? qs : []; renderQuotaOff(); }, () => {});
 }
 // offSay: an off account's check-in, never saying the daily check-in
@@ -6685,7 +6686,7 @@ function renderUsageEvery() {
   const r = $("#usageReload");
   // on the Overview it reads the allowances again too (#486: they had a
   // Refresh of their own beside it)
-  const what = usageTab === "usage" ? t("Refresh now, the allowances too; a Claude account's is read by running Claude Code's own /usage") : t("Refresh now");
+  const what = !gatewayOnly && usageTab === "usage" ? t("Refresh now, the allowances too; a Claude account's is read by running Claude Code's own /usage") : t("Refresh now");
   r.title = usageReadAt ? what + " · " + t("Updated {time}", { time: new Date(usageReadAt).toLocaleTimeString(intlLang(), { ...hourClock() }) }) : what;
   r.setAttribute("aria-label", t("Refresh now"));
   r.onclick = async () => {

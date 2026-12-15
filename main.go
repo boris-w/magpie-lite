@@ -9,15 +9,7 @@ import (
 	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/notices"
 
-	// Register only the built-ins used by the gateway and its original pages.
-	_ "github.com/yetone/magpie/plugins/budget"
-	_ "github.com/yetone/magpie/plugins/gateway"
-	_ "github.com/yetone/magpie/plugins/groups"
-	_ "github.com/yetone/magpie/plugins/middleware"
-	_ "github.com/yetone/magpie/plugins/redact"
-	_ "github.com/yetone/magpie/plugins/rotation"
-	_ "github.com/yetone/magpie/plugins/routing"
-	_ "github.com/yetone/magpie/plugins/usage"
+	_ "github.com/yetone/magpie/plugins/all/lite"
 )
 
 // version is set at build time: -ldflags "-X main.version=…" (Makefile,
