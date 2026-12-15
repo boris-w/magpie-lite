@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/proc"
@@ -393,6 +394,9 @@ func ClientsIn(all []*Agent) []*Agent {
 // All returns every agent magpie knows about, detected or not: its own,
 // then those plugins add.
 func All() []*Agent {
+	if edition.GatewayOnly {
+		return nil
+	}
 	home, cfg := homes()
 	own := builtins(home, cfg)
 	return append(own, pluggedAgents(home, own, nil)...)
@@ -403,6 +407,9 @@ func All() []*Agent {
 // path (whether the Sessions page reads this machine's sessions), where a
 // hung wsl.exe held the first open for its timeouts (shangyuan0818 on X).
 func AllKnown() []*Agent {
+	if edition.GatewayOnly {
+		return nil
+	}
 	home, cfg := homes()
 	own := onMachine(home, cfg)
 	if wslLooks() {

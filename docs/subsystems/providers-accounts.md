@@ -1,5 +1,7 @@
 # Providers and accounts
 
+> The [gateway-only build](gateway-only.md) uses configured providers. Client subscription discovery and system keychain access for sign-ins stay off.
+
 The gateway can send a request to three kinds of upstream:
 
 - A **provider** in `providers.json`: an endpoint with one or more API keys. Google Vertex AI's is signed with the user's Google credentials, or with one API key (express mode).

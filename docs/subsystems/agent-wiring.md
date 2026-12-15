@@ -1,5 +1,7 @@
 # Agent wiring
 
+> The [gateway-only build](gateway-only.md) leaves installed agents alone. Users copy the endpoint and model ID from the Gateway page.
+
 magpie connects a coding agent to its gateway by editing the agent's own
 config. That covers the endpoint, the key `magpie-<agent>` and the model,
 in the agent's own format. When the agent is disconnected, magpie puts back

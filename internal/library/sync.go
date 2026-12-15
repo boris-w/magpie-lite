@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/mcpauth"
 	"github.com/yetone/magpie/internal/settings"
@@ -297,6 +298,9 @@ func resync(why string) {
 // agent's servers through the gateway, the hub's entries and Codex's
 // (Sync).
 func KeyHereChanged() error {
+	if edition.GatewayOnly {
+		return nil
+	}
 	err := RekeyBili()
 	if _, e := Sync(); e != nil {
 		err = errors.Join(err, e)

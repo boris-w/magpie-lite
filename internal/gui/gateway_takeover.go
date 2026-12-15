@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/proc"
 )
@@ -51,9 +52,11 @@ type gatewayFixJSON struct {
 }
 
 func gatewayFixRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/gateway/take-over", func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, orResume(takeOverGateway))
-	})
+	if !edition.GatewayOnly {
+		mux.HandleFunc("POST /api/gateway/take-over", func(rw http.ResponseWriter, r *http.Request) {
+			writeJSON(rw, orResume(takeOverGateway))
+		})
+	}
 	mux.HandleFunc("POST /api/gateway/restart", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, orResume(restartGateway))
 	})

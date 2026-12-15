@@ -39,6 +39,7 @@ import (
 	"github.com/yetone/magpie/internal/claudecode"
 	"github.com/yetone/magpie/internal/codexcat"
 	"github.com/yetone/magpie/internal/desktopiso"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/fonts"
 	"github.com/yetone/magpie/internal/fx"
@@ -111,6 +112,14 @@ func setCLIQuiet() error {
 
 // cliBehindRoutes serves the advice's "Hide until the next version".
 func cliBehindRoutes(mux *http.ServeMux) {
+	// Settings › About's Open-source licenses: the notices this binary
+	// carries (notices.Text, THIRD_PARTY_NOTICES)
+	mux.HandleFunc("GET /api/notices", func(rw http.ResponseWriter, r *http.Request) {
+		writeJSON(rw, map[string]string{"text": notices.Text})
+	})
+	if edition.GatewayOnly {
+		return
+	}
 	mux.HandleFunc("POST /api/cli-behind/quiet", func(rw http.ResponseWriter, r *http.Request) {
 		if err := setCLIQuiet(); err != nil {
 			fail(rw, err)
@@ -126,11 +135,6 @@ func cliBehindRoutes(mux *http.ServeMux) {
 	// profile gets ~/.local/bin
 	mux.HandleFunc("GET /api/cli", func(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, update.ReadCLI())
-	})
-	// Settings › About's Open-source licenses: the notices this binary
-	// carries (notices.Text, THIRD_PARTY_NOTICES)
-	mux.HandleFunc("GET /api/notices", func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, map[string]string{"text": notices.Text})
 	})
 	mux.HandleFunc("POST /api/cli", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -1107,7 +1111,9 @@ func settingsState() settingsJSON {
 	s.GatewayOn, s.GatewayWhy = gatewayMode(s.Web)
 	s.RequestTextHidden = gateway.HidesRequestText()
 	s.GatewayPaused = pausedNow()
-	s.ClaudeCodeKept = claudecode.Kept()
+	if !edition.GatewayOnly {
+		s.ClaudeCodeKept = claudecode.Kept()
+	}
 	s.LANKey = "" // the retained credential belongs on disk, not in UI state
 	s.BarkKeySet, s.BarkKey = strings.TrimSpace(s.BarkKey) != "", ""
 	s.TelegramSet, s.TelegramToken = strings.TrimSpace(s.TelegramToken) != "", ""
@@ -1125,18 +1131,20 @@ func settingsState() settingsJSON {
 	// from: Settings, or the environment variable named
 	own := strings.TrimSpace(s.GitHubToken)
 	s.GitHubToken = ""
-	if tok, from := library.GitHubToken(); tok != "" {
-		s.GitHubTokenMask, s.GitHubTokenFrom = provider.Mask(tok), from
-	} else if _, refused := ghtoken.SettingsRefused(); refused && own != "" {
-		// a refused token set here is still the user's: shown as refused,
-		// not as if none were set, while requests go without one (#3926)
-		s.GitHubTokenMask, s.GitHubTokenFrom, s.GitHubTokenRefused = provider.Mask(own), "settings", true
-	}
-	if found, err := discoverTerminals(); err == nil {
-		for _, app := range found.Apps {
-			s.TerminalApps = append(s.TerminalApps, terminalChoice{ID: app.ID, Name: app.Name})
+	if !edition.GatewayOnly {
+		if tok, from := library.GitHubToken(); tok != "" {
+			s.GitHubTokenMask, s.GitHubTokenFrom = provider.Mask(tok), from
+		} else if _, refused := ghtoken.SettingsRefused(); refused && own != "" {
+			// a refused token set here is still the user's: shown as refused,
+			// not as if none were set, while requests go without one (#3926)
+			s.GitHubTokenMask, s.GitHubTokenFrom, s.GitHubTokenRefused = provider.Mask(own), "settings", true
 		}
-		s.TerminalDefault = found.Default
+		if found, err := discoverTerminals(); err == nil {
+			for _, app := range found.Apps {
+				s.TerminalApps = append(s.TerminalApps, terminalChoice{ID: app.ID, Name: app.Name})
+			}
+			s.TerminalDefault = found.Default
+		}
 	}
 	s.FX = costFX(s.Settings)
 	if (s.UsageAlert > 0 || s.BalanceAlert > 0 || s.ResetReminder > 0 || s.TurnDoneAlert > 0 || s.MaskAlert) && notifyProblem != nil {
@@ -1144,6 +1152,9 @@ func settingsState() settingsJSON {
 	}
 	s.ProxyNow, s.ProxySource = netproxy.Describe()
 	s.Settings.Proxies, s.SavedProxies = nil, savedProxies() // passwords stay on disk
+	if edition.GatewayOnly {
+		s.NoAccountDiscovery = true
+	}
 	s.NoAccountsEnv = settings.AccountDiscoveryOff() && !s.NoAccountDiscovery
 	for _, name := range []string{"MAGPIE_OTEL_ENABLED", "MAGPIE_OTEL_ENDPOINT", "MAGPIE_OTEL_HEADERS", "MAGPIE_OTEL_METRICS", "MAGPIE_OTEL_BODIES", "MAGPIE_OTEL_BODIES_WHOLE", "MAGPIE_OTEL_SESSIONS"} {
 		if _, ok := os.LookupEnv(name); ok {
@@ -1151,27 +1162,31 @@ func settingsState() settingsJSON {
 		}
 	}
 	login := loginState()
-	s.Login, s.LoginAllow = login != autostart.Off, login == autostart.NeedsAllowing
-	if s.LAN {
+	if !edition.GatewayOnly {
+		s.Login, s.LoginAllow = login != autostart.Off, login == autostart.NeedsAllowing
+		if s.LAN {
+		}
 		s.LANURLs, s.LANContainer = gateway.LANURLs(), gateway.ContainerAddrs()
 		s.LANContainerHost = gateway.ContainerHostURL()
 		s.LANLazyCat, s.LANLazyCatBox = gateway.LazyCatURL(), gateway.LazyCatBox()
 		s.LANPublic = gateway.PublicURLs(s.LANURLs)
 	}
-	s.CodexWarmed, s.ClaudeWarmed = latest(provider.CodexWarmed()), latest(provider.ClaudeWarmed())
-	s.CodexUsers, s.ClaudeUsers = loginUsers("codex"), loginUsers("claude")
-	s.CodexAsyncHeld = agent.CodexAsyncHeld()
-	s.CodexCompactKeys = codexKeysText(agent.CodexCompactHeld(""))
-	s.ClaudeCache = claudeCacheState()
-	s.ClaudeAttribution = agent.ClaudeAttribution("")
-	s.CodexWindow = codexWindowUnder(s.Settings.ForAgent("codex"), agent.CodexModel(""))
-	s.WorkBuddy, s.WorkBuddyCheckins = provider.HasWorkBuddy(), provider.WorkBuddyCheckins()
-	s.Trae, s.TraeCheckins = provider.HasTrae(), provider.TraeCheckins()
-	s.MiniMax, s.MiniMaxCheckins = provider.HasMiniMax(), provider.MiniMaxCheckins()
-	s.Qoder, s.QoderCheckins = provider.HasQoder(), provider.QoderCheckins()
-	s.CheckinPlugins = provider.PluginCheckins()
-	s.CheckinRelays = provider.RelayCheckins()
-	s.CheckinAccounts = provider.CheckinAccounts()
+	if !edition.GatewayOnly {
+		s.CodexWarmed, s.ClaudeWarmed = latest(provider.CodexWarmed()), latest(provider.ClaudeWarmed())
+		s.CodexUsers, s.ClaudeUsers = loginUsers("codex"), loginUsers("claude")
+		s.CodexAsyncHeld = agent.CodexAsyncHeld()
+		s.CodexCompactKeys = codexKeysText(agent.CodexCompactHeld(""))
+		s.ClaudeCache = claudeCacheState()
+		s.ClaudeAttribution = agent.ClaudeAttribution("")
+		s.CodexWindow = codexWindowUnder(s.Settings.ForAgent("codex"), agent.CodexModel(""))
+		s.WorkBuddy, s.WorkBuddyCheckins = provider.HasWorkBuddy(), provider.WorkBuddyCheckins()
+		s.Trae, s.TraeCheckins = provider.HasTrae(), provider.TraeCheckins()
+		s.MiniMax, s.MiniMaxCheckins = provider.HasMiniMax(), provider.MiniMaxCheckins()
+		s.Qoder, s.QoderCheckins = provider.HasQoder(), provider.QoderCheckins()
+		s.CheckinPlugins = provider.PluginCheckins()
+		s.CheckinRelays = provider.RelayCheckins()
+		s.CheckinAccounts = provider.CheckinAccounts()
+	}
 	s.VisionAuto, s.VisionModels, s.VisionMissing = gateway.AutoVision(), []modelRef{}, gateway.VisionMissing()
 	s.VisionEfforts, s.VisionEffortNow = gateway.VisionEfforts(), gateway.VisionEffortNow()
 	// the pickers below offer each provider's models the newest first
@@ -1359,6 +1374,10 @@ func revalidated(next http.Handler) http.Handler {
 		if name == "" {
 			name = "index.html"
 		}
+		if edition.OmitAsset(name) {
+			http.NotFound(rw, r)
+			return
+		}
 		servedAs(rw, name)
 		sum, page, ok := staticSum(name, r.URL.Path == "/")
 		if !ok {
@@ -1451,6 +1470,9 @@ type staticFile struct {
 func versionedPage(page []byte) []byte {
 	return pageFile.ReplaceAllFunc(page, func(m []byte) []byte {
 		g := pageFile.FindSubmatch(m)
+		if edition.OmitAsset(string(g[2])) {
+			return nil
+		}
 		if string(g[2]) == "boot.js" {
 			return []byte(fmt.Sprintf(`%s="boot.js?v=%s"`, g[1], url.QueryEscape(Version)))
 		}
@@ -1478,14 +1500,16 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	page := devPage(revalidated(http.FileServer(http.FS(staticFS()))))
 	markRoutes(mux, page)
 	mux.Handle("/", http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if warmsSessions(r) {
+		if !edition.GatewayOnly && warmsSessions(r) {
 			warmSessions()
 		}
 		page.ServeHTTP(rw, r)
 	}))
 	devRoutes(mux)
-	pluginPageRoutes(mux, isWeb(w))
-	feedbackRoutes(mux)
+	if !edition.GatewayOnly {
+		pluginPageRoutes(mux, isWeb(w))
+		feedbackRoutes(mux)
+	}
 	appearanceRoutes(mux)
 	// the app's page closed or hidden: what its pages keep goes soon
 	// (awayPage); a write of nothing, so held's Changed passes it by
@@ -1582,6 +1606,9 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		// and whether it is a gateway's page alone (gatewaymode.go), so the
 		// pages left out never show
+		if edition.GatewayOnly {
+			boot["gatewayOnly"] = true
+		}
 		if on, why := gatewayMode(ownWeb(w)); on {
 			boot["gateway"] = true
 			boot["gatewayWhy"] = why
@@ -1691,429 +1718,431 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 			keepStateSummed(s, sum)
 		}
 	})
-	mux.HandleFunc("POST /api/set", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Agent, Field, Value string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		a, err := agent.Find(in.Agent)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		f := a.Field(in.Field)
-		if f == nil {
-			http.Error(rw, "unknown field", http.StatusBadRequest)
-			return
-		}
-		wired := a.Wired()
-		linked := agent.LinkedOf(a)
-		if err := a.Pick(f.Key, strings.TrimSpace(in.Value)); err != nil {
-			fail(rw, err)
-			return
-		}
-		// moved to its other wiring (Codex's applies to): the notice is
-		// that one's
-		if f.Rewire != nil {
-			if now, err := agent.Find(in.Agent); err == nil {
-				a = now
-			}
-		}
-		if !wired {
-			resumeOnWire(a)
-		}
-		s := state()
-		if a.Notice != nil && (!f.Live || !wired && a.Wired()) {
-			s.Notice = a.Notice()
-		}
-		withLinked(&s, linked)
-		writeJSON(rw, s)
-	})
-	// reapply sets again what magpie set on an agent something else
-	// rewrote; keep takes the agent as it is now
-	// what drifted, per agent: cheap enough to ask while the window is up,
-	// so a config rewritten elsewhere shows without a reload
-	mux.HandleFunc("GET /api/drift", func(rw http.ResponseWriter, r *http.Request) {
-		out := map[string]*agent.Drift{}
-		for _, a := range agent.DetectedIn(heldAgents()) {
-			if d := a.DriftShown(); d != nil {
-				out[a.ID] = d
-			}
-		}
-		writeJSON(rw, out)
-	})
-	// the agents' CLIs: their versions and the newest (#202), as far as
-	// they're known within a moment — the rest are asked on meanwhile, and
-	// pending says to ask again soon
-	// the Agents page's refresh: looks for the agents on this machine again,
-	// the answers kept a while because asking was slow forgotten (#844)
-	mux.HandleFunc("POST /api/agents/rescan", func(rw http.ResponseWriter, r *http.Request) {
-		agent.Rescan()
-		writeJSON(rw, state())
-	})
-	mux.HandleFunc("GET /api/agents/cli", func(rw http.ResponseWriter, r *http.Request) {
-		clis, pending := agent.CLIs(3 * time.Second)
-		writeJSON(rw, map[string]any{"agents": clis, "pending": pending})
-	})
-	// the agents magpie knows that aren't here, with their vendors' install
-	// commands to copy and the package manager found on this machine (#4122)
-	mux.HandleFunc("GET /api/agents/install", func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, agent.Installs())
-	})
-	// Aside's explicit offline model write. Normal model changes require its runtime.
-	mux.HandleFunc("POST /api/agents/stage/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		var in struct{ Field, Value string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if a.Native == nil || a.Native.Stage == nil {
-			fail(rw, fmt.Errorf("this agent does not support staged model settings"))
-			return
-		}
-		value, err := a.Spell(in.Field, in.Value)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := a.Native.Stage(in.Field, value); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	// updates one the way it was installed; what it is afterwards comes
-	// back with an error too
-	mux.HandleFunc("POST /api/agents/cli/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		c, err := a.UpdateCLI()
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, c)
-	})
-	// uninstalls the agent's CLI with the package manager that installed
-	// it (haha1897 on X), magpie taken out of its config once it is gone;
-	// its sessions go to magpie's trash only when the user asks. Never
-	// from a page served to another computer.
-	mux.HandleFunc("POST /api/agents/uninstall/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		if isWeb(w) {
-			http.Error(rw, "an agent is uninstalled on the computer it runs on", http.StatusForbidden)
-			return
-		}
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		var in struct {
-			Sessions bool `json:"sessions"`
-		}
-		if r.ContentLength != 0 {
+	if !edition.GatewayOnly {
+		mux.HandleFunc("POST /api/set", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Agent, Field, Value string }
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 				fail(rw, err)
 				return
 			}
-		}
-		res, err := a.UninstallCLI()
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		out := struct {
-			agent.Uninstalled
-			Trashed *DeletedSessions `json:"trashed,omitempty"`
-		}{Uninstalled: res}
-		if in.Sessions && res.Still == "" {
-			t := TrashAgentSessions(a.ID)
-			out.Trashed = &t
-		}
-		writeJSON(rw, out)
-	})
-	// quits the agent's desktop app and opens it again, so it reads what
-	// magpie wrote: the row's Restart, after the user said yes to it
-	// Claude Desktop's Claude Magpie app on or off (#5671): the app made or
-	// taken away, and a Desktop on magpie moved into its folder or back
-	mux.HandleFunc("POST /api/settings/desktop-isolated", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		home, _ := os.UserHomeDir()
-		if _, err := agent.SetDesktopIsolated(home, in.On); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	// its Code tab's Claude Code on a folder of its own, or back on
-	// ~/.claude (#6459): the app made again with the folder or without
-	mux.HandleFunc("POST /api/settings/desktop-isolated-claude", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		home, _ := os.UserHomeDir()
-		if err := agent.SetDesktopIsolatedClaude(home, in.On); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	// an agent's own telemetry off, or back (agent/telemetry.go)
-	mux.HandleFunc("POST /api/agents/telemetry/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Off bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := a.SetTelemetry(in.Off); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	mux.HandleFunc("POST /api/agents/restart/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-		defer cancel()
-		if err := a.RestartApp(ctx); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	// its app signed in to another of the accounts it has been, or one of
-	// them forgotten (provider.SwitchAppSignIn: WorkBuddy's own sign-in)
-	mux.HandleFunc("POST /api/agents/signin/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Action, UID string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		var err error
-		switch in.Action {
-		case "switch":
-			err = provider.SwitchAppSignIn(r.PathValue("id"), in.UID)
-		case "forget":
-			err = provider.ForgetAppSignIn(r.PathValue("id"), in.UID)
-		default:
-			http.NotFound(rw, r)
-			return
-		}
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	// what disconnecting an agent changes in its files, line by line, for
-	// the dialog asking it (agent.DisconnectPreview); its files when the
-	// preview can't be had
-	mux.HandleFunc("GET /api/agents/preview/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		exe, err := os.Executable()
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if a.Native != nil {
-			plan, err := a.Native.Disconnect()
-			if err != nil {
-				writeJSON(rw, map[string]any{"error": err.Error()})
-				return
-			}
-			writeJSON(rw, map[string]any{"changes": plan.Preview(), "revision": plan.Revision(a.ID)})
-			return
-		}
-		changes, err := agent.DisconnectPreview(a, exe)
-		out := map[string]any{"changes": changes}
-		if err != nil {
-			out["error"] = err.Error()
-		}
-		writeJSON(rw, out)
-	})
-	mux.HandleFunc("POST /api/agents/disconnect-offline/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if a.Native == nil || a.Native.ExecuteOffline == nil {
-			fail(rw, fmt.Errorf("this agent does not support offline disconnect"))
-			return
-		}
-		var in struct {
-			Revision string `json:"revision"`
-		}
-		dec := json.NewDecoder(r.Body)
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		plan, err := a.Native.Disconnect()
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if in.Revision == "" || in.Revision != plan.Revision(a.ID) {
-			fail(rw, fmt.Errorf("Disconnect preview changed; preview it again"))
-			return
-		}
-		if err := a.Native.ExecuteOffline(plan); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
-	// another Claude Code: a config folder of its own, ~/.claude-<name>,
-	// listed as its own row (claude#<name>). A new one is connected as the
-	// claude row is, so it starts on magpie as Claude Code does here; one
-	// already there is left as the user has it.
-	mux.HandleFunc("POST /api/agents/claude-folder", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Name string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		id, created, err := agent.NewClaudeFolder(in.Name)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		var how *agent.Connection
-		if created {
-			a, err := agent.Find(id)
+			a, err := agent.Find(in.Agent)
 			if err != nil {
 				fail(rw, err)
 				return
 			}
-			if main, err := agent.Find("claude"); err == nil && main.Wired() {
-				c, err := a.ConnectHow()
+			f := a.Field(in.Field)
+			if f == nil {
+				http.Error(rw, "unknown field", http.StatusBadRequest)
+				return
+			}
+			wired := a.Wired()
+			linked := agent.LinkedOf(a)
+			if err := a.Pick(f.Key, strings.TrimSpace(in.Value)); err != nil {
+				fail(rw, err)
+				return
+			}
+			// moved to its other wiring (Codex's applies to): the notice is
+			// that one's
+			if f.Rewire != nil {
+				if now, err := agent.Find(in.Agent); err == nil {
+					a = now
+				}
+			}
+			if !wired {
+				resumeOnWire(a)
+			}
+			s := state()
+			if a.Notice != nil && (!f.Live || !wired && a.Wired()) {
+				s.Notice = a.Notice()
+			}
+			withLinked(&s, linked)
+			writeJSON(rw, s)
+		})
+		// reapply sets again what magpie set on an agent something else
+		// rewrote; keep takes the agent as it is now
+		// what drifted, per agent: cheap enough to ask while the window is up,
+		// so a config rewritten elsewhere shows without a reload
+		mux.HandleFunc("GET /api/drift", func(rw http.ResponseWriter, r *http.Request) {
+			out := map[string]*agent.Drift{}
+			for _, a := range agent.DetectedIn(heldAgents()) {
+				if d := a.DriftShown(); d != nil {
+					out[a.ID] = d
+				}
+			}
+			writeJSON(rw, out)
+		})
+		// the agents' CLIs: their versions and the newest (#202), as far as
+		// they're known within a moment — the rest are asked on meanwhile, and
+		// pending says to ask again soon
+		// the Agents page's refresh: looks for the agents on this machine again,
+		// the answers kept a while because asking was slow forgotten (#844)
+		mux.HandleFunc("POST /api/agents/rescan", func(rw http.ResponseWriter, r *http.Request) {
+			agent.Rescan()
+			writeJSON(rw, state())
+		})
+		mux.HandleFunc("GET /api/agents/cli", func(rw http.ResponseWriter, r *http.Request) {
+			clis, pending := agent.CLIs(3 * time.Second)
+			writeJSON(rw, map[string]any{"agents": clis, "pending": pending})
+		})
+		// the agents magpie knows that aren't here, with their vendors' install
+		// commands to copy and the package manager found on this machine (#4122)
+		mux.HandleFunc("GET /api/agents/install", func(rw http.ResponseWriter, r *http.Request) {
+			writeJSON(rw, agent.Installs())
+		})
+		// Aside's explicit offline model write. Normal model changes require its runtime.
+		mux.HandleFunc("POST /api/agents/stage/{id}", func(rw http.ResponseWriter, r *http.Request) {
+			a, err := agent.Find(r.PathValue("id"))
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			var in struct{ Field, Value string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if a.Native == nil || a.Native.Stage == nil {
+				fail(rw, fmt.Errorf("this agent does not support staged model settings"))
+				return
+			}
+			value, err := a.Spell(in.Field, in.Value)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := a.Native.Stage(in.Field, value); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, state())
+		})
+		// updates one the way it was installed; what it is afterwards comes
+		// back with an error too
+		mux.HandleFunc("POST /api/agents/cli/{id}", func(rw http.ResponseWriter, r *http.Request) {
+			a, err := agent.Find(r.PathValue("id"))
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			c, err := a.UpdateCLI()
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, c)
+		})
+		// uninstalls the agent's CLI with the package manager that installed
+		// it (haha1897 on X), magpie taken out of its config once it is gone;
+		// its sessions go to magpie's trash only when the user asks. Never
+		// from a page served to another computer.
+		mux.HandleFunc("POST /api/agents/uninstall/{id}", func(rw http.ResponseWriter, r *http.Request) {
+			if isWeb(w) {
+				http.Error(rw, "an agent is uninstalled on the computer it runs on", http.StatusForbidden)
+				return
+			}
+			a, err := agent.Find(r.PathValue("id"))
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			var in struct {
+				Sessions bool `json:"sessions"`
+			}
+			if r.ContentLength != 0 {
+				if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+					fail(rw, err)
+					return
+				}
+			}
+			res, err := a.UninstallCLI()
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			out := struct {
+				agent.Uninstalled
+				Trashed *DeletedSessions `json:"trashed,omitempty"`
+			}{Uninstalled: res}
+			if in.Sessions && res.Still == "" {
+				t := TrashAgentSessions(a.ID)
+				out.Trashed = &t
+			}
+			writeJSON(rw, out)
+		})
+		// quits the agent's desktop app and opens it again, so it reads what
+		// magpie wrote: the row's Restart, after the user said yes to it
+		// Claude Desktop's Claude Magpie app on or off (#5671): the app made or
+		// taken away, and a Desktop on magpie moved into its folder or back
+		mux.HandleFunc("POST /api/settings/desktop-isolated", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ On bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			home, _ := os.UserHomeDir()
+			if _, err := agent.SetDesktopIsolated(home, in.On); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, state())
+		})
+		// its Code tab's Claude Code on a folder of its own, or back on
+		// ~/.claude (#6459): the app made again with the folder or without
+		mux.HandleFunc("POST /api/settings/desktop-isolated-claude", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ On bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			home, _ := os.UserHomeDir()
+			if err := agent.SetDesktopIsolatedClaude(home, in.On); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, state())
+		})
+		// an agent's own telemetry off, or back (agent/telemetry.go)
+		mux.HandleFunc("POST /api/agents/telemetry/{id}", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Off bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			a, err := agent.Find(r.PathValue("id"))
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := a.SetTelemetry(in.Off); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, state())
+		})
+		mux.HandleFunc("POST /api/agents/restart/{id}", func(rw http.ResponseWriter, r *http.Request) {
+			a, err := agent.Find(r.PathValue("id"))
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+			defer cancel()
+			if err := a.RestartApp(ctx); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, state())
+		})
+		// its app signed in to another of the accounts it has been, or one of
+		// them forgotten (provider.SwitchAppSignIn: WorkBuddy's own sign-in)
+		mux.HandleFunc("POST /api/agents/signin/{id}", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Action, UID string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			var err error
+			switch in.Action {
+			case "switch":
+				err = provider.SwitchAppSignIn(r.PathValue("id"), in.UID)
+			case "forget":
+				err = provider.ForgetAppSignIn(r.PathValue("id"), in.UID)
+			default:
+				http.NotFound(rw, r)
+				return
+			}
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, state())
+		})
+		// what disconnecting an agent changes in its files, line by line, for
+		// the dialog asking it (agent.DisconnectPreview); its files when the
+		// preview can't be had
+		mux.HandleFunc("GET /api/agents/preview/{id}", func(rw http.ResponseWriter, r *http.Request) {
+			a, err := agent.Find(r.PathValue("id"))
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			exe, err := os.Executable()
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			if a.Native != nil {
+				plan, err := a.Native.Disconnect()
+				if err != nil {
+					writeJSON(rw, map[string]any{"error": err.Error()})
+					return
+				}
+				writeJSON(rw, map[string]any{"changes": plan.Preview(), "revision": plan.Revision(a.ID)})
+				return
+			}
+			changes, err := agent.DisconnectPreview(a, exe)
+			out := map[string]any{"changes": changes}
+			if err != nil {
+				out["error"] = err.Error()
+			}
+			writeJSON(rw, out)
+		})
+		mux.HandleFunc("POST /api/agents/disconnect-offline/{id}", func(rw http.ResponseWriter, r *http.Request) {
+			a, err := agent.Find(r.PathValue("id"))
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			if a.Native == nil || a.Native.ExecuteOffline == nil {
+				fail(rw, fmt.Errorf("this agent does not support offline disconnect"))
+				return
+			}
+			var in struct {
+				Revision string `json:"revision"`
+			}
+			dec := json.NewDecoder(r.Body)
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			plan, err := a.Native.Disconnect()
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			if in.Revision == "" || in.Revision != plan.Revision(a.ID) {
+				fail(rw, fmt.Errorf("Disconnect preview changed; preview it again"))
+				return
+			}
+			if err := a.Native.ExecuteOffline(plan); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, state())
+		})
+		// another Claude Code: a config folder of its own, ~/.claude-<name>,
+		// listed as its own row (claude#<name>). A new one is connected as the
+		// claude row is, so it starts on magpie as Claude Code does here; one
+		// already there is left as the user has it.
+		mux.HandleFunc("POST /api/agents/claude-folder", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Name string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			id, created, err := agent.NewClaudeFolder(in.Name)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			var how *agent.Connection
+			if created {
+				a, err := agent.Find(id)
 				if err != nil {
 					fail(rw, err)
 					return
 				}
+				if main, err := agent.Find("claude"); err == nil && main.Wired() {
+					c, err := a.ConnectHow()
+					if err != nil {
+						fail(rw, err)
+						return
+					}
+					how = &c
+					resumeOnWire(a)
+				}
+			}
+			s := state()
+			s.Connected, s.Added = how, id
+			writeJSON(rw, s)
+		})
+		mux.HandleFunc("POST /api/agents/{action}/{id}", func(rw http.ResponseWriter, r *http.Request) {
+			a, err := agent.Find(r.PathValue("id"))
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			var how *agent.Connection
+			var linked agent.Linked
+			if act := r.PathValue("action"); act == "connect" || act == "disconnect" {
+				linked = agent.LinkedOf(a)
+			}
+			switch r.PathValue("action") {
+			case "reapply":
+				err = a.Reapply()
+			case "keep":
+				a.Keep()
+			case "connect":
+				var c agent.Connection
+				c, err = a.ConnectHow()
 				how = &c
-				resumeOnWire(a)
+				if err == nil {
+					resumeOnWire(a)
+				}
+			case "disconnect":
+				// the user's own: what magpie made for it goes too (Leave)
+				err = a.Leave()
+			default:
+				http.NotFound(rw, r)
+				return
 			}
-		}
-		s := state()
-		s.Connected, s.Added = how, id
-		writeJSON(rw, s)
-	})
-	mux.HandleFunc("POST /api/agents/{action}/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		a, err := agent.Find(r.PathValue("id"))
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		var how *agent.Connection
-		var linked agent.Linked
-		if act := r.PathValue("action"); act == "connect" || act == "disconnect" {
-			linked = agent.LinkedOf(a)
-		}
-		switch r.PathValue("action") {
-		case "reapply":
-			err = a.Reapply()
-		case "keep":
-			a.Keep()
-		case "connect":
-			var c agent.Connection
-			c, err = a.ConnectHow()
-			how = &c
-			if err == nil {
-				resumeOnWire(a)
+			if err != nil {
+				fail(rw, err)
+				return
 			}
-		case "disconnect":
-			// the user's own: what magpie made for it goes too (Leave)
-			err = a.Leave()
-		default:
-			http.NotFound(rw, r)
-			return
-		}
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		s := state()
-		if a.Notice != nil {
-			s.Notice = a.Notice()
-		}
-		withLinked(&s, linked)
-		s.Connected = how
-		writeJSON(rw, s)
-	})
-	mux.HandleFunc("POST /api/profile/{action}", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Name, To string }
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		in.Name = strings.TrimSpace(in.Name)
-		in.To = strings.TrimSpace(in.To)
-		var err error
-		var applied profile.Applied
-		switch r.PathValue("action") {
-		case "save":
-			var p profile.Profile
-			if p, err = profile.Snapshot(); err == nil {
-				err = profile.Save(in.Name, p)
+			s := state()
+			if a.Notice != nil {
+				s.Notice = a.Notice()
 			}
-		case "use":
-			var ps map[string]profile.Profile
-			if ps, err = profile.Load(); err == nil {
-				applied, err = profile.Apply(ps[in.Name])
+			withLinked(&s, linked)
+			s.Connected = how
+			writeJSON(rw, s)
+		})
+		mux.HandleFunc("POST /api/profile/{action}", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Name, To string }
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			in.Name = strings.TrimSpace(in.Name)
+			in.To = strings.TrimSpace(in.To)
+			var err error
+			var applied profile.Applied
+			switch r.PathValue("action") {
+			case "save":
+				var p profile.Profile
+				if p, err = profile.Snapshot(); err == nil {
+					err = profile.Save(in.Name, p)
+				}
+			case "use":
+				var ps map[string]profile.Profile
+				if ps, err = profile.Load(); err == nil {
+					applied, err = profile.Apply(ps[in.Name])
+				}
+				if applied.Library != nil {
+					lastProblems.Lock()
+					lastProblems.p = applied.Library.Problems
+					lastProblems.Unlock()
+				}
+			case "delete":
+				err = profile.Delete(in.Name)
+			case "rename":
+				err = profile.Rename(in.Name, in.To)
+			default:
+				http.NotFound(rw, r)
+				return
 			}
-			if applied.Library != nil {
-				lastProblems.Lock()
-				lastProblems.p = applied.Library.Problems
-				lastProblems.Unlock()
+			if err != nil {
+				fail(rw, err)
+				return
 			}
-		case "delete":
-			err = profile.Delete(in.Name)
-		case "rename":
-			err = profile.Rename(in.Name, in.To)
-		default:
-			http.NotFound(rw, r)
-			return
-		}
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		s := state()
-		writeJSON(rw, struct {
-			stateJSON
-			Changed int `json:"changed"`
-			// Library is what bringing the profile's library setup back did
-			Library *library.Result `json:"library,omitempty"`
-		}{s, applied.Changed, applied.Library})
-	})
+			s := state()
+			writeJSON(rw, struct {
+				stateJSON
+				Changed int `json:"changed"`
+				// Library is what bringing the profile's library setup back did
+				Library *library.Result `json:"library,omitempty"`
+			}{s, applied.Changed, applied.Library})
+		})
+	}
 	mux.HandleFunc("POST /api/sync", func(rw http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
@@ -2129,33 +2158,43 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	importRoutes(mux)
 	usageRoutes(mux, w)
 	callerKeyRoutes(mux)
-	sessionRoutes(mux, w)
-	sessionManageRoutes(mux, w)
-	backupRoutes(mux, w)
-	dataFolderRoutes(mux, w)
+	if !edition.GatewayOnly {
+		sessionRoutes(mux, w)
+		sessionManageRoutes(mux, w)
+		backupRoutes(mux, w)
+		dataFolderRoutes(mux, w)
+	}
 	restartRoutes(mux, w)
 	mtlsRoutes(mux, w)
 	joinRoutes(mux)
 	httpsRoutes(mux, w)
-	uninstallRoutes(mux, w)
-	archiveRoutes(mux)
-	libraryRoutes(mux, w)
-	updateRoutes(mux, w)
-	whatsNewRoutes(mux)
+	if !edition.GatewayOnly {
+		uninstallRoutes(mux, w)
+		archiveRoutes(mux)
+		libraryRoutes(mux, w)
+		updateRoutes(mux, w)
+		whatsNewRoutes(mux)
+	}
 	cliBehindRoutes(mux)
 	configRepairRoutes(mux, !isWeb(w))
 	gatewayFixRoutes(mux)
 	gatewayPauseRoutes(mux)
-	gatewayModeRoutes(mux)
+	if !edition.GatewayOnly {
+		gatewayModeRoutes(mux)
+	}
 	if !isWeb(w) {
 		appPageRoutes(mux)
-		remoteRoutes(mux, w)
+		if !edition.GatewayOnly {
+			remoteRoutes(mux, w)
+		}
 	}
 	privacyModelRoutes(mux, w)
 	imageReaderRoutes(mux)
 	maskingRoutes(mux)
-	artifactRoutes(mux)
-	builtinRoutes(mux)
+	if !edition.GatewayOnly {
+		artifactRoutes(mux)
+		builtinRoutes(mux)
+	}
 	mux.HandleFunc("GET /api/settings", func(rw http.ResponseWriter, r *http.Request) {
 		access.MigrateLegacyLANKeyBestEffort()
 		writeJSON(rw, settingsState())
@@ -2203,14 +2242,14 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		// an update check that failed, without the proxy set just now, is
 		// tried again through it, not in six hours (#294), and marked so
 		// before this answers: the page stops asking on the old error
-		if strings.TrimSpace(in.Proxy) != strings.TrimSpace(cur.Proxy) && updates.json().State == "error" && updates.beginAsked() {
+		if !edition.GatewayOnly && strings.TrimSpace(in.Proxy) != strings.TrimSpace(cur.Proxy) && updates.json().State == "error" && updates.beginAsked() {
 			go updates.run()
 		}
 		// another update channel: the feed is asked again on it, so the
 		// version row and the header's Update follow (a download from
 		// every version is dropped on Stable, run), unless automatic
 		// updates are off and nothing was found
-		if in.UpdateChannel != cur.UpdateChannel && (!in.NoAutoUpdate || updates.json().Latest != "") && updates.beginAsked() {
+		if !edition.GatewayOnly && in.UpdateChannel != cur.UpdateChannel && (!in.NoAutoUpdate || updates.json().Latest != "") && updates.beginAsked() {
 			go updates.run()
 		}
 		writeJSON(rw, settingsState())
@@ -2273,184 +2312,186 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		wakeQuotaEvery()
 		writeJSON(rw, settingsState())
 	})
-	// whether magpie searches for a model whose provider searches by itself
-	// too (Settings › Models › Web search)
-	mux.HandleFunc("POST /api/settings/search-all", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			On bool `json:"on"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		s.SearchAll = in.On
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// whether a search turn whose model has no fetch tool of its own gets
-	// magpie's guarded web_fetch (Settings › Models › Web search, #9030)
-	claudeCodeDownloadRoutes(mux)
-	mux.HandleFunc("POST /api/settings/search-fetch", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			On bool `json:"on"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		s.SearchFetch = in.On
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// how many results a search that names no count is answered with
-	// (Settings › Models › Web search, #5545): 0 for the default; one
-	// out of range is refused by Save and nothing is written
-	mux.HandleFunc("POST /api/settings/search-count", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ N int }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		if s.SearchCount != in.N {
-			s.SearchCount = in.N
+	if !edition.GatewayOnly {
+		// whether magpie searches for a model whose provider searches by itself
+		// too (Settings › Models › Web search)
+		mux.HandleFunc("POST /api/settings/search-all", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				On bool `json:"on"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			s.SearchAll = in.On
 			if err := settings.Save(s); err != nil {
 				fail(rw, err)
 				return
 			}
-		}
-		writeJSON(rw, settingsState())
-	})
-	// what reads a page for web_fetch and the chat page's read_url (Settings
-	// › Models › Web search › Read pages with; iwinux on Discord): "" for
-	// magpie's own fetch, or a search API on the list a plugin gives that
-	// reads pages; any other is refused with nothing written
-	mux.HandleFunc("POST /api/settings/page-reader", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Vendor string `json:"vendor"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if in.Vendor != "" {
-			v, ok := provider.SearchVendorOf(in.Vendor)
-			listed := slices.ContainsFunc(provider.StoredSearchAPIs(), func(a provider.SearchAPI) bool { return a.Vendor == in.Vendor })
-			if !ok || v.Plugin == "" || !v.Reads || !listed {
-				http.Error(rw, fmt.Sprintf("%s is not a search API on the list that reads pages", in.Vendor), http.StatusBadRequest)
+			writeJSON(rw, settingsState())
+		})
+		// whether a search turn whose model has no fetch tool of its own gets
+		// magpie's guarded web_fetch (Settings › Models › Web search, #9030)
+		claudeCodeDownloadRoutes(mux)
+		mux.HandleFunc("POST /api/settings/search-fetch", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				On bool `json:"on"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
 				return
 			}
-		}
-		s := settings.Load()
-		if s.PageReader != in.Vendor {
-			s.PageReader = in.Vendor
+			s := settings.Load()
+			s.SearchFetch = in.On
 			if err := settings.Save(s); err != nil {
 				fail(rw, err)
 				return
 			}
-		}
-		writeJSON(rw, settingsState())
-	})
-	// every agent's own telemetry off, over each agent's row (OipsAnthony
-	// on X): saved, the agents' files follow at once; an agent that
-	// couldn't is named in refused, the switch saved all the same
-	mux.HandleFunc("POST /api/settings/agent-telemetry", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Off bool `json:"off"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		var out struct {
-			settingsJSON
-			Refused string `json:"refused,omitempty"`
-		}
-		if err := agent.SetTelemetryAll(in.Off); err != nil {
-			if settings.Shared().AgentTelemetryOff != in.Off {
+			writeJSON(rw, settingsState())
+		})
+		// how many results a search that names no count is answered with
+		// (Settings › Models › Web search, #5545): 0 for the default; one
+		// out of range is refused by Save and nothing is written
+		mux.HandleFunc("POST /api/settings/search-count", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ N int }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 				fail(rw, err)
 				return
 			}
-			out.Refused = err.Error()
-		}
-		out.settingsJSON = settingsState()
-		writeJSON(rw, out)
-	})
-	// whether agents' sign-ins are read and served as subscriptions
-	// (#1535): saved, the accounts read before are forgotten at once
-	mux.HandleFunc("POST /api/settings/account-discovery", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Off bool `json:"off"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		s.NoAccountDiscovery = in.Off
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		provider.ForgetAccounts()
-		writeJSON(rw, settingsState())
-	})
-	// the version the header's Update pill is hidden for, until a newer one
-	// is out: set from the pill, cleared ("") from Settings
-	mux.HandleFunc("POST /api/settings/update-skip", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Version string `json:"version"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		s.UpdateSkip = strings.TrimSpace(in.Version)
-		if s.UpdateSkip != "" {
-			updates.quietAgain() // a dismissal holds for the quiet, not only the next release
-		} else {
-			updates.unhush() // Show again
-		}
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// whether the agents' lists name a model with its provider's after it or
-	// alone (#335): their files are written again, and Codex asks again
-	mux.HandleFunc("POST /api/settings/plain-names", func(rw http.ResponseWriter, r *http.Request) {
-		// Mode is on, own (#92: not on the names the user gave), off, id
-		// (#8645: Model IDs as names) or first (Sinian__ on X: the
-		// provider before the name); a body of On alone is the two-way
-		// switch's, On meaning plain
-		var in struct {
-			On   bool
-			Mode string
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		set := func() error { return provider.SetPlainNames(in.On) }
-		if in.Mode != "" {
-			set = func() error { return provider.SetSuffixMode(in.Mode) }
-		}
-		if err := set(); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
+			s := settings.Load()
+			if s.SearchCount != in.N {
+				s.SearchCount = in.N
+				if err := settings.Save(s); err != nil {
+					fail(rw, err)
+					return
+				}
+			}
+			writeJSON(rw, settingsState())
+		})
+		// what reads a page for web_fetch and the chat page's read_url (Settings
+		// › Models › Web search › Read pages with; iwinux on Discord): "" for
+		// magpie's own fetch, or a search API on the list a plugin gives that
+		// reads pages; any other is refused with nothing written
+		mux.HandleFunc("POST /api/settings/page-reader", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Vendor string `json:"vendor"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if in.Vendor != "" {
+				v, ok := provider.SearchVendorOf(in.Vendor)
+				listed := slices.ContainsFunc(provider.StoredSearchAPIs(), func(a provider.SearchAPI) bool { return a.Vendor == in.Vendor })
+				if !ok || v.Plugin == "" || !v.Reads || !listed {
+					http.Error(rw, fmt.Sprintf("%s is not a search API on the list that reads pages", in.Vendor), http.StatusBadRequest)
+					return
+				}
+			}
+			s := settings.Load()
+			if s.PageReader != in.Vendor {
+				s.PageReader = in.Vendor
+				if err := settings.Save(s); err != nil {
+					fail(rw, err)
+					return
+				}
+			}
+			writeJSON(rw, settingsState())
+		})
+		// every agent's own telemetry off, over each agent's row (OipsAnthony
+		// on X): saved, the agents' files follow at once; an agent that
+		// couldn't is named in refused, the switch saved all the same
+		mux.HandleFunc("POST /api/settings/agent-telemetry", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Off bool `json:"off"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			var out struct {
+				settingsJSON
+				Refused string `json:"refused,omitempty"`
+			}
+			if err := agent.SetTelemetryAll(in.Off); err != nil {
+				if settings.Shared().AgentTelemetryOff != in.Off {
+					fail(rw, err)
+					return
+				}
+				out.Refused = err.Error()
+			}
+			out.settingsJSON = settingsState()
+			writeJSON(rw, out)
+		})
+		// whether agents' sign-ins are read and served as subscriptions
+		// (#1535): saved, the accounts read before are forgotten at once
+		mux.HandleFunc("POST /api/settings/account-discovery", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Off bool `json:"off"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			s.NoAccountDiscovery = in.Off
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			provider.ForgetAccounts()
+			writeJSON(rw, settingsState())
+		})
+		// the version the header's Update pill is hidden for, until a newer one
+		// is out: set from the pill, cleared ("") from Settings
+		mux.HandleFunc("POST /api/settings/update-skip", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Version string `json:"version"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			s.UpdateSkip = strings.TrimSpace(in.Version)
+			if s.UpdateSkip != "" {
+				updates.quietAgain() // a dismissal holds for the quiet, not only the next release
+			} else {
+				updates.unhush() // Show again
+			}
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// whether the agents' lists name a model with its provider's after it or
+		// alone (#335): their files are written again, and Codex asks again
+		mux.HandleFunc("POST /api/settings/plain-names", func(rw http.ResponseWriter, r *http.Request) {
+			// Mode is on, own (#92: not on the names the user gave), off, id
+			// (#8645: Model IDs as names) or first (Sinian__ on X: the
+			// provider before the name); a body of On alone is the two-way
+			// switch's, On meaning plain
+			var in struct {
+				On   bool
+				Mode string
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			set := func() error { return provider.SetPlainNames(in.On) }
+			if in.Mode != "" {
+				set = func() error { return provider.SetSuffixMode(in.Mode) }
+			}
+			if err := set(); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+	}
 	// whether the gateway's /v1/models lists each model by its id without
 	// the provider as well (settings.BareModelIDs, love1sbug on X), or
 	// with only, by that id alone (BareModelIDsOnly, qQianye on X)
@@ -2484,55 +2525,57 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
-	// whether Codex's OpenAI models say multi-agent V1 (#141): Codex's lists
-	// are written again and asked for again
-	mux.HandleFunc("POST /api/settings/codex-agents-v1", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetCodexAgentsV1(in.On); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// the Agents page's Get started card put away, or back (GuideHidden)
-	mux.HandleFunc("POST /api/settings/guide", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Hidden bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		s.GuideHidden = in.Hidden
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// the tray panel's Artifacts tab turned off, from the tab's menu, or
-	// shown again from Settings › General (PanelArtHidden)
-	mux.HandleFunc("POST /api/settings/panel-art", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Hidden bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s, err := settings.LoadChecked()
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		s.PanelArtHidden = in.Hidden
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
+	if !edition.GatewayOnly {
+		// whether Codex's OpenAI models say multi-agent V1 (#141): Codex's lists
+		// are written again and asked for again
+		mux.HandleFunc("POST /api/settings/codex-agents-v1", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ On bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.SetCodexAgentsV1(in.On); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// the Agents page's Get started card put away, or back (GuideHidden)
+		mux.HandleFunc("POST /api/settings/guide", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Hidden bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			s.GuideHidden = in.Hidden
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// the tray panel's Artifacts tab turned off, from the tab's menu, or
+		// shown again from Settings › General (PanelArtHidden)
+		mux.HandleFunc("POST /api/settings/panel-art", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Hidden bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s, err := settings.LoadChecked()
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			s.PanelArtHidden = in.Hidden
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+	}
 	// what the routing groups saved, shown or not: {"on"} is Routing
 	// savings everywhere (NoSavings), and On brings the small cards back
 	// too; {"card"} is the small cards alone (NoSavingsCard), which their
@@ -2628,59 +2671,61 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
-	// whether Claude Desktop lists a model of 1M or more once, by its 1M id
-	// (settings.DesktopLongest, #1272): it reads the list as it starts
-	mux.HandleFunc("POST /api/settings/desktop-longest", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		was := s.DesktopLongest
-		s.DesktopLongest = in.On
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		// a model listed by its 1M id leaves the window Claude Code is
-		// told for Desktop's others, or joins it (#1458)
-		if was != in.On {
-			catalog.Touched()
-		}
-		writeJSON(rw, settingsState())
-	})
-	// whether Codex and Claude Code are told a model's whole context window
-	// or the working one (settings.FullContext): their lists are written
-	// again
-	mux.HandleFunc("POST /api/settings/full-context", func(rw http.ResponseWriter, r *http.Request) {
-		// At, when given, is a threshold to compact at instead, in
-		// tokens: 0 is the working window again (#876)
-		// Default, with On, is Default window: each model's listed one
-		// (settings.DefaultWindow)
-		var in struct {
-			On, Default bool
-			At          *int
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		var err error
-		if in.On && in.Default {
-			err = provider.SetDefaultWindow()
-		} else {
-			err = provider.SetFullContext(in.On)
-		}
-		if err == nil && !in.On && in.At != nil {
-			err = provider.SetCompactAt(*in.At)
-		}
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
+	if !edition.GatewayOnly {
+		// whether Claude Desktop lists a model of 1M or more once, by its 1M id
+		// (settings.DesktopLongest, #1272): it reads the list as it starts
+		mux.HandleFunc("POST /api/settings/desktop-longest", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ On bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			was := s.DesktopLongest
+			s.DesktopLongest = in.On
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			// a model listed by its 1M id leaves the window Claude Code is
+			// told for Desktop's others, or joins it (#1458)
+			if was != in.On {
+				catalog.Touched()
+			}
+			writeJSON(rw, settingsState())
+		})
+		// whether Codex and Claude Code are told a model's whole context window
+		// or the working one (settings.FullContext): their lists are written
+		// again
+		mux.HandleFunc("POST /api/settings/full-context", func(rw http.ResponseWriter, r *http.Request) {
+			// At, when given, is a threshold to compact at instead, in
+			// tokens: 0 is the working window again (#876)
+			// Default, with On, is Default window: each model's listed one
+			// (settings.DefaultWindow)
+			var in struct {
+				On, Default bool
+				At          *int
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			var err error
+			if in.On && in.Default {
+				err = provider.SetDefaultWindow()
+			} else {
+				err = provider.SetFullContext(in.On)
+			}
+			if err == nil && !in.On && in.At != nil {
+				err = provider.SetCompactAt(*in.At)
+			}
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+	}
 	// the longest context window any model is told (settings.ContextCap):
 	// At 0 takes the cap away; a model's or provider's own window stays
 	mux.HandleFunc("POST /api/settings/context-cap", func(rw http.ResponseWriter, r *http.Request) {
@@ -2709,188 +2754,188 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
-	// an agent's own Long conversations (settings.AgentCompacts): Own
-	// false follows the one for every agent again
-	mux.HandleFunc("POST /api/settings/agent-compact", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Agent              string
-			Own, Full, Default bool
-			At                 int
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		var c *settings.AgentCompact
-		if in.Own {
-			c = &settings.AgentCompact{At: in.At, Full: in.Full, Default: in.Default}
-		}
-		if err := provider.SetAgentCompact(in.Agent, c); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// where in its window an agent compacts, a percent
-	// (settings.AgentCompactPcts): 0 is the agent's own default
-	mux.HandleFunc("POST /api/settings/agent-compact-pct", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Agent string
-			Pct   int
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetAgentCompactPct(in.Agent, in.Pct); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// the windows one agent is told, apart from every other's
-	// (settings.AgentContexts): Contexts replaces them, none takes them away
-	mux.HandleFunc("POST /api/settings/agent-contexts", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Agent    string
-			Contexts map[string]int
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		a, err := agent.Find(in.Agent)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetAgentContexts(a.ListsFor(), in.Contexts); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// an agent's own Provider in model names (settings.AgentSuffix): Mode
-	// "" follows the one for every agent again
-	mux.HandleFunc("POST /api/settings/agent-suffix", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Agent, Mode string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		a, err := agent.Find(in.Agent)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetAgentSuffix(a.ListsFor(), in.Mode); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// takes out of Codex's config the keys it reads before Long
-	// conversations (agent.CodexCompactHeld), on the user's click
-	mux.HandleFunc("POST /api/settings/codex-compact-held/drop", func(rw http.ResponseWriter, r *http.Request) {
-		if err := agent.DropCodexCompactHolds(""); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// Codex's background compaction (#2490): on or off, and the share of
-	// a model's window it starts at (0: Codex's own, 65), written into the
-	// config Codex is routed through
-	mux.HandleFunc("POST /api/settings/codex-async-compact", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			On      bool
-			Percent *int
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		pct := settings.Shared().CodexAsyncCompactPercent
-		if in.Percent != nil {
-			pct = *in.Percent
-		}
-		if err := provider.SetCodexAsyncCompact(in.On, pct); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// where Codex's request for a thread's description goes: "" as Codex
-	// sends it, "off", or a model's id. It is separate from the title
-	// setting.
-	mux.HandleFunc("POST /api/settings/codex-descriptions", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Model string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		v := strings.TrimSpace(in.Model)
-		if v != "" && v != "off" {
-			if _, _, ok := provider.Resolve(v); !ok {
-				fail(rw, fmt.Errorf("no model %s to write Codex's descriptions", v))
+	if !edition.GatewayOnly {
+		// an agent's own Long conversations (settings.AgentCompacts): Own
+		// false follows the one for every agent again
+		mux.HandleFunc("POST /api/settings/agent-compact", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Agent              string
+				Own, Full, Default bool
+				At                 int
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
 				return
 			}
-		}
-		s := settings.Load()
-		s.CodexDescriptions = v
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// where the Codex app's request to predict the user's next message
-	// goes (#1970): "" as Codex sends it, "off", or a model's id
-	mux.HandleFunc("POST /api/settings/codex-predictions", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Model string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		v := strings.TrimSpace(in.Model)
-		if v != "" && v != "off" {
-			if _, _, ok := provider.Resolve(v); !ok {
-				fail(rw, fmt.Errorf("no model %s to write Codex's composer predictions", v))
+			var c *settings.AgentCompact
+			if in.Own {
+				c = &settings.AgentCompact{At: in.At, Full: in.Full, Default: in.Default}
+			}
+			if err := provider.SetAgentCompact(in.Agent, c); err != nil {
+				fail(rw, err)
 				return
 			}
-		}
-		s := settings.Load()
-		s.CodexPredictions = v
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// the model the Codex app's prompt suggestions go on: "" as Codex
-	// sends them, or a model's id (Codex's own setting turns them off)
-	mux.HandleFunc("POST /api/settings/codex-suggestions", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Model string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		v := strings.TrimSpace(in.Model)
-		if v != "" {
-			// a model or group magpie lists, not any name under a provider
-			if !slices.ContainsFunc(provider.Served(), func(e provider.Entry) bool { return e.ID == v || e.Group != "" && provider.SameRef(e.ID, v) }) {
-				fail(rw, fmt.Errorf("no model %s for Codex's prompt suggestions", v))
+			writeJSON(rw, settingsState())
+		})
+		// where in its window an agent compacts, a percent
+		// (settings.AgentCompactPcts): 0 is the agent's own default
+		mux.HandleFunc("POST /api/settings/agent-compact-pct", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Agent string
+				Pct   int
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
 				return
 			}
-		}
-		if err := provider.SetCodexSuggestionsModel(v); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// where Codex's requests for a thread's title go (#705): "" as Codex
-	// sends them, "off", or a model's id
+			if err := provider.SetAgentCompactPct(in.Agent, in.Pct); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// the windows one agent is told, apart from every other's
+		// (settings.AgentContexts): Contexts replaces them, none takes them away
+		mux.HandleFunc("POST /api/settings/agent-contexts", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Agent    string
+				Contexts map[string]int
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			a, err := agent.Find(in.Agent)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.SetAgentContexts(a.ListsFor(), in.Contexts); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// an agent's own Provider in model names (settings.AgentSuffix): Mode
+		// "" follows the one for every agent again
+		mux.HandleFunc("POST /api/settings/agent-suffix", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Agent, Mode string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			a, err := agent.Find(in.Agent)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.SetAgentSuffix(a.ListsFor(), in.Mode); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// takes out of Codex's config the keys it reads before Long
+		// conversations (agent.CodexCompactHeld), on the user's click
+		mux.HandleFunc("POST /api/settings/codex-compact-held/drop", func(rw http.ResponseWriter, r *http.Request) {
+			if err := agent.DropCodexCompactHolds(""); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// Codex's background compaction (#2490): on or off, and the share of
+		// a model's window it starts at (0: Codex's own, 65), written into the
+		// config Codex is routed through
+		mux.HandleFunc("POST /api/settings/codex-async-compact", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				On      bool
+				Percent *int
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			pct := settings.Shared().CodexAsyncCompactPercent
+			if in.Percent != nil {
+				pct = *in.Percent
+			}
+			if err := provider.SetCodexAsyncCompact(in.On, pct); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// where Codex's request for a thread's description goes: "" as Codex
+		// sends it, "off", or a model's id. It is separate from the title
+		// setting.
+		mux.HandleFunc("POST /api/settings/codex-descriptions", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Model string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			v := strings.TrimSpace(in.Model)
+			if v != "" && v != "off" {
+				if _, _, ok := provider.Resolve(v); !ok {
+					fail(rw, fmt.Errorf("no model %s to write Codex's descriptions", v))
+					return
+				}
+			}
+			s := settings.Load()
+			s.CodexDescriptions = v
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// where the Codex app's request to predict the user's next message
+		// goes (#1970): "" as Codex sends it, "off", or a model's id
+		mux.HandleFunc("POST /api/settings/codex-predictions", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Model string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			v := strings.TrimSpace(in.Model)
+			if v != "" && v != "off" {
+				if _, _, ok := provider.Resolve(v); !ok {
+					fail(rw, fmt.Errorf("no model %s to write Codex's composer predictions", v))
+					return
+				}
+			}
+			s := settings.Load()
+			s.CodexPredictions = v
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// the model the Codex app's prompt suggestions go on: "" as Codex
+		// sends them, or a model's id (Codex's own setting turns them off)
+		mux.HandleFunc("POST /api/settings/codex-suggestions", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Model string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			v := strings.TrimSpace(in.Model)
+			if v != "" {
+				// a model or group magpie lists, not any name under a provider
+				if !slices.ContainsFunc(provider.Served(), func(e provider.Entry) bool { return e.ID == v || e.Group != "" && provider.SameRef(e.ID, v) }) {
+					fail(rw, fmt.Errorf("no model %s for Codex's prompt suggestions", v))
+					return
+				}
+			}
+			if err := provider.SetCodexSuggestionsModel(v); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+	}
 	// the models turned off for every request through magpie (#1867), each
 	// an id or a glob, the list sent whole
 	mux.HandleFunc("POST /api/settings/disabled-models", func(rw http.ResponseWriter, r *http.Request) {
@@ -2915,27 +2960,30 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	// the model each account was answered by (servedcheck.go)
 	mux.HandleFunc("POST /api/served/stats", handleServedStats)
 	mux.HandleFunc("POST /api/served/check", handleServedCheck)
-	mux.HandleFunc("POST /api/settings/codex-titles", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Model string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		v := strings.TrimSpace(in.Model)
-		if v != "" && v != "off" {
-			if _, _, ok := provider.Resolve(v); !ok {
-				fail(rw, fmt.Errorf("no model %s to write Codex's titles", v))
+	if !edition.GatewayOnly {
+		// Where Codex's requests for a thread's title go (#705).
+		mux.HandleFunc("POST /api/settings/codex-titles", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Model string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
 				return
 			}
-		}
-		s := settings.Load()
-		s.CodexTitles = v
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
+			v := strings.TrimSpace(in.Model)
+			if v != "" && v != "off" {
+				if _, _, ok := provider.Resolve(v); !ok {
+					fail(rw, fmt.Errorf("no model %s to write Codex's titles", v))
+					return
+				}
+			}
+			s := settings.Load()
+			s.CodexTitles = v
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+	}
 	// the model an agent's request masking would change goes to as
 	// written (jessyoungyu on X): "" masks it as before; else a model whose
 	// every route the user set to go unmasked (gateway.MaskRoute)
@@ -2958,52 +3006,54 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
-	// the model Codex's auto-review runs on (#938): "" as Codex picks it,
-	// or a model's id, named in every entry of Codex's list
-	mux.HandleFunc("POST /api/settings/codex-auto-review", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Model string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		v := strings.TrimSpace(in.Model)
-		if v != "" && v != settings.CodexAutoReviewSession {
-			// Resolve intentionally accepts arbitrary names under a known
-			// provider. An approval reviewer must be a model or group magpie
-			// actually lists, including providers kept unlisted for routing.
-			if !slices.ContainsFunc(provider.Served(), func(e provider.Entry) bool { return e.ID == v || e.Group != "" && provider.SameRef(e.ID, v) }) {
-				fail(rw, fmt.Errorf("no model %s for Codex's auto-review", v))
+	if !edition.GatewayOnly {
+		// the model Codex's auto-review runs on (#938): "" as Codex picks it,
+		// or a model's id, named in every entry of Codex's list
+		mux.HandleFunc("POST /api/settings/codex-auto-review", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Model string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
 				return
 			}
-		}
-		if err := provider.SetCodexAutoReview(v); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// where Codex's own image tool draws (kaitalinq on Discord): "" on
-	// the ChatGPT accounts, "session" on the conversation's provider, or
-	// one of the image models Settings › Models › Images offers
-	mux.HandleFunc("POST /api/settings/codex-images", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Model string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		v := strings.TrimSpace(in.Model)
-		if v != "" && v != settings.CodexImagesSession {
-			if !slices.ContainsFunc(settingsState().ImageGenModels, func(m modelRef) bool { return m.ID == v }) {
-				fail(rw, fmt.Errorf("no image model %s for Codex's image generation", v))
+			v := strings.TrimSpace(in.Model)
+			if v != "" && v != settings.CodexAutoReviewSession {
+				// Resolve intentionally accepts arbitrary names under a known
+				// provider. An approval reviewer must be a model or group magpie
+				// actually lists, including providers kept unlisted for routing.
+				if !slices.ContainsFunc(provider.Served(), func(e provider.Entry) bool { return e.ID == v || e.Group != "" && provider.SameRef(e.ID, v) }) {
+					fail(rw, fmt.Errorf("no model %s for Codex's auto-review", v))
+					return
+				}
+			}
+			if err := provider.SetCodexAutoReview(v); err != nil {
+				fail(rw, err)
 				return
 			}
-		}
-		if err := provider.SetCodexImages(v); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
+			writeJSON(rw, settingsState())
+		})
+		// where Codex's own image tool draws (kaitalinq on Discord): "" on
+		// the ChatGPT accounts, "session" on the conversation's provider, or
+		// one of the image models Settings › Models › Images offers
+		mux.HandleFunc("POST /api/settings/codex-images", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Model string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			v := strings.TrimSpace(in.Model)
+			if v != "" && v != settings.CodexImagesSession {
+				if !slices.ContainsFunc(settingsState().ImageGenModels, func(m modelRef) bool { return m.ID == v }) {
+					fail(rw, fmt.Errorf("no image model %s for Codex's image generation", v))
+					return
+				}
+			}
+			if err := provider.SetCodexImages(v); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+	}
 	// the service tier every request of Codex's goes at (JackyFill on X):
 	// "" as Codex asks it, "default" with none, "priority" or "ultrafast"
 	mux.HandleFunc("POST /api/settings/codex-service-tier", func(rw http.ResponseWriter, r *http.Request) {
@@ -3032,376 +3082,380 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
-	// what Codex opens in from its Agents row menu: "", "app" or
-	// "terminal" (Yink88564391 on X)
-	mux.HandleFunc("POST /api/settings/codex-open", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Open string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetCodexOpen(in.Open); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// Warm up now: one Codex or Claude account's warm-up sent at once, and
-	// why it failed
-	mux.HandleFunc("POST /api/warm-now", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Agent, User string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.WarmNow(r.Context(), in.Agent, in.User); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, map[string]bool{"ok": true})
-	})
-	// Warm up all: each of a Codex or Claude agent's accounts in use and not
-	// in a window already warmed at once, and what each came to
-	mux.HandleFunc("POST /api/warm-all", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Agent string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		rs, err := provider.WarmAll(r.Context(), in.Agent)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, map[string]any{"results": rs})
-	})
-	// whether a Codex account spends one of its resets by itself once its
-	// week is used up, the Usage card's toggle, set on its own
-	// a Codex account's own daily warm-up time: "06:00", "off", or "" to
-	// follow the one for all (#957)
-	mux.HandleFunc("POST /api/settings/codex-warm-at", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ User, At, Zone string } // Zone: the browser's, the time's (plugins#1346)
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetCodexWarmAt(in.User, in.At, in.Zone); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// a Codex account's auto-use of its resets: at both times, or with When
-	// ("week" or "expiring") at that one alone, the other kept (#2078)
-	mux.HandleFunc("POST /api/settings/codex-auto-reset", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			User string
-			On   bool
-			When string
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if strings.TrimSpace(in.User) == "" {
-			fail(rw, fmt.Errorf("which ChatGPT account?"))
-			return
-		}
-		set := func() error { return provider.SetCodexAutoReset(in.User, in.On) }
-		if in.When != "" {
-			set = func() error { return provider.SetCodexAutoResetCase(in.User, in.When, in.On) }
-		}
-		if err := set(); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// how long before a Codex reset about to run out unused it is spent,
-	// for every account with "before one expires" on; 0 is the default
-	mux.HandleFunc("POST /api/settings/codex-reset-lead", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Minutes int }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetCodexResetLead(in.Minutes); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// which Codex resets are spent by themselves, by the days they have
-	// left: at least Least and at most Most, 0 for no bound (both 0 is
-	// every one, the default)
-	mux.HandleFunc("POST /api/settings/codex-reset-days", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Least, Most int }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetCodexResetDays(in.Least, in.Most); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// how many hours before a used-up week renews no Codex reset is spent
-	// by itself for it, 0 for never (the default; Steve055s on X)
-	mux.HandleFunc("POST /api/settings/codex-reset-wait", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Hours int }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetCodexResetWait(in.Hours); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// whether a Codex account spends its credits once its allowance is
-	// used up, the Usage card's toggle, set on its own, and with Last
-	// whether only after everything else (left as it is when not sent)
-	mux.HandleFunc("POST /api/settings/codex-credits", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			User  string
-			On    bool
-			Last  *bool
-			First *bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if strings.TrimSpace(in.User) == "" {
-			fail(rw, fmt.Errorf("which ChatGPT account?"))
-			return
-		}
-		// on alone keeps first or last as it was; either said sets it,
-		// and one account has one of them
-		mode := provider.CreditsOff
-		if in.On {
-			mode = provider.CreditsOn
-			switch was := provider.CodexCreditsMode(in.User); {
-			case in.Last != nil && *in.Last:
-				mode = provider.CreditsLast
-			case in.First != nil && *in.First:
-				mode = provider.CreditsFirst
-			case in.Last == nil && in.First == nil && (was == provider.CreditsLast || was == provider.CreditsFirst):
-				mode = was
+	if !edition.GatewayOnly {
+		// what Codex opens in from its Agents row menu: "", "app" or
+		// "terminal" (Yink88564391 on X)
+		mux.HandleFunc("POST /api/settings/codex-open", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Open string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
 			}
-		}
-		if err := provider.SetCodexCreditsMode(in.User, mode); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// whether WorkBuddy's daily check-in is pressed each day, the Usage
-	// card's toggle (#694), set on its own as Settings' is
-	mux.HandleFunc("POST /api/settings/workbuddy-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		s.WorkBuddyCheckin = in.On
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// and Trae CN's (#694)
-	mux.HandleFunc("POST /api/settings/trae-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		s.TraeCheckin = in.On
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// and MiniMax Code's (#811)
-	mux.HandleFunc("POST /api/settings/minimax-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		s.MiniMaxCheckin = in.On
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// and Qoder's daily credits
-	mux.HandleFunc("POST /api/settings/qoder-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		s.QoderCheckin = in.On
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// a relay's daily check-in, on or off, by provider id
-	mux.HandleFunc("POST /api/settings/relay-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Provider string
-			On       bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetRelayCheckin(in.Provider, in.On); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// one check-in's own time of day, by its By ("relay:<id>",
-	// "plugin:<id>", "trae", "" WorkBuddy's): "21:30", or "" to follow the
-	// time for every vendor (dsl_492)
-	mux.HandleFunc("POST /api/settings/checkin-at", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ By, At, Zone string } // Zone: the browser's, the time's (plugins#1346)
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetCheckinAt(in.By, in.At, in.Zone); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// and a plugin's own daily check-in, by its provider
-	mux.HandleFunc("POST /api/settings/plugin-checkin", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Provider string
-			On       bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if in.Provider == "" {
-			fail(rw, errors.New("no provider"))
-			return
-		}
-		s := settings.Load()
-		s.PluginCheckins = maps.Clone(s.PluginCheckins)
-		if s.PluginCheckins == nil {
-			s.PluginCheckins = map[string]bool{}
-		}
-		s.PluginCheckins[in.Provider] = in.On
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// and a switch a plugin declares for its provider (auth.options, #2038),
-	// by the plugin's own provider id, handed to the running host at once
-	mux.HandleFunc("POST /api/settings/plugin-option", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Provider string
-			Key      string
-			On       bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if in.Provider == "" || !pluginOptionKey.MatchString(in.Key) {
-			fail(rw, errors.New("no provider or no such option"))
-			return
-		}
-		s := settings.Load()
-		s.PluginOptions = maps.Clone(s.PluginOptions)
-		if s.PluginOptions == nil {
-			s.PluginOptions = map[string]map[string]bool{}
-		}
-		own := maps.Clone(s.PluginOptions[in.Provider])
-		if own == nil {
-			own = map[string]bool{}
-		}
-		own[in.Key] = in.On
-		s.PluginOptions[in.Provider] = own
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		// best effort: a host that misses it reads them when it next starts
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-		_ = plugin.SetProviderOptions(ctx)
-		cancel()
-		writeJSON(rw, settingsState())
-	})
-	// and one account's daily check-in, whichever vendor's (#1902): off
-	// leaves it out while its vendor's is on
-	mux.HandleFunc("POST /api/settings/checkin-account", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Key string
-			On  bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if in.Key == "" {
-			fail(rw, errors.New("no account"))
-			return
-		}
-		s := settings.Load()
-		off := slices.DeleteFunc(slices.Clone(s.CheckinOff), func(k string) bool { return k == in.Key })
-		if !in.On {
-			off = append(off, in.Key)
-		}
-		if len(off) == 0 {
-			off = nil
-		}
-		s.CheckinOff = off
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// and whether Check in all takes a vendor's accounts in (#9907,
-	// wxkwxk666 on X): off leaves the vendor out whole, on leaves out Skip,
-	// keys of its accounts
-	mux.HandleFunc("POST /api/settings/checkin-all", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			By   string
-			Off  bool
-			Skip []string
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SetCheckinAll(in.By, in.Off, in.Skip); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
+			if err := provider.SetCodexOpen(in.Open); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+	}
+	if !edition.GatewayOnly {
+		// Warm up now: one Codex or Claude account's warm-up sent at once, and
+		// why it failed
+		mux.HandleFunc("POST /api/warm-now", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Agent, User string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.WarmNow(r.Context(), in.Agent, in.User); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, map[string]bool{"ok": true})
+		})
+		// Warm up all: each of a Codex or Claude agent's accounts in use and not
+		// in a window already warmed at once, and what each came to
+		mux.HandleFunc("POST /api/warm-all", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Agent string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			rs, err := provider.WarmAll(r.Context(), in.Agent)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, map[string]any{"results": rs})
+		})
+		// whether a Codex account spends one of its resets by itself once its
+		// week is used up, the Usage card's toggle, set on its own
+		// a Codex account's own daily warm-up time: "06:00", "off", or "" to
+		// follow the one for all (#957)
+		mux.HandleFunc("POST /api/settings/codex-warm-at", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ User, At, Zone string } // Zone: the browser's, the time's (plugins#1346)
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.SetCodexWarmAt(in.User, in.At, in.Zone); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// a Codex account's auto-use of its resets: at both times, or with When
+		// ("week" or "expiring") at that one alone, the other kept (#2078)
+		mux.HandleFunc("POST /api/settings/codex-auto-reset", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				User string
+				On   bool
+				When string
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if strings.TrimSpace(in.User) == "" {
+				fail(rw, fmt.Errorf("which ChatGPT account?"))
+				return
+			}
+			set := func() error { return provider.SetCodexAutoReset(in.User, in.On) }
+			if in.When != "" {
+				set = func() error { return provider.SetCodexAutoResetCase(in.User, in.When, in.On) }
+			}
+			if err := set(); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// how long before a Codex reset about to run out unused it is spent,
+		// for every account with "before one expires" on; 0 is the default
+		mux.HandleFunc("POST /api/settings/codex-reset-lead", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Minutes int }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.SetCodexResetLead(in.Minutes); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// which Codex resets are spent by themselves, by the days they have
+		// left: at least Least and at most Most, 0 for no bound (both 0 is
+		// every one, the default)
+		mux.HandleFunc("POST /api/settings/codex-reset-days", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Least, Most int }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.SetCodexResetDays(in.Least, in.Most); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// how many hours before a used-up week renews no Codex reset is spent
+		// by itself for it, 0 for never (the default; Steve055s on X)
+		mux.HandleFunc("POST /api/settings/codex-reset-wait", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Hours int }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.SetCodexResetWait(in.Hours); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// whether a Codex account spends its credits once its allowance is
+		// used up, the Usage card's toggle, set on its own, and with Last
+		// whether only after everything else (left as it is when not sent)
+		mux.HandleFunc("POST /api/settings/codex-credits", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				User  string
+				On    bool
+				Last  *bool
+				First *bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if strings.TrimSpace(in.User) == "" {
+				fail(rw, fmt.Errorf("which ChatGPT account?"))
+				return
+			}
+			// on alone keeps first or last as it was; either said sets it,
+			// and one account has one of them
+			mode := provider.CreditsOff
+			if in.On {
+				mode = provider.CreditsOn
+				switch was := provider.CodexCreditsMode(in.User); {
+				case in.Last != nil && *in.Last:
+					mode = provider.CreditsLast
+				case in.First != nil && *in.First:
+					mode = provider.CreditsFirst
+				case in.Last == nil && in.First == nil && (was == provider.CreditsLast || was == provider.CreditsFirst):
+					mode = was
+				}
+			}
+			if err := provider.SetCodexCreditsMode(in.User, mode); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// whether WorkBuddy's daily check-in is pressed each day, the Usage
+		// card's toggle (#694), set on its own as Settings' is
+		mux.HandleFunc("POST /api/settings/workbuddy-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ On bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			s.WorkBuddyCheckin = in.On
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// and Trae CN's (#694)
+		mux.HandleFunc("POST /api/settings/trae-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ On bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			s.TraeCheckin = in.On
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// and MiniMax Code's (#811)
+		mux.HandleFunc("POST /api/settings/minimax-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ On bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			s.MiniMaxCheckin = in.On
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// and Qoder's daily credits
+		mux.HandleFunc("POST /api/settings/qoder-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ On bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			s.QoderCheckin = in.On
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// a relay's daily check-in, on or off, by provider id
+		mux.HandleFunc("POST /api/settings/relay-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Provider string
+				On       bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.SetRelayCheckin(in.Provider, in.On); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// one check-in's own time of day, by its By ("relay:<id>",
+		// "plugin:<id>", "trae", "" WorkBuddy's): "21:30", or "" to follow the
+		// time for every vendor (dsl_492)
+		mux.HandleFunc("POST /api/settings/checkin-at", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ By, At, Zone string } // Zone: the browser's, the time's (plugins#1346)
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.SetCheckinAt(in.By, in.At, in.Zone); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// and a plugin's own daily check-in, by its provider
+		mux.HandleFunc("POST /api/settings/plugin-checkin", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Provider string
+				On       bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if in.Provider == "" {
+				fail(rw, errors.New("no provider"))
+				return
+			}
+			s := settings.Load()
+			s.PluginCheckins = maps.Clone(s.PluginCheckins)
+			if s.PluginCheckins == nil {
+				s.PluginCheckins = map[string]bool{}
+			}
+			s.PluginCheckins[in.Provider] = in.On
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// and a switch a plugin declares for its provider (auth.options, #2038),
+		// by the plugin's own provider id, handed to the running host at once
+		mux.HandleFunc("POST /api/settings/plugin-option", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Provider string
+				Key      string
+				On       bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if in.Provider == "" || !pluginOptionKey.MatchString(in.Key) {
+				fail(rw, errors.New("no provider or no such option"))
+				return
+			}
+			s := settings.Load()
+			s.PluginOptions = maps.Clone(s.PluginOptions)
+			if s.PluginOptions == nil {
+				s.PluginOptions = map[string]map[string]bool{}
+			}
+			own := maps.Clone(s.PluginOptions[in.Provider])
+			if own == nil {
+				own = map[string]bool{}
+			}
+			own[in.Key] = in.On
+			s.PluginOptions[in.Provider] = own
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			// best effort: a host that misses it reads them when it next starts
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			_ = plugin.SetProviderOptions(ctx)
+			cancel()
+			writeJSON(rw, settingsState())
+		})
+		// and one account's daily check-in, whichever vendor's (#1902): off
+		// leaves it out while its vendor's is on
+		mux.HandleFunc("POST /api/settings/checkin-account", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Key string
+				On  bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if in.Key == "" {
+				fail(rw, errors.New("no account"))
+				return
+			}
+			s := settings.Load()
+			off := slices.DeleteFunc(slices.Clone(s.CheckinOff), func(k string) bool { return k == in.Key })
+			if !in.On {
+				off = append(off, in.Key)
+			}
+			if len(off) == 0 {
+				off = nil
+			}
+			s.CheckinOff = off
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// and whether Check in all takes a vendor's accounts in (#9907,
+		// wxkwxk666 on X): off leaves the vendor out whole, on leaves out Skip,
+		// keys of its accounts
+		mux.HandleFunc("POST /api/settings/checkin-all", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				By   string
+				Off  bool
+				Skip []string
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.SetCheckinAll(in.By, in.Off, in.Skip); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+	}
 	// how large the window and the panel are drawn: Settings' choice and
 	// Ctrl/Cmd +, − and 0 in either, set on its own so a key pressed while
 	// the Settings page saves something else is never undone by it
@@ -3457,54 +3511,56 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
-	// the Agents page's order and what it folds away, in magpie's settings
-	mux.HandleFunc("POST /api/agents/arrange", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Order, Hidden, Shown []string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		s.AgentOrder, s.AgentsHidden, s.AgentsShown = in.Order, in.Hidden, in.Shown
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// an agent whose picks stay on this computer, or go to the others again
-	// (settings' AgentsHere, chenxiang0010 on Discord)
-	mux.HandleFunc("POST /api/agents/here", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Agent string
-			On    bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if in.Agent = strings.TrimSpace(in.Agent); in.Agent == "" {
-			fail(rw, errors.New("no agent"))
-			return
-		}
-		s, err := settings.LoadChecked()
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		s.AgentsHere = slices.DeleteFunc(s.AgentsHere, func(x string) bool { return x == in.Agent })
-		if in.On {
-			s.AgentsHere = append(s.AgentsHere, in.Agent)
-		}
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// the Usage page's order of its cards, which the tray panel's Allowances
-	// tab follows, what that tab leaves out, the clients the page's Agents
-	// list leaves out, the allowance cards its Overview leaves out
+	if !edition.GatewayOnly {
+		// the Agents page's order and what it folds away, in magpie's settings
+		mux.HandleFunc("POST /api/agents/arrange", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Order, Hidden, Shown []string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			s.AgentOrder, s.AgentsHidden, s.AgentsShown = in.Order, in.Hidden, in.Shown
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// an agent whose picks stay on this computer, or go to the others again
+		// (settings' AgentsHere, chenxiang0010 on Discord)
+		mux.HandleFunc("POST /api/agents/here", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Agent string
+				On    bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if in.Agent = strings.TrimSpace(in.Agent); in.Agent == "" {
+				fail(rw, errors.New("no agent"))
+				return
+			}
+			s, err := settings.LoadChecked()
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			s.AgentsHere = slices.DeleteFunc(s.AgentsHere, func(x string) bool { return x == in.Agent })
+			if in.On {
+				s.AgentsHere = append(s.AgentsHere, in.Agent)
+			}
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// the Usage page's order of its cards, which the tray panel's Allowances
+		// tab follows, what that tab leaves out, the clients the page's Agents
+		// list leaves out, the allowance cards its Overview leaves out
+	}
 	// (CardsHidden), a client it counts as one of the agents (Count,
 	// #1958; As "" counts it on its own again), and a provider whose cards
 	// it shows inside another's (Bound; To "" shows them on their own
@@ -3577,20 +3633,22 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
-	mux.HandleFunc("POST /api/settings/login", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ On bool }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := autostart.Set(in.On); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// Sharing controls exposure; the gateway's named caller keys authenticate
-	// remote clients just as they do local ones.
+	if !edition.GatewayOnly {
+		mux.HandleFunc("POST /api/settings/login", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ On bool }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := autostart.Set(in.On); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// Sharing controls exposure; the gateway's named caller keys authenticate
+		// remote clients just as they do local ones.
+	}
 	mux.HandleFunc("POST /api/settings/lan", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct{ On, NewKey bool }
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -3803,383 +3861,385 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		writeJSON(rw, settingsState())
 	})
-	// the GitHub token the library's requests to GitHub carry: set, or
-	// taken away with ""
-	mux.HandleFunc("POST /api/settings/github-token", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Token string `json:"token"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		tok := strings.TrimSpace(in.Token)
-		if strings.ContainsFunc(tok, func(c rune) bool { return c <= ' ' || c == 0x7f }) {
-			fail(rw, fmt.Errorf("a GitHub token is one word, without spaces"))
-			return
-		}
-		s := settings.Load()
-		s.GitHubToken = tok
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// the Bark target every alert also goes to, and the time of the daily
-	// summary (EV_John_Liu on X). A field left out stays; the key, "" takes it
-	// away. The key is written and never read back by the page. zone is
-	// the browser's, which the time was typed in (plugins#1346).
-	mux.HandleFunc("POST /api/settings/bark", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Server *string `json:"server"`
-			Key    *string `json:"key"`
-			Daily  *string `json:"daily"`
-			Zone   string  `json:"zone"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		if in.Server != nil {
-			s.BarkServer = *in.Server
-		}
-		if in.Key != nil {
-			s.BarkKey = *in.Key
-		}
-		if in.Daily != nil {
-			s.BarkDaily = *in.Daily
-			s.SetClockZone(settings.ClockBarkDaily, in.Zone)
-		}
-		if err := settings.CheckBark(s.BarkServer, s.BarkKey, s.BarkDaily); err != nil {
-			fail(rw, err)
-			return
-		}
-		summaryNeedsChannel(&s)
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// a push to the saved Bark target, to see that it arrives
-	mux.HandleFunc("POST /api/bark/test", func(rw http.ResponseWriter, r *http.Request) {
-		s := settings.Load()
-		t := barkTarget(s)
-		if !t.On() {
-			fail(rw, fmt.Errorf("no Bark device key is set"))
-			return
-		}
-		title, body := barkTestText(trayLang(s.Lang, systemLang), "Bark")
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-		defer cancel()
-		if err := bark.Push(ctx, t, title, body); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, map[string]bool{"ok": true})
-	})
-	// a Telegram bot's token and chat, a Discord webhook (gandli on X),
-	// Pushover's token and user key (VersunPan on X), a DingTalk robot's
-	// webhook and signing secret and a ServerChan SendKey (yingxianyu on
-	// X), that every alert and the daily summary also go to. A field left
-	// out stays; "" takes it away, and DingTalk's webhook taken away takes
-	// its secret too. The tokens, the webhooks, the user key, the secret
-	// and the SendKey are written and never read back by the page.
-	// telegramAPI is the Bot API server Telegram's go to, "" Telegram's own
-	// (Hexguu on X); it is no secret, and Save checks it and keeps it with
-	// no slash at its end.
-	mux.HandleFunc("POST /api/settings/alert-channels", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			TelegramToken  *string `json:"telegramToken"`
-			TelegramChat   *string `json:"telegramChat"`
-			TelegramAPI    *string `json:"telegramAPI"`
-			DiscordWebhook *string `json:"discordWebhook"`
-			PushoverToken  *string `json:"pushoverToken"`
-			PushoverUser   *string `json:"pushoverUser"`
-			DingTalkHook   *string `json:"dingtalkWebhook"`
-			DingTalkSecret *string `json:"dingtalkSecret"`
-			ServerChanKey  *string `json:"serverChanKey"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		if in.TelegramToken != nil {
-			s.TelegramToken = *in.TelegramToken
-		}
-		if in.TelegramChat != nil {
-			s.TelegramChat = *in.TelegramChat
-		}
-		if in.TelegramAPI != nil {
-			s.TelegramAPI = *in.TelegramAPI
-		}
-		if in.DiscordWebhook != nil {
-			s.DiscordWebhook = *in.DiscordWebhook
-		}
-		if in.PushoverToken != nil {
-			s.PushoverToken = *in.PushoverToken
-		}
-		if in.PushoverUser != nil {
-			s.PushoverUser = *in.PushoverUser
-		}
-		if in.DingTalkSecret != nil {
-			s.DingTalkSecret = *in.DingTalkSecret
-		}
-		if in.DingTalkHook != nil {
-			if s.DingTalkWebhook = *in.DingTalkHook; strings.TrimSpace(s.DingTalkWebhook) == "" {
-				s.DingTalkSecret = ""
+	if !edition.GatewayOnly {
+		// the GitHub token the library's requests to GitHub carry: set, or
+		// taken away with ""
+		mux.HandleFunc("POST /api/settings/github-token", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Token string `json:"token"`
 			}
-		}
-		if in.ServerChanKey != nil {
-			s.ServerChanKey = *in.ServerChanKey
-		}
-		if err := settings.CheckTelegram(s.TelegramToken, s.TelegramChat); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := settings.CheckDiscord(s.DiscordWebhook); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := settings.CheckPushover(s.PushoverToken, s.PushoverUser); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := settings.CheckDingTalk(s.DingTalkWebhook, s.DingTalkSecret); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := settings.CheckServerChan(s.ServerChanKey); err != nil {
-			fail(rw, err)
-			return
-		}
-		summaryNeedsChannel(&s)
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// the update webhook a container calls to be updated (update.Hook;
-	// Sunwuyuan on Discord), and its token: written and never read back by
-	// the page, as the alert channels' are. A field left out stays; ""
-	// takes it away, and the address taken away takes its token too.
-	mux.HandleFunc("POST /api/settings/update-hook", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Hook  *string `json:"hook"`
-			Token *string `json:"token"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		if in.Hook != nil {
-			if s.UpdateHook = strings.TrimSpace(*in.Hook); s.UpdateHook == "" {
-				s.UpdateHookToken = ""
-			}
-		}
-		if in.Token != nil {
-			s.UpdateHookToken = *in.Token
-		}
-		if err := settings.CheckUpdateHook(s.UpdateHook, s.UpdateHookToken); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// a message to the saved Telegram chat, Discord webhook, Pushover user,
-	// DingTalk robot or ServerChan SendKey, to see that it arrives
-	mux.HandleFunc("POST /api/alert-channels/test", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			To string `json:"to"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		s := settings.Load()
-		var c *channel
-		for _, x := range channels(s) {
-			if x.name == in.To && x.name != "bark" {
-				c = &x
-			}
-		}
-		name := channelName(in.To, "en")
-		if name == "" {
-			fail(rw, fmt.Errorf("no such alert channel: %q", in.To))
-			return
-		}
-		if c == nil {
-			fail(rw, fmt.Errorf("%s isn't set", name))
-			return
-		}
-		title, body := barkTestText(trayLang(s.Lang, systemLang), channelName(in.To, trayLang(s.Lang, systemLang)))
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-		defer cancel()
-		if err := c.send(ctx, title, body); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, map[string]bool{"ok": true})
-	})
-	// the GitHub download mirror updates come through (#893), the same
-	// setting `magpie update mirror` sets: a full https:// prefix, or ""
-	// for GitHub itself. The feed and its checksums are never the mirror's.
-	mux.HandleFunc("POST /api/settings/update-mirror", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Mirror string `json:"mirror"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		m := strings.TrimSpace(in.Mirror)
-		if m != "" {
-			if err := update.CheckMirrorURL(m); err != nil {
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 				fail(rw, err)
 				return
 			}
-		}
-		s := settings.Load()
-		s.UpdateMirror = m
-		if err := settings.Save(s); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// a web search API added, given a new key or address, switched on or
-	// off, or taken away; or the APIs put in a new order (#2286); or those
-	// asked together named (Mix: two or more, or none for one at a time,
-	// #2845)
-	mux.HandleFunc("POST /api/settings/search-api", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Vendor, Key, URL, Pick string
-			Remove                 bool
-			On                     *bool
-			Arrange                []string
-			Mix                    []string
-			// Append: the keys typed for an API added before go after its
-			// own, which stay, rather than in their place
-			Append bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		var err error
-		switch {
-		case in.Arrange != nil:
-			err = provider.ArrangeSearchAPIs(in.Arrange)
-		case in.Mix != nil:
-			err = provider.MixSearchAPIs(in.Mix)
-		case in.Remove:
-			err = provider.RemoveSearchAPI(in.Vendor)
-		case in.On != nil:
-			err = provider.SwitchSearchAPI(in.Vendor, *in.On)
-		case in.Append && in.Key != "" && slices.ContainsFunc(provider.StoredSearchAPIs(), func(a provider.SearchAPI) bool { return a.Vendor == in.Vendor }):
-			if err = provider.SetSearchAPI(provider.SearchAPI{Vendor: in.Vendor, URL: in.URL, Pick: in.Pick}); err == nil {
-				_, _, err = provider.AddSearchKeys(in.Vendor, in.Key)
+			tok := strings.TrimSpace(in.Token)
+			if strings.ContainsFunc(tok, func(c rune) bool { return c <= ' ' || c == 0x7f }) {
+				fail(rw, fmt.Errorf("a GitHub token is one word, without spaces"))
+				return
 			}
-		default:
-			err = provider.SetSearchAPI(provider.SearchAPI{Vendor: in.Vendor, Key: in.Key, URL: in.URL, Pick: in.Pick})
-		}
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, settingsState())
-	})
-	// one search API's list of keys (辰林鸭~ on Discord): keys added, one
-	// removed or switched on or off, or the list put in a new order, each
-	// key named by its ref (provider.SearchKeyRef), never by itself
-	mux.HandleFunc("POST /api/settings/search-keys", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Vendor, Add, Ref string
-			Remove           bool
-			On               *bool
-			Arrange          []string
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		var err error
-		added, had := 0, 0
-		switch {
-		case in.Arrange != nil:
-			err = provider.ArrangeSearchKeys(in.Vendor, in.Arrange)
-		case in.Add != "":
-			added, had, err = provider.AddSearchKeys(in.Vendor, in.Add)
-		case in.Remove:
-			err = provider.RemoveSearchKey(in.Vendor, in.Ref)
-		case in.On != nil:
-			err = provider.SwitchSearchKey(in.Vendor, in.Ref, *in.On)
-		default:
-			err = fmt.Errorf("nothing to change")
-		}
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, map[string]any{"settings": settingsState(), "added": added, "had": had})
-	})
-	// a search API's saved key, for its row's Show button (OnurBen on
-	// Discord); like a provider's, it never leaves this machine
-	mux.HandleFunc("POST /api/settings/search-key", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Vendor, Ref string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if in.Ref != "" { // one key of its list
-			k, err := provider.SearchKeyOf(in.Vendor, in.Ref)
+			s := settings.Load()
+			s.GitHubToken = tok
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// the Bark target every alert also goes to, and the time of the daily
+		// summary (EV_John_Liu on X). A field left out stays; the key, "" takes it
+		// away. The key is written and never read back by the page. zone is
+		// the browser's, which the time was typed in (plugins#1346).
+		mux.HandleFunc("POST /api/settings/bark", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Server *string `json:"server"`
+				Key    *string `json:"key"`
+				Daily  *string `json:"daily"`
+				Zone   string  `json:"zone"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			if in.Server != nil {
+				s.BarkServer = *in.Server
+			}
+			if in.Key != nil {
+				s.BarkKey = *in.Key
+			}
+			if in.Daily != nil {
+				s.BarkDaily = *in.Daily
+				s.SetClockZone(settings.ClockBarkDaily, in.Zone)
+			}
+			if err := settings.CheckBark(s.BarkServer, s.BarkKey, s.BarkDaily); err != nil {
+				fail(rw, err)
+				return
+			}
+			summaryNeedsChannel(&s)
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// a push to the saved Bark target, to see that it arrives
+		mux.HandleFunc("POST /api/bark/test", func(rw http.ResponseWriter, r *http.Request) {
+			s := settings.Load()
+			t := barkTarget(s)
+			if !t.On() {
+				fail(rw, fmt.Errorf("no Bark device key is set"))
+				return
+			}
+			title, body := barkTestText(trayLang(s.Lang, systemLang), "Bark")
+			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+			defer cancel()
+			if err := bark.Push(ctx, t, title, body); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, map[string]bool{"ok": true})
+		})
+		// a Telegram bot's token and chat, a Discord webhook (gandli on X),
+		// Pushover's token and user key (VersunPan on X), a DingTalk robot's
+		// webhook and signing secret and a ServerChan SendKey (yingxianyu on
+		// X), that every alert and the daily summary also go to. A field left
+		// out stays; "" takes it away, and DingTalk's webhook taken away takes
+		// its secret too. The tokens, the webhooks, the user key, the secret
+		// and the SendKey are written and never read back by the page.
+		// telegramAPI is the Bot API server Telegram's go to, "" Telegram's own
+		// (Hexguu on X); it is no secret, and Save checks it and keeps it with
+		// no slash at its end.
+		mux.HandleFunc("POST /api/settings/alert-channels", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				TelegramToken  *string `json:"telegramToken"`
+				TelegramChat   *string `json:"telegramChat"`
+				TelegramAPI    *string `json:"telegramAPI"`
+				DiscordWebhook *string `json:"discordWebhook"`
+				PushoverToken  *string `json:"pushoverToken"`
+				PushoverUser   *string `json:"pushoverUser"`
+				DingTalkHook   *string `json:"dingtalkWebhook"`
+				DingTalkSecret *string `json:"dingtalkSecret"`
+				ServerChanKey  *string `json:"serverChanKey"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			if in.TelegramToken != nil {
+				s.TelegramToken = *in.TelegramToken
+			}
+			if in.TelegramChat != nil {
+				s.TelegramChat = *in.TelegramChat
+			}
+			if in.TelegramAPI != nil {
+				s.TelegramAPI = *in.TelegramAPI
+			}
+			if in.DiscordWebhook != nil {
+				s.DiscordWebhook = *in.DiscordWebhook
+			}
+			if in.PushoverToken != nil {
+				s.PushoverToken = *in.PushoverToken
+			}
+			if in.PushoverUser != nil {
+				s.PushoverUser = *in.PushoverUser
+			}
+			if in.DingTalkSecret != nil {
+				s.DingTalkSecret = *in.DingTalkSecret
+			}
+			if in.DingTalkHook != nil {
+				if s.DingTalkWebhook = *in.DingTalkHook; strings.TrimSpace(s.DingTalkWebhook) == "" {
+					s.DingTalkSecret = ""
+				}
+			}
+			if in.ServerChanKey != nil {
+				s.ServerChanKey = *in.ServerChanKey
+			}
+			if err := settings.CheckTelegram(s.TelegramToken, s.TelegramChat); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := settings.CheckDiscord(s.DiscordWebhook); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := settings.CheckPushover(s.PushoverToken, s.PushoverUser); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := settings.CheckDingTalk(s.DingTalkWebhook, s.DingTalkSecret); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := settings.CheckServerChan(s.ServerChanKey); err != nil {
+				fail(rw, err)
+				return
+			}
+			summaryNeedsChannel(&s)
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// the update webhook a container calls to be updated (update.Hook;
+		// Sunwuyuan on Discord), and its token: written and never read back by
+		// the page, as the alert channels' are. A field left out stays; ""
+		// takes it away, and the address taken away takes its token too.
+		mux.HandleFunc("POST /api/settings/update-hook", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Hook  *string `json:"hook"`
+				Token *string `json:"token"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			if in.Hook != nil {
+				if s.UpdateHook = strings.TrimSpace(*in.Hook); s.UpdateHook == "" {
+					s.UpdateHookToken = ""
+				}
+			}
+			if in.Token != nil {
+				s.UpdateHookToken = *in.Token
+			}
+			if err := settings.CheckUpdateHook(s.UpdateHook, s.UpdateHookToken); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// a message to the saved Telegram chat, Discord webhook, Pushover user,
+		// DingTalk robot or ServerChan SendKey, to see that it arrives
+		mux.HandleFunc("POST /api/alert-channels/test", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				To string `json:"to"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			s := settings.Load()
+			var c *channel
+			for _, x := range channels(s) {
+				if x.name == in.To && x.name != "bark" {
+					c = &x
+				}
+			}
+			name := channelName(in.To, "en")
+			if name == "" {
+				fail(rw, fmt.Errorf("no such alert channel: %q", in.To))
+				return
+			}
+			if c == nil {
+				fail(rw, fmt.Errorf("%s isn't set", name))
+				return
+			}
+			title, body := barkTestText(trayLang(s.Lang, systemLang), channelName(in.To, trayLang(s.Lang, systemLang)))
+			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+			defer cancel()
+			if err := c.send(ctx, title, body); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, map[string]bool{"ok": true})
+		})
+		// the GitHub download mirror updates come through (#893), the same
+		// setting `magpie update mirror` sets: a full https:// prefix, or ""
+		// for GitHub itself. The feed and its checksums are never the mirror's.
+		mux.HandleFunc("POST /api/settings/update-mirror", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Mirror string `json:"mirror"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			m := strings.TrimSpace(in.Mirror)
+			if m != "" {
+				if err := update.CheckMirrorURL(m); err != nil {
+					fail(rw, err)
+					return
+				}
+			}
+			s := settings.Load()
+			s.UpdateMirror = m
+			if err := settings.Save(s); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, settingsState())
+		})
+		// a web search API added, given a new key or address, switched on or
+		// off, or taken away; or the APIs put in a new order (#2286); or those
+		// asked together named (Mix: two or more, or none for one at a time,
+		// #2845)
+		mux.HandleFunc("POST /api/settings/search-api", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Vendor, Key, URL, Pick string
+				Remove                 bool
+				On                     *bool
+				Arrange                []string
+				Mix                    []string
+				// Append: the keys typed for an API added before go after its
+				// own, which stay, rather than in their place
+				Append bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			var err error
+			switch {
+			case in.Arrange != nil:
+				err = provider.ArrangeSearchAPIs(in.Arrange)
+			case in.Mix != nil:
+				err = provider.MixSearchAPIs(in.Mix)
+			case in.Remove:
+				err = provider.RemoveSearchAPI(in.Vendor)
+			case in.On != nil:
+				err = provider.SwitchSearchAPI(in.Vendor, *in.On)
+			case in.Append && in.Key != "" && slices.ContainsFunc(provider.StoredSearchAPIs(), func(a provider.SearchAPI) bool { return a.Vendor == in.Vendor }):
+				if err = provider.SetSearchAPI(provider.SearchAPI{Vendor: in.Vendor, URL: in.URL, Pick: in.Pick}); err == nil {
+					_, _, err = provider.AddSearchKeys(in.Vendor, in.Key)
+				}
+			default:
+				err = provider.SetSearchAPI(provider.SearchAPI{Vendor: in.Vendor, Key: in.Key, URL: in.URL, Pick: in.Pick})
+			}
 			if err != nil {
 				fail(rw, err)
 				return
 			}
-			writeJSON(rw, map[string]string{"key": k})
-			return
-		}
-		for _, a := range provider.StoredSearchAPIs() {
-			if a.Vendor == in.Vendor {
-				writeJSON(rw, map[string]string{"key": a.Key})
+			writeJSON(rw, settingsState())
+		})
+		// one search API's list of keys (辰林鸭~ on Discord): keys added, one
+		// removed or switched on or off, or the list put in a new order, each
+		// key named by its ref (provider.SearchKeyRef), never by itself
+		mux.HandleFunc("POST /api/settings/search-keys", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Vendor, Add, Ref string
+				Remove           bool
+				On               *bool
+				Arrange          []string
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
 				return
 			}
-		}
-		fail(rw, fmt.Errorf("no search API %q", in.Vendor))
-	})
-	// what each of a search API's keys has used of its limit (SlouchyQuill
-	// on Discord), the keys masked; fresh reads again what was read lately
-	mux.HandleFunc("POST /api/settings/search-quota", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Vendor string
-			Fresh  bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		for _, a := range provider.StoredSearchAPIs() {
-			if a.Vendor == in.Vendor {
-				qs := gateway.SearchQuotas(r.Context(), a, in.Fresh)
-				if qs == nil {
-					qs = []gateway.SearchKeyQuota{}
+			var err error
+			added, had := 0, 0
+			switch {
+			case in.Arrange != nil:
+				err = provider.ArrangeSearchKeys(in.Vendor, in.Arrange)
+			case in.Add != "":
+				added, had, err = provider.AddSearchKeys(in.Vendor, in.Add)
+			case in.Remove:
+				err = provider.RemoveSearchKey(in.Vendor, in.Ref)
+			case in.On != nil:
+				err = provider.SwitchSearchKey(in.Vendor, in.Ref, *in.On)
+			default:
+				err = fmt.Errorf("nothing to change")
+			}
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, map[string]any{"settings": settingsState(), "added": added, "had": had})
+		})
+		// a search API's saved key, for its row's Show button (OnurBen on
+		// Discord); like a provider's, it never leaves this machine
+		mux.HandleFunc("POST /api/settings/search-key", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Vendor, Ref string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if in.Ref != "" { // one key of its list
+				k, err := provider.SearchKeyOf(in.Vendor, in.Ref)
+				if err != nil {
+					fail(rw, err)
+					return
 				}
-				writeJSON(rw, map[string]any{"keys": qs})
+				writeJSON(rw, map[string]string{"key": k})
 				return
 			}
-		}
-		fail(rw, fmt.Errorf("no search API %q", in.Vendor))
-	})
+			for _, a := range provider.StoredSearchAPIs() {
+				if a.Vendor == in.Vendor {
+					writeJSON(rw, map[string]string{"key": a.Key})
+					return
+				}
+			}
+			fail(rw, fmt.Errorf("no search API %q", in.Vendor))
+		})
+		// what each of a search API's keys has used of its limit (SlouchyQuill
+		// on Discord), the keys masked; fresh reads again what was read lately
+		mux.HandleFunc("POST /api/settings/search-quota", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Vendor string
+				Fresh  bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			for _, a := range provider.StoredSearchAPIs() {
+				if a.Vendor == in.Vendor {
+					qs := gateway.SearchQuotas(r.Context(), a, in.Fresh)
+					if qs == nil {
+						qs = []gateway.SearchKeyQuota{}
+					}
+					writeJSON(rw, map[string]any{"keys": qs})
+					return
+				}
+			}
+			fail(rw, fmt.Errorf("no search API %q", in.Vendor))
+		})
+	}
 	// the config folder only: the page names no path, so it can't open others
 	mux.HandleFunc("POST /api/settings/reveal", func(rw http.ResponseWriter, r *http.Request) {
 		if err := w.OpenFolder(settings.Dir()); err != nil {
@@ -4222,13 +4282,15 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 	})
 	// the question's Disconnect and quit: the agents put back as Put
 	// agents back when quitting puts them, for this quit (quitDisconnect)
-	mux.HandleFunc("POST /api/quit/disconnect", func(rw http.ResponseWriter, r *http.Request) {
-		if err := quitDisconnect(); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, state())
-	})
+	if !edition.GatewayOnly {
+		mux.HandleFunc("POST /api/quit/disconnect", func(rw http.ResponseWriter, r *http.Request) {
+			if err := quitDisconnect(); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, state())
+		})
+	}
 	mux.HandleFunc("POST /api/window/{action}", func(rw http.ResponseWriter, r *http.Request) {
 		switch r.PathValue("action") {
 		case "hide":
@@ -4278,8 +4340,10 @@ func Handler(w Windows, gw *gateway.Server) http.Handler {
 		}
 		rw.WriteHeader(http.StatusNoContent)
 	})
-	agentModelsAPI(mux)
-	agentsOffAPI(mux)
+	if !edition.GatewayOnly {
+		agentModelsAPI(mux)
+		agentsOffAPI(mux)
+	}
 	ramAPI(mux)
 	speedsAPI(mux)
 	modelPriceRoutes(mux)
@@ -4357,6 +4421,9 @@ func held(h http.Handler) http.Handler {
 // disk (settingsState), for /api/state, which is polled, and the start's
 // read of the last one (lastKnown), which puts today's settings in it
 func stateSettings(s settings.Settings) settings.Settings {
+	if edition.GatewayOnly {
+		s.NoAccountDiscovery = true
+	}
 	s.Proxies, s.LANKey, s.BarkKey, s.GitHubToken = nil, "", "", ""
 	s.TelegramToken, s.DiscordWebhook = "", ""
 	s.PushoverToken, s.PushoverUser = "", ""
@@ -4407,10 +4474,14 @@ func state() stateJSON {
 	if s.Settings.Currency != "usd" {
 		s.FX = costFX(s.Settings)
 	}
-	s.Unlisted = unlistedModels()
-	s.KeptToAgent = keptModels()
+	if !edition.GatewayOnly {
+		s.Unlisted = unlistedModels()
+		s.KeptToAgent = keptModels()
+	}
 	s.Fetching = provider.PluginListsComing()
-	s.CLIBehind = cliBehind()
+	if !edition.GatewayOnly {
+		s.CLIBehind = cliBehind()
+	}
 	s.ConfigBlocked = configBlocked()
 	s.Gateway = gateway.URL()
 	if served.Load() == nil {
@@ -4421,6 +4492,15 @@ func state() stateJSON {
 		if e.Group == "" {
 			s.Served++
 		}
+	}
+	if edition.GatewayOnly {
+		// Retain user-agent labels in Usage and Routing without looking for
+		// any installed apps, opening their settings or following profiles.
+		for _, a := range agent.Clients() {
+			s.Clients = append(s.Clients, clientJSON{ID: a.ID, Name: a.Name, Icon: a.Icon})
+		}
+		s.Recovered = lastgood.Recovered()
+		return s
 	}
 	all := heldAgents()
 	for _, a := range agent.ClientsIn(all) {

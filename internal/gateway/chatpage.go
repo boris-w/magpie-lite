@@ -22,6 +22,7 @@ import (
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -122,6 +123,9 @@ const chatPageKeyAgent = "deepseek-chat"
 // index.html as served (chatPageEdits, magpie.js); an error when the
 // embedded zip isn't the release's.
 var chatPageFiles = sync.OnceValues(func() (map[string][]byte, error) {
+	if edition.GatewayOnly {
+		return nil, fmt.Errorf("chat page disabled")
+	}
 	zr, err := zip.NewReader(bytes.NewReader(chatDemoZip), int64(len(chatDemoZip)))
 	if err != nil {
 		return nil, err

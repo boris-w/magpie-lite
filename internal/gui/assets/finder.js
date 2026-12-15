@@ -130,6 +130,7 @@ function rowShows(n, page) {
 function setRows(fq) {
   const out = [];
   for (const id of SET_TABS) {
+    if (gatewaySkipsTab(id)) continue;
     const page = $("#setPage-" + id), tab = $("#setTab-" + id);
     const part = setText(tab) + (id === "otel" ? " otel" : ""); // not "usage" for Allowances
     let head = "";

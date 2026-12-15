@@ -24,6 +24,7 @@ import (
 	"github.com/klauspost/compress/gzhttp"
 	"github.com/klauspost/compress/gzip"
 
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/proc"
@@ -147,16 +148,18 @@ func StartWeb(addr, version string) (*Web, error) {
 		ReadHeaderTimeout: 30 * time.Second,
 	}
 	go w.srv.Serve(ln)
-	// Settings' AutoRestart: magpie web runs on as the new version (#2096)
-	updates.autoRestart = func() bool {
-		if restartInto(true, false, "", true) {
-			quit()
-			return true
+	if !edition.GatewayOnly {
+		// Settings' AutoRestart: magpie web runs on as the new version (#2096)
+		updates.autoRestart = func() bool {
+			if restartInto(true, false, "", true) {
+				quit()
+				return true
+			}
+			return false
 		}
-		return false
+		updates.start()
+		news.start()
 	}
-	updates.start()
-	news.start()
 	return w, nil
 }
 

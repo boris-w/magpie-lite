@@ -7,8 +7,8 @@
   "RT_MANIFEST": {
     "#1": {
       "0409": {
-        "identity": { "name": "ai.usemagpie.magpie", "version": "" },
-        "description": "magpie",
+        "identity": { "name": "io.github.boris-w.magpie-lite", "version": "" },
+        "description": "Magpie Lite",
         "minimum-os": "win10",
         "execution-level": "as invoker",
         "ui-access": false,
@@ -33,10 +33,10 @@
         "info": {
           "0409": {
             "CompanyName": "magpie",
-            "FileDescription": "magpie",
+            "FileDescription": "Magpie Lite",
             "LegalCopyright": "© 2026 yetone · MIT",
             "OriginalFilename": "magpie.exe",
-            "ProductName": "magpie"
+            "ProductName": "Magpie Lite"
           }
         }
       }

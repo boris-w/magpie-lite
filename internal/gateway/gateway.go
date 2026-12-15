@@ -32,6 +32,7 @@ import (
 	"github.com/yetone/magpie/internal/awake"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/codexrelay"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/egress"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/gwbudget"
@@ -1159,74 +1160,80 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	// and the OpenCode plugins another magpie turned on or off, added,
 	// removed or updated (magpie plugin … in a terminal) are this one's at
 	// once, as the window's change is, not on the next request
-	bg.Go("plugin.KeepNoticing", func() { plugin.KeepNoticing(freshCtx, filememo.OthersEvery) })
+	if !edition.GatewayOnly {
+		bg.Go("plugin.KeepNoticing", func() { plugin.KeepNoticing(freshCtx, filememo.OthersEvery) })
+	}
 	// and an edit of providers.json made by hand reaches the agents' own
 	// model lists, as a save in the window does (sarosaka1023 on X)
 	bg.Go("provider.FollowEdits", provider.FollowEdits(freshCtx, filememo.OthersEvery))
 	// and the MCP hub's servers that the Library no longer gives are ended
 	// It reads MCPHub, which a test swaps, so the gateway's end waits for
 	// it: once ListenAndServe has returned, nothing it started still looks.
-	pruned := make(chan struct{})
-	go func() { defer close(pruned); keepHubPruned(freshCtx) }()
-	defer func() { stopFresh(); <-pruned }()
+	if !edition.GatewayOnly {
+		pruned := make(chan struct{})
+		go func() { defer close(pruned); keepHubPruned(freshCtx) }()
+		defer func() { stopFresh(); <-pruned }()
+	}
 	srv := &http.Server{Handler: s.closesWhenHandedOff(s.Front()), ReadHeaderTimeout: 30 * time.Second, IdleTimeout: 5 * time.Minute, ConnState: s.unread.note, ConnContext: callerConn}
 	// what the magpie serving the gateway does, and only it: at once, or
 	// once another magpie on this config folder lets go of it (serving.go:
 	// a Kubernetes rolling update's old pod, draining)
 	releaseServing := holdServing(ctx, servingLockPath(), func() {
-		// the magpie serving the gateway, and only it, keeps the saved accounts
-		// signed in, so two never refresh one sign-in at once
-		bg.Go("provider.KeepLoginsAlive", func() { provider.KeepLoginsAlive(ctx) })
-		// and tells the request hooks of an account to sign in again
-		bg.Go("keepHooksToldOfSignIns", func() { keepHooksToldOfSignIns(ctx) })
-		// and signs Codex and Claude Code in to their next account when the
-		// one they are on is spent
-		bg.Go("provider.KeepOnAnAccountWithRoom", func() { provider.KeepOnAnAccountWithRoom(ctx) })
-		// and has the Codex app read its provider again as magpie becomes it
-		// for a used-up ChatGPT account, and after (its Send greys otherwise)
-		bg.Go("provider.KeepCodexAppOnItsProvider", func() { provider.KeepCodexAppOnItsProvider(ctx, s.CodexBusy) })
-		// and, when settings say to, starts its accounts' next windows as the last reset
-		bg.Go("provider.KeepCodexWindowsWarm", func() { provider.KeepCodexWindowsWarm(ctx) })
-		bg.Go("provider.KeepClaudeWindowsWarm", func() { provider.KeepClaudeWindowsWarm(ctx, warmClaude) })
-		// and signs agy in to its next account when the one it is on runs
-		// low, when the user turned that on (#1908)
-		bg.Go("provider.KeepAgyOnAnAccountWithRoom", func() { provider.KeepAgyOnAnAccountWithRoom(ctx) })
-		// and keeps Antigravity's fast-tools plugin starting a magpie that
-		// is there, once it is on
-		bg.Go("keepFastTools", keepFastTools)
-		// and spends a Codex reset about to run out unused, for the accounts
-		// that let it
-		bg.Go("provider.KeepResetsFromRunningOut", func() { provider.KeepResetsFromRunningOut(ctx) })
-		// and checks the WorkBuddy accounts in for the day's credits
-		bg.Go("provider.KeepWorkBuddyCheckedIn", func() { provider.KeepWorkBuddyCheckedIn(ctx) })
-		// and the Trae CN accounts (#694), and the MiniMax Code ones (#811)
-		bg.Go("provider.KeepTraeCheckedIn", func() { provider.KeepTraeCheckedIn(ctx) })
-		bg.Go("provider.KeepMiniMaxCheckedIn", func() { provider.KeepMiniMaxCheckedIn(ctx) })
-		// and the Qoder ones' daily credits
-		bg.Go("provider.KeepQoderCheckedIn", func() { provider.KeepQoderCheckedIn(ctx) })
-		// and the accounts of the plugins that check in themselves
-		bg.Go("provider.KeepPluginsCheckedIn", func() { provider.KeepPluginsCheckedIn(ctx) })
-		// and the relays' accounts whose daily check-in the user turned on
-		bg.Go("provider.KeepRelaysCheckedIn", func() { provider.KeepRelaysCheckedIn(ctx) })
-		// and counts the calls those plugins' accounts made outside magpie
-		// (Cursor's editor and cursor-agent) on the Usage page
-		bg.Go("usage.KeepOutsideCallsRead", func() { usage.KeepOutsideCallsRead(ctx) })
-		// and moves the built-in subscriptions being retired onto their plugins
-		bg.Go("provider.KeepRetiringMoved", func() { provider.KeepRetiringMoved(ctx) })
-		// and makes a signed-in plugin's search API the web search's while
-		// none was ever set up (#7632)
-		bg.Go("provider.KeepSearchAdopted", func() { provider.KeepSearchAdopted(ctx) })
-		// and looks up which region the Claude accounts' way out to the
-		// internet is in, through each of their proxies (internal/egress)
-		bg.Go("egress.Keep", func() { egress.Keep(ctx, provider.ClaudeProxies) })
-		// and fetches the partner list every hour, asked for or not
-		bg.Go("provider.KeepPartnersFresh", func() { provider.KeepPartnersFresh(ctx) })
-		bg.Go("provider.KeepPluginsListed", func() { provider.KeepPluginsListed(ctx) }) // models a plugin's vendor drops or adds, while magpie runs
-		bg.Go("provider.KeepNewListed", func() { provider.KeepNewListed(ctx) })         // accounts signed in after the gateway started
-		// and renews the plugins' sign-ins as they come due, used or not (#5080)
-		bg.Go("provider.KeepPluginsSignedIn", func() { provider.KeepPluginsSignedIn(ctx) })
-		// and those a signed-in account's vendor adds (a ChatGPT plan's new GPT)
-		bg.Go("provider.KeepAccountsListed", func() { provider.KeepAccountsListed(ctx) })
+		if !edition.GatewayOnly {
+			// the magpie serving the gateway, and only it, keeps the saved accounts
+			// signed in, so two never refresh one sign-in at once
+			bg.Go("provider.KeepLoginsAlive", func() { provider.KeepLoginsAlive(ctx) })
+			// and tells the request hooks of an account to sign in again
+			bg.Go("keepHooksToldOfSignIns", func() { keepHooksToldOfSignIns(ctx) })
+			// and signs Codex and Claude Code in to their next account when the
+			// one they are on is spent
+			bg.Go("provider.KeepOnAnAccountWithRoom", func() { provider.KeepOnAnAccountWithRoom(ctx) })
+			// and has the Codex app read its provider again as magpie becomes it
+			// for a used-up ChatGPT account, and after (its Send greys otherwise)
+			bg.Go("provider.KeepCodexAppOnItsProvider", func() { provider.KeepCodexAppOnItsProvider(ctx, s.CodexBusy) })
+			// and, when settings say to, starts its accounts' next windows as the last reset
+			bg.Go("provider.KeepCodexWindowsWarm", func() { provider.KeepCodexWindowsWarm(ctx) })
+			bg.Go("provider.KeepClaudeWindowsWarm", func() { provider.KeepClaudeWindowsWarm(ctx, warmClaude) })
+			// and signs agy in to its next account when the one it is on runs
+			// low, when the user turned that on (#1908)
+			bg.Go("provider.KeepAgyOnAnAccountWithRoom", func() { provider.KeepAgyOnAnAccountWithRoom(ctx) })
+			// and keeps Antigravity's fast-tools plugin starting a magpie that
+			// is there, once it is on
+			bg.Go("keepFastTools", keepFastTools)
+			// and spends a Codex reset about to run out unused, for the accounts
+			// that let it
+			bg.Go("provider.KeepResetsFromRunningOut", func() { provider.KeepResetsFromRunningOut(ctx) })
+			// and checks the WorkBuddy accounts in for the day's credits
+			bg.Go("provider.KeepWorkBuddyCheckedIn", func() { provider.KeepWorkBuddyCheckedIn(ctx) })
+			// and the Trae CN accounts (#694), and the MiniMax Code ones (#811)
+			bg.Go("provider.KeepTraeCheckedIn", func() { provider.KeepTraeCheckedIn(ctx) })
+			bg.Go("provider.KeepMiniMaxCheckedIn", func() { provider.KeepMiniMaxCheckedIn(ctx) })
+			// and the Qoder ones' daily credits
+			bg.Go("provider.KeepQoderCheckedIn", func() { provider.KeepQoderCheckedIn(ctx) })
+			// and the accounts of the plugins that check in themselves
+			bg.Go("provider.KeepPluginsCheckedIn", func() { provider.KeepPluginsCheckedIn(ctx) })
+			// and the relays' accounts whose daily check-in the user turned on
+			bg.Go("provider.KeepRelaysCheckedIn", func() { provider.KeepRelaysCheckedIn(ctx) })
+			// and counts the calls those plugins' accounts made outside magpie
+			// (Cursor's editor and cursor-agent) on the Usage page
+			bg.Go("usage.KeepOutsideCallsRead", func() { usage.KeepOutsideCallsRead(ctx) })
+			// and moves the built-in subscriptions being retired onto their plugins
+			bg.Go("provider.KeepRetiringMoved", func() { provider.KeepRetiringMoved(ctx) })
+			// and makes a signed-in plugin's search API the web search's while
+			// none was ever set up (#7632)
+			bg.Go("provider.KeepSearchAdopted", func() { provider.KeepSearchAdopted(ctx) })
+			// and looks up which region the Claude accounts' way out to the
+			// internet is in, through each of their proxies (internal/egress)
+			bg.Go("egress.Keep", func() { egress.Keep(ctx, provider.ClaudeProxies) })
+			// and fetches the partner list every hour, asked for or not
+			bg.Go("provider.KeepPartnersFresh", func() { provider.KeepPartnersFresh(ctx) })
+			bg.Go("provider.KeepPluginsListed", func() { provider.KeepPluginsListed(ctx) }) // models a plugin's vendor drops or adds, while magpie runs
+			bg.Go("provider.KeepNewListed", func() { provider.KeepNewListed(ctx) })         // accounts signed in after the gateway started
+			// and renews the plugins' sign-ins as they come due, used or not (#5080)
+			bg.Go("provider.KeepPluginsSignedIn", func() { provider.KeepPluginsSignedIn(ctx) })
+			// and those a signed-in account's vendor adds (a ChatGPT plan's new GPT)
+			bg.Go("provider.KeepAccountsListed", func() { provider.KeepAccountsListed(ctx) })
+		}
 		// and fetches the lists of the providers the user asked to keep fresh (#2135)
 		bg.Go("provider.KeepListsFresh", func() { provider.KeepListsFresh(ctx) })
 		// and follows a Remote magpie's list as it changes there (KaCli)
@@ -1234,8 +1241,10 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		// and reads the group rate of each key of a relay given a top-up rate (@YIXIE233 on X)
 		bg.Go("provider.KeepKeyRatesRead", func() { provider.KeepKeyRatesRead(ctx) })
 		// and keeps the community's plugins up to date, noting others' updates, and the Bun they run on
-		bg.Go("plugin.KeepUpdated", func() { plugin.KeepUpdated(ctx) })
-		bg.Go("plugin.KeepBunUpdated", func() { plugin.KeepBunUpdated(ctx) })
+		if !edition.GatewayOnly {
+			bg.Go("plugin.KeepUpdated", func() { plugin.KeepUpdated(ctx) })
+			bg.Go("plugin.KeepBunUpdated", func() { plugin.KeepBunUpdated(ctx) })
+		}
 		for _, f := range WhileServing {
 			bg.Go(loopName(f), func() { f(ctx) })
 		}
@@ -1257,7 +1266,9 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	})
 	// and, on Windows, serves WSL distros under NAT at Windows' address on
 	// their network (wsl.go)
-	bg.Go("serveWSL", func() { s.serveWSL(ctx, srv) })
+	if !edition.GatewayOnly {
+		bg.Go("serveWSL", func() { s.serveWSL(ctx, srv) })
+	}
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
@@ -1420,14 +1431,18 @@ func (s *Server) routes() *routeMux {
 	mux.HandleFunc("POST /v1/magpie/usage/requests", s.usageIngest)
 	mux.HandleFunc("GET /v1/magpie/quotas/history", s.quotasHistory)
 	mux.HandleFunc("GET "+provider.RemoteCardsPath, s.quotaCards)
-	mux.HandleFunc("GET "+provider.RemoteLibraryPath, s.sharedLibrary)
-	mux.HandleFunc("GET "+SkillsArchivePath, s.skillsArchive)
-	mux.HandleFunc("GET "+SkillsPullPath, s.skillsPull)
-	mux.HandleFunc("GET "+update.UpstreamPath+"{sum}", s.updateFile)
-	mux.HandleFunc("GET "+provider.RemoteAgentModelsPath, s.sharedAgentModels)
-	mux.HandleFunc("POST "+AgentConfigPath, s.agentConfig)
+	if !edition.GatewayOnly {
+		mux.HandleFunc("GET "+provider.RemoteLibraryPath, s.sharedLibrary)
+		mux.HandleFunc("GET "+SkillsArchivePath, s.skillsArchive)
+		mux.HandleFunc("GET "+SkillsPullPath, s.skillsPull)
+		mux.HandleFunc("GET "+update.UpstreamPath+"{sum}", s.updateFile)
+		mux.HandleFunc("GET "+provider.RemoteAgentModelsPath, s.sharedAgentModels)
+		mux.HandleFunc("POST "+AgentConfigPath, s.agentConfig)
+	}
 	mux.HandleFunc("POST "+provider.RemoteRefreshPath, s.quotaCardsRefresh)
-	mux.HandleFunc("POST "+provider.RemoteCodexResetPath, s.codexReset)
+	if !edition.GatewayOnly {
+		mux.HandleFunc("POST "+provider.RemoteCodexResetPath, s.codexReset)
+	}
 	mux.HandleFunc("GET /v1/magpie/route", s.sessionRoute)
 	mux.HandleFunc("GET "+StatuslinePath, s.statusline)
 	mux.HandleFunc("POST "+StatuslinePath, s.statusline)
@@ -1435,8 +1450,10 @@ func (s *Server) routes() *routeMux {
 	// a rest lifted from a magpie here that doesn't serve the gateway
 	// (unrest_owner.go)
 	mux.HandleFunc("POST "+UnrestPath, s.unrestAsked)
-	// and an MCP server the hub holds connected to anew (hub_reconnect.go)
-	mux.HandleFunc("POST "+MCPReconnectPath, s.mcpReconnectAsked)
+	if !edition.GatewayOnly {
+		// and an MCP server the hub holds connected to anew (hub_reconnect.go)
+		mux.HandleFunc("POST "+MCPReconnectPath, s.mcpReconnectAsked)
+	}
 	// and a reading's word on an account, made there (told_owner.go)
 	mux.HandleFunc("GET "+ToldPath, s.toldAsked)
 	mux.HandleFunc("POST "+ToldPath, s.toldAsked)
@@ -1446,7 +1463,9 @@ func (s *Server) routes() *routeMux {
 	mux.HandleFunc("GET /v1/magpie/limit", s.keyLimit)
 	// the management API, for a key that may manage magpie (admin.go)
 	mux.HandleFunc(AdminPath, s.admin)
-	mux.HandleFunc("GET "+OwnMCPPath, s.ownMCPList)
+	if !edition.GatewayOnly {
+		mux.HandleFunc("GET "+OwnMCPPath, s.ownMCPList)
+	}
 	// short-lived keys, issued by a key let issue them or from loopback
 	// (issue_keys.go)
 	mux.HandleFunc("POST "+KeysPath, s.issueKey)
@@ -1459,16 +1478,18 @@ func (s *Server) routes() *routeMux {
 	// another magpie looking for it at a new address (remote_prove.go)
 	mux.HandleFunc("POST "+provider.RemoteProvePath, s.prove)
 	mux.HandleFunc("GET "+KeyPagePath, s.keyPage)
-	// DeepSeek's chat page (deepseek-ai/chat-demo), served with any of
-	// magpie's models, its search and link reading magpie's (chatpage.go)
-	mux.HandleFunc("GET "+ChatPagePath, s.chatPage)
-	mux.HandleFunc("GET "+ChatPagePath+"/{path...}", s.chatPage)
-	mux.HandleFunc("GET "+ChatPagePath+"/models", s.chatPageModels)
-	mux.HandleFunc("POST "+ChatPagePath+"/anthropic/v1/messages", s.chatMessages)
-	mux.HandleFunc("POST "+ChatPagePath+"/anthropic/v1/files", s.chatFileUpload)
-	mux.HandleFunc("DELETE "+ChatPagePath+"/anthropic/v1/files/{id}", s.chatFileDelete)
-	mux.HandleFunc("POST "+ChatPagePath+"/v1/tools/asr", s.chatASR)
-	mux.HandleFunc("POST "+ChatPagePath+"/v1/tools/tts", s.chatTTS)
+	if !edition.GatewayOnly {
+		// DeepSeek's chat page (deepseek-ai/chat-demo), served with any of
+		// magpie's models, its search and link reading magpie's (chatpage.go)
+		mux.HandleFunc("GET "+ChatPagePath, s.chatPage)
+		mux.HandleFunc("GET "+ChatPagePath+"/{path...}", s.chatPage)
+		mux.HandleFunc("GET "+ChatPagePath+"/models", s.chatPageModels)
+		mux.HandleFunc("POST "+ChatPagePath+"/anthropic/v1/messages", s.chatMessages)
+		mux.HandleFunc("POST "+ChatPagePath+"/anthropic/v1/files", s.chatFileUpload)
+		mux.HandleFunc("DELETE "+ChatPagePath+"/anthropic/v1/files/{id}", s.chatFileDelete)
+		mux.HandleFunc("POST "+ChatPagePath+"/v1/tools/asr", s.chatASR)
+		mux.HandleFunc("POST "+ChatPagePath+"/v1/tools/tts", s.chatTTS)
+	}
 	mux.HandleFunc("GET "+CAPath, s.caFile)
 	mux.HandleFunc("GET "+keyPageData, s.keyInfo)
 	// the join page, where another computer that knows the join password
@@ -1476,25 +1497,27 @@ func (s *Server) routes() *routeMux {
 	mux.HandleFunc("GET "+JoinPagePath, s.joinPage)
 	mux.HandleFunc("GET "+joinData, s.joinOpen)
 	mux.HandleFunc("POST "+joinData, s.joinKey)
-	// the Claude Code processes the Claude subscription runs, for magpie
-	// claude-code runs (loopback only)
-	mux.HandleFunc("GET "+ClaudeRunsPath, s.claudeRuns)
-	// a heap profile of this process, for magpie heap (loopback only)
-	mux.HandleFunc("GET "+HeapPath, s.heapProfile)
-	// a CPU profile of this process over some seconds, for magpie cpu
-	// (loopback only)
-	mux.HandleFunc("GET "+CPUPath, s.cpuProfile)
-	// every goroutine's stack and wait, for magpie goroutines (loopback
-	// only)
-	mux.HandleFunc("GET "+GoroutinesPath, s.goroutineDump)
-	// a restart into the version magpie update put in (loopback only)
-	mux.HandleFunc("POST "+RestartPath, s.restartToUpdate)
-	// an update another magpie using this one asks for (a full-access key)
-	mux.HandleFunc("POST "+provider.RemoteUpdatePath, s.remoteUpdate)
-	// an update another magpie pushes to this one, checked as a download
-	// from the feed is (a full-access key; update_push.go)
-	mux.HandleFunc("GET "+update.PushPath, s.pushInfo)
-	mux.HandleFunc("POST "+update.PushPath, s.takePush)
+	if !edition.GatewayOnly {
+		// the Claude Code processes the Claude subscription runs, for magpie
+		// claude-code runs (loopback only)
+		mux.HandleFunc("GET "+ClaudeRunsPath, s.claudeRuns)
+		// a heap profile of this process, for magpie heap (loopback only)
+		mux.HandleFunc("GET "+HeapPath, s.heapProfile)
+		// a CPU profile of this process over some seconds, for magpie cpu
+		// (loopback only)
+		mux.HandleFunc("GET "+CPUPath, s.cpuProfile)
+		// every goroutine's stack and wait, for magpie goroutines (loopback
+		// only)
+		mux.HandleFunc("GET "+GoroutinesPath, s.goroutineDump)
+		// a restart into the version magpie update put in (loopback only)
+		mux.HandleFunc("POST "+RestartPath, s.restartToUpdate)
+		// an update another magpie using this one asks for (a full-access key)
+		mux.HandleFunc("POST "+provider.RemoteUpdatePath, s.remoteUpdate)
+		// an update another magpie pushes to this one, checked as a download
+		// from the feed is (a full-access key; update_push.go)
+		mux.HandleFunc("GET "+update.PushPath, s.pushInfo)
+		mux.HandleFunc("POST "+update.PushPath, s.takePush)
+	}
 	mux.HandleFunc("GET /v1/magpie/omarchy", s.omarchyTheme)
 	mux.HandleFunc("OPTIONS /v1/magpie/omarchy", s.omarchyTheme)
 	mux.HandleFunc("POST /v1/chat/completions", s.handle(provider.Chat))
@@ -1542,32 +1565,34 @@ func (s *Server) routes() *routeMux {
 	for _, m := range nativeMethods {
 		mux.HandleFunc(m+" "+NativePath+"{provider}/{path...}", s.native)
 	}
-	mux.HandleFunc("POST "+claudeMCPPath+"{token}", s.subscription.mcpCall)
-	mux.HandleFunc("/mcp/{name}", s.mcpProxy)
-	mux.HandleFunc("/mcp/run/{name}", runMCP)
-	mux.HandleFunc(SearchMCPPath, s.searchMCP)
-	mux.HandleFunc(VisionMCPPath, s.visionMCP)
-	mux.HandleFunc(MemoryMCPPath, s.memoryMCP)
-	mux.HandleFunc(SessionsMCPPath, s.sessionsMCP)
-	mux.HandleFunc(SettingsMCPPath, s.settingsMCP)
-	mux.HandleFunc(MailboxMCPPath, s.mailboxMCP)
-	mux.HandleFunc(ArtifactsMCPPath, s.artifactsMCP)
-	// an artifact's page and files, in a sandbox of their own (artifacts_mcp.go)
-	mux.HandleFunc("GET "+ArtifactPagePath+"{ref}", s.artifactPage)
-	mux.HandleFunc("GET "+ArtifactPagePath+"{ref}/{path...}", s.artifactPage)
-	s.artifactAPIRoutes(mux)
-	mux.HandleFunc("GET "+artifactBlobPath+"{id}", s.artifactBlob)
-	mux.HandleFunc(ImageMCPPath, s.imageMCP)
-	mux.HandleFunc(BrowserMCPPath, s.browserMCP)
-	mux.HandleFunc("GET "+BrowserExtensionPath, s.browserExtension)
-	mux.HandleFunc("GET "+BrowserStatusPath, s.browserStatus)
-	mux.HandleFunc(ImageMCPFiles+"{name}", s.imageMCPFile)
-	mux.HandleFunc(ToolsMCPPath, s.toolsMCP)
-	mux.HandleFunc(ToolsMCPOne+"{plugin}", s.toolsMCPOne)
-	mux.HandleFunc(HubMCPPath+"{agent}", s.hubMCP)
-	mux.HandleFunc(HubMCPAll, s.hubMCP)
-	mux.HandleFunc(CodexPath+"/", s.codexBackend)
-	mux.HandleFunc("GET "+CodexCatalogPath, s.codexCatalog)
+	if !edition.GatewayOnly {
+		mux.HandleFunc("POST "+claudeMCPPath+"{token}", s.subscription.mcpCall)
+		mux.HandleFunc("/mcp/{name}", s.mcpProxy)
+		mux.HandleFunc("/mcp/run/{name}", runMCP)
+		mux.HandleFunc(SearchMCPPath, s.searchMCP)
+		mux.HandleFunc(VisionMCPPath, s.visionMCP)
+		mux.HandleFunc(MemoryMCPPath, s.memoryMCP)
+		mux.HandleFunc(SessionsMCPPath, s.sessionsMCP)
+		mux.HandleFunc(SettingsMCPPath, s.settingsMCP)
+		mux.HandleFunc(MailboxMCPPath, s.mailboxMCP)
+		mux.HandleFunc(ArtifactsMCPPath, s.artifactsMCP)
+		// an artifact's page and files, in a sandbox of their own (artifacts_mcp.go)
+		mux.HandleFunc("GET "+ArtifactPagePath+"{ref}", s.artifactPage)
+		mux.HandleFunc("GET "+ArtifactPagePath+"{ref}/{path...}", s.artifactPage)
+		s.artifactAPIRoutes(mux)
+		mux.HandleFunc("GET "+artifactBlobPath+"{id}", s.artifactBlob)
+		mux.HandleFunc(ImageMCPPath, s.imageMCP)
+		mux.HandleFunc(BrowserMCPPath, s.browserMCP)
+		mux.HandleFunc("GET "+BrowserExtensionPath, s.browserExtension)
+		mux.HandleFunc("GET "+BrowserStatusPath, s.browserStatus)
+		mux.HandleFunc(ImageMCPFiles+"{name}", s.imageMCPFile)
+		mux.HandleFunc(ToolsMCPPath, s.toolsMCP)
+		mux.HandleFunc(ToolsMCPOne+"{plugin}", s.toolsMCPOne)
+		mux.HandleFunc(HubMCPPath+"{agent}", s.hubMCP)
+		mux.HandleFunc(HubMCPAll, s.hubMCP)
+		mux.HandleFunc(CodexPath+"/", s.codexBackend)
+		mux.HandleFunc("GET "+CodexCatalogPath, s.codexCatalog)
+	}
 	mux.HandleFunc("GET /v1beta/models", s.geminiModels)
 	mux.HandleFunc("POST /v1beta/models/{call...}", s.gemini)
 	mux.HandleFunc("POST "+interactionsPath, s.interactions)
@@ -7884,6 +7909,11 @@ func (s *Server) attempt(w http.ResponseWriter, r *http.Request, from provider.P
 	// OAuth HTTP requests are content-classified as third-party traffic when
 	// they carry another agent's harness (Pi, OpenCode, and others).
 	if p.Account != nil && p.Account.Agent == "claude" {
+		// Even a stale route must never launch a local client in Lite.
+		if edition.GatewayOnly {
+			const msg = "Claude Code subscriptions are unavailable in Magpie Lite. Configure an API provider."
+			return writeError(w, from, http.StatusBadGateway, msg), msg
+		}
 		call.To = provider.Anthropic
 		// the user asked for no Claude request to leave while its way out
 		// is in a region Anthropic doesn't list (egress.Hold): it goes no

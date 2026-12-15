@@ -226,6 +226,9 @@
   window.magpie = {
     ui,
     plugin(id, setup) {
+      // These pages have no routes in the gateway edition. Don't mount
+      // them or start their observers, including in the menu bar panel.
+      if (window.bootPrefs?.gatewayOnly && ["library", "sessions", "redact"].includes(id)) return;
       if (plugins.has(id)) throw new Error(`plugin ${id} is registered twice`);
       const p = { id, config: { ...(window.bootPrefs?.pluginConfig?.[id] || {}) }, onConfig: [], disposers: [] };
       plugins.set(id, p);

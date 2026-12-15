@@ -1,5 +1,7 @@
 # Gateway routing and fallback
 
+> The [gateway-only build](gateway-only.md) retains this routing engine for configured providers. It leaves local client subscriptions, MCP and artifact serving out.
+
 The gateway is magpie's local LLM endpoint (`127.0.0.1:3425` by default). It
 serves Chat Completions, Responses, Anthropic Messages and Gemini. It finds
 the provider, key or account and model for each request. When the upstream

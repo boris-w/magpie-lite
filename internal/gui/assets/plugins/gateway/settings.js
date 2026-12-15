@@ -212,7 +212,7 @@ function corsSays(m) {
 }
 function renderCORS(s) {
   renderWebPage(); // Browser access, the section under this one
-  renderRemote(); // Another magpie, under that
+  if (!gatewayOnly) renderRemote(); // Another magpie, under that
   const box = $("#corsList");
   box.replaceChildren();
   const origins = s.corsOrigins || [];

@@ -1,5 +1,7 @@
 # Sync and backup
 
+> The [gateway-only build](gateway-only.md) leaves these services out and uses a separate local configuration folder.
+
 `internal/backup` collects magpie's portable setup into a passphrase-sealed
 bundle. `internal/davsync` keeps that bundle in a WebDAV folder, an S3 bucket,
 an Azure Blob Storage container, a Google Drive folder or a GitHub repository. It merges changes between computers; it does not

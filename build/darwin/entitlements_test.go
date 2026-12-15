@@ -58,24 +58,14 @@ func plistDict(t *testing.T, name string) map[string]string {
 	}
 }
 
-// An MCP server, agent or tool magpie starts is magpie's child, so macOS
-// asks about its Apple Events on magpie's behalf. Under the hardened
-// runtime a signed app sends them only with the apple-events entitlement
-// and an NSAppleEventsUsageDescription; without either, every event fails
-// with -1743 (errAEEventNotPermitted) and no prompt is shown (ppt-mcp
-// driving PowerPoint on v0.1.5326). yetone/magpie-releases signs
-// magpie.app with magpie.entitlements.
-func TestAppSendsAppleEvents(t *testing.T) {
-	ent := plistDict(t, "magpie.entitlements")
-	if ent["com.apple.security.automation.apple-events"] != "true" {
-		t.Errorf("magpie.entitlements: com.apple.security.automation.apple-events = %q, want true (%v)", ent["com.apple.security.automation.apple-events"], ent)
-	}
+// Lite can coexist with Magpie and does not ask to drive other apps.
+func TestLiteBundle(t *testing.T) {
 	info := plistDict(t, "Info.plist")
-	if info["CFBundleIdentifier"] != "com.yetone.magpie" {
-		t.Fatalf("Info.plist read wrong: CFBundleIdentifier = %q (%v)", info["CFBundleIdentifier"], info)
+	if info["CFBundleIdentifier"] != "io.github.boris-w.magpie-lite" || info["CFBundleDisplayName"] != "Magpie Lite" {
+		t.Fatalf("wrong Lite bundle identity: %v", info)
 	}
-	if strings.TrimSpace(info["NSAppleEventsUsageDescription"]) == "" {
-		t.Errorf("Info.plist has no NSAppleEventsUsageDescription (%v)", info)
+	if _, ok := info["NSAppleEventsUsageDescription"]; ok {
+		t.Error("the gateway should not request Apple events")
 	}
 }
 
@@ -86,7 +76,7 @@ func TestAppSendsAppleEvents(t *testing.T) {
 // have (dannisun0412, #8280).
 func TestAppSaysWhyItUsesTheLocalNetwork(t *testing.T) {
 	info := plistDict(t, "Info.plist")
-	if info["CFBundleIdentifier"] != "com.yetone.magpie" {
+	if info["CFBundleIdentifier"] != "io.github.boris-w.magpie-lite" {
 		t.Fatalf("Info.plist read wrong: CFBundleIdentifier = %q (%v)", info["CFBundleIdentifier"], info)
 	}
 	if strings.TrimSpace(info["NSLocalNetworkUsageDescription"]) == "" {
@@ -94,15 +84,8 @@ func TestAppSaysWhyItUsesTheLocalNetwork(t *testing.T) {
 	}
 }
 
-// Each entitlement was added on purpose: a new key changes what macOS
-// lets magpie, and everything it starts, do.
-func TestEntitlementsKnown(t *testing.T) {
-	known := map[string]bool{
-		"com.apple.security.automation.apple-events": true,
-	}
-	for k := range plistDict(t, "magpie.entitlements") {
-		if !known[k] {
-			t.Errorf("magpie.entitlements has %s: add it to known here, with why", k)
-		}
+func TestLiteHasNoAutomationEntitlement(t *testing.T) {
+	if ent := plistDict(t, "magpie.entitlements"); len(ent) != 0 {
+		t.Errorf("unexpected entitlements: %v", ent)
 	}
 }

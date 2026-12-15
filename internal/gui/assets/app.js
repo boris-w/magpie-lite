@@ -44,16 +44,21 @@ const remotePage = web && !/^(localhost|127(\.\d+){3}|\[::1\]|::1)$/i.test(locat
 // is on: "no-agents" (none found here) keeps Agents, which says how to
 // install one (WaiooT on X: a cloud server whose agents magpie is to take
 // over had no Agents page to start from).
-let gatewayMode = web && !!window.bootPrefs?.gateway;
+// Lite uses the same gateway pages and preferences in the native window,
+// the menu bar panel and the browser. A saved view or deep link cannot
+// open a page that the gateway does not serve.
+const gatewayOnly = !!window.bootPrefs?.gatewayOnly;
+let gatewayMode = gatewayOnly || web && !!window.bootPrefs?.gateway;
 let gatewayWhy = gatewayMode ? window.bootPrefs?.gatewayWhy || "" : "";
-const GATEWAY_HIDES = ["agents"];
-const gatewayHides = (v) => gatewayMode && gatewayWhy !== "no-agents" && GATEWAY_HIDES.includes(v);
+const GATEWAY_HIDES = gatewayOnly ? ["agents", "library", "artifacts", "sessions", "plugins", "masking"] : ["agents"];
+const gatewayHides = (v) => gatewayMode && (gatewayOnly || gatewayWhy !== "no-agents") && GATEWAY_HIDES.includes(v);
 // Plugins › Built-in (builtins.go, Lxxyx): the window's parts switched off,
 // by id. data-feature="<id>" leaves by a style while off; its tab leaves the
 // nav (navHides), a link opens Agents (show), Settings skips its rows.
 // boot.js says which before paint, applyFeatures after. data-feature-off is
 // there only while off: where a page says what went (bigbenniu).
-let featuresOff = new Set(window.bootPrefs?.featuresOff || []);
+const disabledFeatures = (ids) => new Set(gatewayOnly ? [...ids, "library", "sessions", "otel", "tools", "search", "warmups"] : ids);
+let featuresOff = disabledFeatures(window.bootPrefs?.featuresOff || []);
 const featureSel = () => [...featuresOff].map((id) => `[data-feature~="${id}"]`).join(",");
 const featureHides = (n) => { const sel = featureSel(); return !!sel && !!n?.closest(sel); };
 function featureStyle() {
@@ -2713,6 +2718,7 @@ function paintCLI(id) {
 
 let cliLoading = null;
 async function loadCLIs(again = 0) {
+  if (gatewayOnly) return;
   if (mode === "panel" || cliLoading) return;
   cliLoading = (async () => {
     let r;
@@ -2828,6 +2834,7 @@ const PM_VIAS = ["npm", "pnpm", "yarn", "bun"];
 let pluginAgents = []; // the names of the agents a suggested plugin adds, not installed
 
 async function loadInstalls() {
+  if (gatewayOnly) return;
   if (mode === "panel") return;
   // the plugins' agents come from the market, which may be fetched: the
   // commands aren't held for them
@@ -4634,7 +4641,7 @@ function updatePath(p) {
 
 // input: in use, so an update waits (inUseAt)
 let usedAt = 0, usedOpen;
-for (const k of "pointerdown keydown input wheel".split(" ")) addEventListener(k, () => {
+if (!gatewayOnly) for (const k of "pointerdown keydown input wheel".split(" ")) addEventListener(k, () => {
   const open = $("#modal")?.hidden === false, now = Date.now();
   if (now - usedAt < 2e4 && open === usedOpen) return;
   usedAt = now, usedOpen = open;
@@ -4647,6 +4654,7 @@ for (const k of "pointerdown keydown input wheel".split(" ")) addEventListener(k
 // release lights it through that).
 
 async function renderUpdateBadge() {
+  if (gatewayOnly) return;
   const b = $("#update"), label = b.querySelector("span");
   const u = await api(updatePath("update")).catch(() => null);
   if (servedAnew(u)) return;
@@ -4832,6 +4840,7 @@ function cliBehindOnce() {
 let configBlockedAsked = false;
 const configBlockedAsk = (p) => mode !== "panel" && p && import("./cfgblocked.js").then(() => window.cfgBlockedAsk(p));
 async function whatsNewOnce() {
+  if (gatewayOnly) return;
   if (whatsNewAsked || mode === "panel" || document.hidden || !$("#modal").hidden) return;
   whatsNewAsked = true;
   const w = await api(updatePath("whatsnew")).catch(() => null);
@@ -6795,7 +6804,7 @@ function renderMovable() {
   try { hid = localStorage.getItem("magpie.deprecatedHidden") || ""; } catch {}
   const ids = ps.map((p) => p.id).join(",");
   const unmoved = providers.unmoved || [], wd = providers.withdrawn || [];
-  const noSubs = !!(state?.settings?.noAccountDiscovery || prefs?.noAccountsEnv);
+  const noSubs = !gatewayOnly && !!(state?.settings?.noAccountDiscovery || prefs?.noAccountsEnv);
   // the line moving Antigravity's accounts to agy is in agymove.js,
   // imported when there are any (@tongzhenbao on X); while it is drawn it
   // says what the withdrawn plugin's line would, with the Move itself
@@ -7357,7 +7366,8 @@ function renderAdd() {
   // they show in the title bar (addToolsFloat), the same nodes, so the
   // search keeps its words and the focus
   const tools = el("span", "add-tools");
-  tools.append(q, c, imp);
+  tools.append(q, c);
+  if (!gatewayOnly) tools.append(imp);
   head.append(tools);
   if (providers.providers.length) {
     const x = el("button", "text", t("Close"));
@@ -7386,8 +7396,8 @@ function renderAdd() {
     // a deprecated one whose plugin is installed is that plugin's row alone
     // (ARNO on Discord: Qoder CN twice), and one with no account isn't
     const named = (x) => !f || x.name.toLowerCase().includes(f) || x.agent.includes(f) || "subscription".includes(f);
-    const subs = SUBS.filter((x) => !(replacedSub(x.agent) || unusedSub(x.agent)) || signing?.agent === x.agent).map((x) => subOf(x.agent)).filter(named);
-    const inPlugins = f && SUBS.some((x) => unusedSub(x.agent) && signing?.agent !== x.agent && named(subOf(x.agent)));
+    const subs = gatewayOnly ? [] : SUBS.filter((x) => !(replacedSub(x.agent) || unusedSub(x.agent)) || signing?.agent === x.agent).map((x) => subOf(x.agent)).filter(named);
+    const inPlugins = !gatewayOnly && f && SUBS.some((x) => unusedSub(x.agent) && signing?.agent !== x.agent && named(subOf(x.agent)));
     // partners pay to be listed first, under a heading that says so; who
     // they are comes from usemagpie.ai (internal/provider/partners.go), and
     // each may name the languages it is shown in
@@ -7422,11 +7432,11 @@ function renderAdd() {
       any = true;
       const grid = section("Subscriptions", "sign in, no key");
       for (const x of subs) grid.append(subTile(x));
-      if (!f || inPlugins) grid.append(morePluginsTile(f));
+      if (!gatewayOnly && (!f || inPlugins)) grid.append(morePluginsTile(f));
       const w = subs.find((x) => signing?.agent === x.agent);
       if (w) tiles.append(renderSigning(w));
     }
-    const plugged = pluginSubs().filter((x) => !(movedSub(x.agent) && SUBS.some((y) => y.agent === x.agent))).filter((x) => !f || x.name.toLowerCase().includes(f) || x.agent.includes(f) || "plugin".includes(f));
+    const plugged = gatewayOnly ? [] : pluginSubs().filter((x) => !(movedSub(x.agent) && SUBS.some((y) => y.agent === x.agent))).filter((x) => !f || x.name.toLowerCase().includes(f) || x.agent.includes(f) || "plugin".includes(f));
     if (plugged.length) {
       any = true;
       const grid = section("From plugins", "signed in by an OpenCode plugin or a pi package");
@@ -7478,7 +7488,8 @@ function renderAdd() {
       b.onclick = c.onclick;
       const pl = el("button", "link", t("look for a plugin"));
       pl.onclick = () => openPlugins(presetQuery.trim());
-      none.append(b, t(", or "), pl);
+      none.append(b);
+      if (!gatewayOnly) none.append(t(", or "), pl);
       tiles.append(none);
     }
   };
@@ -7865,27 +7876,6 @@ function confirmAction(title, message, action) {
       cancel.focus(NO_SCROLL);
     });
   });
-}
-// Settings › Uninstall magpie: the agents and the service first, each
-// failure said and nothing more removed; then magpie quits and its files go
-// once it has (uninstall.go).
-async function uninstallMagpie(btn) {
-  if (!(await confirmAction(t("Uninstall magpie?"), t("Every agent is disconnected and gets back what it had before magpie; what you changed by hand since stays. magpie's background service, opening at login and shortcuts are removed, and once it quits, its providers, keys, settings and usage are deleted. The app itself stays where it is: delete it to finish."), t("Uninstall")))) return;
-  btn.disabled = true;
-  try {
-    const r = await api("uninstall", {});
-    if (r.failed) {
-      const left = r.says.filter((l) => l.startsWith("!")).map((l) => l.slice(2)).join("; ");
-      if (await confirmAction(t("Some of magpie couldn't be taken off"), t("Nothing else was removed, and magpie keeps running. What is left: {left}", { left }), t("Try again"))) return uninstallMagpie(btn);
-      return;
-    }
-    if (r.codexApp && !(await confirmAction(t("Open the Codex app again"), t("The Codex app is still on the settings it read before: quit it and open it again. magpie quits now, and its files are deleted once it has."), t("Quit magpie")))) return;
-    await api("uninstall/finish", {});
-  } catch (e) {
-    statusTErr(e);
-  } finally {
-    if (btn.isConnected) btn.disabled = false;
-  }
 }
 function confirmRemoval(name, consequence = "This removes the selected item. Continue?") {
   return confirmAction(t("Remove {name}?", { name }), t(consequence), t("Remove"));
@@ -10292,7 +10282,7 @@ function drawEditor(p, presetID) {
   // nothing until changed, for magpie to turn on with a key that may use
   // all of that magpie, the user's own hub (library.AddedRemote,
   // starballl on X); connecting agents starts off
-  if ((p?.preset || pr?.id) === "remote-magpie" && !p?.account) {
+  if (!gatewayOnly && (p?.preset || pr?.id) === "remote-magpie" && !p?.account) {
     // KoiLx0 on X: its skills and prompts; an agent connected there,
     // installed here, connected here too, one disconnected here stays so
     // (agent.SetConnectAgents)
@@ -11062,6 +11052,7 @@ function fetchImportIcon(p, head, ed) {
 // Scan off the loading path, at most once a minute; an import forces one,
 // and an older response can't bring the hint back.
 async function discoverLocalProviders(force = false) {
+  if (gatewayOnly) return;
   if (mode !== "window" || view !== "providers" || providers?.fileError) return;
   if (!force && (discoveryPending || Date.now() - discoveryAt < 60000)) return;
   const run = ++discoveryRun;
@@ -17354,14 +17345,16 @@ if (mode === "panel") {
   // Escape closes them in profileEscape, and the name field's is its own
   addEventListener("resize", placeProfiles);
 }
-let panelTab = "agents";
-try { panelTab = localStorage.getItem("magpie.panelTab") || "agents"; } catch {}
+const firstPanelTab = gatewayOnly ? "stats" : "agents";
+let panelTab = firstPanelTab;
+try { panelTab = localStorage.getItem("magpie.panelTab") || firstPanelTab; } catch {}
 function setPanelTab(tab) {
   const tabs = $("#ptabs");
   // no usage to show, no tab for it (nor for profiles: they open from the
   // foot), nor for a page a built-in plugin switched off (Routing)
   const b = tabs.querySelector(`[data-ptab="${tab}"]`);
-  if (!b || b.hidden || featureHides(b)) tab = "agents";
+  if (gatewayOnly) tabs.querySelector('[data-ptab="agents"]').hidden = true;
+  if (!b || b.hidden || featureHides(b)) tab = firstPanelTab;
   closeProfiles();
   if (tab !== "usage") panelPeek = "";
   panelTab = tab;
@@ -19938,6 +19931,7 @@ function tabKeys(tabs, sel) {
 // remembered; a part with no row here has none. A click leaves the page
 // where it is; picked in the sidebar, a part opens at its top (navSubs).
 const SET_TABS = ["general", "usage", "network", "models", "privacy", "otel", "sync", "plugins", "about"];
+const gatewaySkipsTab = (id) => gatewayOnly && ["sync", "plugins", "otel"].includes(id);
 let setTab = "general";
 try { const k = localStorage.getItem("magpie.settingsTab"); if (SET_TABS.includes(k)) setTab = k; } catch {}
 let setShown = setTab; // the part shown: the one picked, or the first there
@@ -19957,7 +19951,7 @@ function setSetTab(tab, remember) {
     try { localStorage.setItem("magpie.settingsTab", tab); } catch {}
   }
   // Plugins is there while a plugin's panel is (magpie.panels' settings)
-  for (const id of SET_TABS) $("#setTab-" + id).hidden = featureHides($("#setTab-" + id)) || !partShows($("#setPage-" + id))
+  for (const id of SET_TABS) $("#setTab-" + id).hidden = gatewaySkipsTab(id) || featureHides($("#setTab-" + id)) || !partShows($("#setPage-" + id))
     || (id === "plugins" && !$("#setPage-plugins .plugin-panel"));
   if (!SET_TABS.includes(tab) || $("#setTab-" + tab).hidden) tab = SET_TABS.find((id) => !$("#setTab-" + id).hidden) || "general";
   for (const id of SET_TABS) {
@@ -19969,7 +19963,7 @@ function setSetTab(tab, remember) {
   }
   setShown = tab;
   // each agent's row is read only where it is shown
-  if (view === "settings" && tab === "privacy" && !setQuery) loadSessionReads();
+  if (!gatewayOnly && view === "settings" && tab === "privacy" && !setQuery) loadSessionReads();
   if (view === "settings" && tab === "about" && !setQuery) modDraw("loadRam", () => import("./ramuse.js"), () => loadRam());
   $("#setTabs").setAttribute("aria-label", t("Settings"));
   $("#setQ").setAttribute("aria-label", t("Find a setting"));
@@ -20065,8 +20059,8 @@ function renderSettings() {
   modDraw("drawLook", () => import("./appearance.js"), () => drawLook(s, keep));
   renderLangPick(s, keep);
   // magpie web's gateway mode switch, drawn by gatewaymodepref.js
-  $("#gatewayModeRow").hidden = !web;
-  if (web) modDraw("renderGatewayMode", () => import("./gatewaymodepref.js"), () => renderGatewayMode(s));
+  $("#gatewayModeRow").hidden = !web || gatewayOnly;
+  if (web && !gatewayOnly) modDraw("renderGatewayMode", () => import("./gatewaymodepref.js"), () => renderGatewayMode(s));
   // Network and sharing's Advanced: what this magpie is called
   modDraw("instanceName", () => import("./instancename.js"), () => instanceName(s, keep));
   modDraw("renderNavPages", () => import("./navpages.js"), () => renderNavPages());
@@ -20110,7 +20104,7 @@ function renderSettings() {
   $("#wslAgentsRow").hidden = !s.wsl;
   $("#wslAgentsSegs").replaceChildren(segs([["off", t("Off")], ["on", t("On")]], s.noWSLAgents ? "off" : "on",
     (v) => savePrefs({ ...keep, noWSLAgents: v === "off" })));
-  renderSessionTerminal(s, keep);
+  if (!gatewayOnly) renderSessionTerminal(s, keep);
   // Omarchy's Bar icon row, drawn by baricon.js on Omarchy alone
   if (window.bootPrefs?.omarchy) modDraw("renderBarIcon", () => import("./baricon.js"), () => renderBarIcon());
   // what it does in its tooltip (#2120), and where the Mac lists it
@@ -20162,22 +20156,22 @@ function renderSettings() {
     list.append(...checkinAtRow(s, s[on]), ...checkinAccountRows(s, id === "wb" ? "" : id), ...checkinNowRow(s, id === "wb" ? "" : id));
   }
   // and the plugins that check in themselves, a group each
-  modDraw("renderPluginCheckins", () => import("./plugincheckins.js"), () => renderPluginCheckins(s));
+  if (!gatewayOnly) modDraw("renderPluginCheckins", () => import("./plugincheckins.js"), () => renderPluginCheckins(s));
   renderTrayUsage(s, keep);
   renderProxy(s, keep);
   modDraw("renderSavedProxies", () => import("./proxies.js"), () => renderSavedProxies(s));
-  modDraw("renderGitHubToken", () => import("./githubtoken.js"), () => renderGitHubToken(s));
+  if (!gatewayOnly) modDraw("renderGitHubToken", () => import("./githubtoken.js"), () => renderGitHubToken(s));
   modDraw("renderImages", () => import("./visionpref.js"), () => renderImages(s, keep));
-  renderSearch(s, keep);
+  if (!gatewayOnly) renderSearch(s, keep);
   modDraw("pipeCheckFill", () => import("./pipecheck.js"), () => pipeCheckFill());
   renderReplies(s, keep);
   modDraw("renderDisabledModels", () => import("./disabledmodels.js"), () => renderDisabledModels(s));
   modDraw("translateFill", () => import("./translatemodel.js"), () => translateFill($("#modelsMoreList"), s, keep));
   renderRedact(s, keep);
-  modDraw("renderDiscovery", () => import("./accountdiscovery.js"), () => renderDiscovery(s, keep));
-  renderSessionReads(s);
+  if (!gatewayOnly) modDraw("renderDiscovery", () => import("./accountdiscovery.js"), () => renderDiscovery(s, keep));
+  if (!gatewayOnly) renderSessionReads(s);
   renderGatewayKeep(s, keep);
-  renderOTel(s, keep);
+  if (!gatewayOnly) renderOTel(s, keep);
   renderPort(s);
   renderBareIds(s);
   renderLAN(s);
@@ -20185,7 +20179,7 @@ function renderSettings() {
   renderMTLS(s);
   renderHTTPS(s);
   renderCORS(s);
-  renderSync();
+  if (!gatewayOnly) renderSync();
 
   const about = $("#about");
   about.replaceChildren();
@@ -20201,63 +20195,7 @@ function renderSettings() {
     about.append(r);
     return r;
   };
-  renderUpdate(row(t("Version"), "", s.version));
-  // what changed in this version, and in one waiting; a build from source
-  // has no notes
-  if (/^v?\d+\.\d+\.\d+$/.test(s.version || "")) {
-    const notes = el("button", "text", t("Open"));
-    notes.onclick = () => openWhatsNew(notes);
-    row(t("What's new"), t("The release notes since the last update"), "", notes).classList.add("whatsnew-row");
-    // when they open by themselves (humorce on Discord), drawn by
-    // whatsnew.js so it weighs nothing on the core
-    const pick = el("button", "sess-pick pref-pick");
-    menuOpener(pick);
-    row(t("When to show what's new"), "", "", pick).classList.add("whatsnew-auto-row");
-    modDraw("wnWhenPick", notesJS, () => pick.isConnected && wnWhenPick(pick, s, keep), statusErr);
-  }
-  // the header's Update pill, kept away for good or for one version; the
-  // version row above still says what is out and offers it
-  const pill = row(t("Update button"), t("Shows in the header when a newer magpie is out"),
-    "", segs([["off", t("Off")], ["on", t("On")]], s.noUpdatePill ? "off" : "on", (v) => savePrefs({ ...keep, noUpdatePill: v === "off" }).then(renderUpdateBadge)));
-  pill.classList.add("update-pill-row");
-  // hidden by its × for 3 days: updatesource.js's pillQuiet says so
-  // whether magpie asks for a newer version by itself, and how often;
-  // off, only the version row's Check asks (#472)
-  row(t("Automatic updates"), t("Checks for a newer magpie by itself"),
-    "", segsOO(!s.noAutoUpdate, (v) => savePrefs({ ...keep, noAutoUpdate: !v }))).classList.add("update-auto-row");
-  // kept in place while off, dimmed, its height the same (a row or a line
-  // taken away would shorten the page under the click), for when they are
-  // turned on again
-  row(t("Update check interval"), s.noAutoUpdate ? t("While automatic updates are on") : t("How often magpie looks for a newer version"), "",
-    segs(UPDATE_EVERY.map((m) => [m, m < 60 ? t("{n} min", { n: m }) : t("{n} h", { n: m / 60 })]), s.updateEvery || 360,
-      (updateEvery) => savePrefs({ ...keep, updateEvery }))).classList.add("update-every-row", ...(s.noAutoUpdate ? ["off"] : []));
-  // which versions an update offers (ssharpcc on X): every one as it comes
-  // out; Daily, one a day that passed its tests (fishmagic80 on X); or
-  // Stable, one a week; urgent ones at once on both, chosen by the update
-  // feed. It holds for the version row's Check too, so it stays lit with
-  // automatic updates off.
-  const uc = ["stable", "daily"].includes(s.updateChannel) ? s.updateChannel : "every";
-  // pointed at, each channel says its own words (coldin04 on X)
-  const ucSay = [t("Every version as soon as it is out"), t("One version a day, the newest that passed its tests, and urgent fixes at once. What's new lists every change since yours"), t("One version a week, out for three days first, and urgent fixes at once. What's new lists every change since yours")];
-  row(t("Update channel"), ucSay[{ daily: 1, stable: 2 }[uc] | 0], "",
-    segsSay(segs([["every", t("Every version")], ["daily", t("Daily")], ["stable", t("Stable")]], uc,
-      (v) => savePrefs({ ...keep, updateChannel: v === "every" ? "" : v })), ucSay)).classList.add("update-channel-row");
-  // whether a newer version found is downloaded at once, or only said to
-  // be out and downloaded on a click (#2296): a metered network or a
-  // proxy billed by traffic. It holds for the version row's Check too.
-  const dlSay = [t("Off: a newer version is only shown, with its size; it downloads when you click Download update. For metered networks and proxies billed by traffic"), t("Downloads a newer version by itself, at most once a day, and an urgent fix at once. Turn off on a metered network or a proxy billed by traffic")];
-  row(t("Download updates automatically"), dlSay[+!s.noAutoDownload], "",
-    segsSay(segsOO(!s.noAutoDownload, (v) => savePrefs({ ...keep, noAutoDownload: !v })), dlSay)).classList.add("update-download-row");
-  row(t("Restart automatically"), s.noAutoUpdate ? t("While automatic updates are on") : t("Once an update is downloaded, restarts into it without cutting off an agent's request"), "",
-    segsOO(s.autoRestart, (v) => savePrefs({ ...keep, autoRestart: v }))).classList.add("update-restart-row", ...(s.noAutoUpdate ? ["off"] : []));
-  const mr = row(t("Download source"), "", "");
-  // beside Download source, both where an update comes from (WeltAn_X on X)
-  const src = el("button", "sess-pick pref-pick");
-  Object.assign(src, { type: "button", id: "updateSourcePick" });
-  menuOpener(src);
-  row(t("Update source"), "", "", src).id = "updateSourceRow";
-  // and, in a container, the update webhook under Advanced (updatehook.js)
-  modDraw("renderUpdateMirror", () => import("./updatesource.js"), () => src.isConnected && (renderUpdateMirror(mr, s), updateSourcePick(s, keep), pillQuiet(pill, s), hookFold(about, s)), statusErr);
+  row(t("Version"), "", "Magpie Lite " + s.version);
   const open = el("button", "text", t("Open"));
   open.onclick = () => api("settings/reveal", {}).catch(statusErr);
   // portable (a data folder beside magpie, #508): everything is in there
@@ -20271,13 +20209,15 @@ function renderSettings() {
   // what magpie holds in memory and where (ramuse.js), shown once read
   Object.assign(row(t("Memory in use"), "", ""), { id: "ramRow", hidden: true });
   modDraw("drawRam", () => import("./ramuse.js"), () => drawRam());
-  const cli = row(t("Command line"), t("Checking your shells…"), "");
-  modDraw("renderCLI", () => import("./clirow.js"), () => renderCLI(cli));
+  if (!gatewayOnly) {
+    const cli = row(t("Command line"), t("Checking your shells…"), "");
+    modDraw("renderCLI", () => import("./clirow.js"), () => renderCLI(cli));
+  }
   // served to other machines (magpie web), the one they reach (noahhrreion)
   const gw = web && s.publicURL || s.gateway;
   row(t("Gateway URL"), t("the address every agent is pointed at"), gw, copyBtn(gw, t("Gateway URL")));
   // Claude Code elsewhere (Docker): the host runs this curl
-  if (web) {
+  if (web && !gatewayOnly) {
     const cmd = "curl -fsS -m 1 -H 'Authorization: Bearer <gateway key>' --data-binary @- " + gw + "/v1/magpie/statusline || true";
     row(t("Status line on another computer"), t("statusLine's command in Claude Code's settings.json there; a read-only gateway key is enough"), cmd, copyBtn(cmd, t("Command"))).id = "statuslineRemoteRow";
   }
@@ -20287,44 +20227,21 @@ function renderSettings() {
     row(who, t("MAGPIE_PUBLIC_URL: where other computers reach the gateway, with a gateway key"), s.publicURL, copyBtn(s.publicURL, who)).id = "publicURLRow";
   }
   const site = el("button", "text", t("Open"));
-  site.onclick = () => api("open", { url: "https://usemagpie.ai" }).catch(() => {});
-  row(t("Website"), t("downloads, docs and what's new"), "usemagpie.ai", site);
+  const website = gatewayOnly ? "github.com/boris-w/magpie-lite" : "usemagpie.ai";
+  site.onclick = () => api("open", { url: "https://" + website }).catch(() => {});
+  row(t("Website"), t("downloads, docs and what's new"), website, site);
   const lic = el("button", "text", t("View"));
   lic.onclick = showNotices;
   row(t("Open-source licenses"), t("the notices of the code and data magpie is built with"), "", lic);
-  const join = el("button", "discord");
-  join.innerHTML = DISCORD_SVG;
-  join.append(el("span", "", t("Join Discord")));
-  join.title = "discord.gg/vGSnD3ZKQF";
-  join.onclick = () => api("open", { url: "https://discord.gg/vGSnD3ZKQF" }).catch(() => {});
-  // issues and the code are on GitHub, for those who'd rather not use Discord
-  const repo = el("button", "github");
-  repo.innerHTML = GITHUB_SVG;
-  repo.append(el("span", "", "GitHub"));
-  repo.title = "github.com/yetone/magpie";
-  repo.onclick = () => api("open", { url: "https://github.com/yetone/magpie" }).catch(() => {});
-  row(t("Community"), t("questions, ideas and feedback, on Discord or GitHub"), "", join, repo);
-  // the facts that help a fix, copied (never put in the link), then the
-  // feedback post on X, to reply to there (River_WLan on X)
-  const report = el("button", "text", t("Open"));
-  report.onclick = async () => {
-    const f = await fetch("api/feedback?surface=" + (web ? "browser" : "app")).then((r) => r.ok ? r.json() : null).catch(() => null);
-    if (!f) return status(t("Couldn't read the details to copy"), "err");
-    await copy(f.text, "", report, t("Details copied. Paste them in your reply"));
-    api("open", { url: f.url }).catch(statusErr);
-  };
-  row(t("Report a problem"), "", "", report);
-  // magpie uninstall, from the app (Jevik_AI on X deleted magpie's folders
-  // by hand and Codex kept pointing at a gateway that was gone). Never in a
-  // browser: magpie web would be taken off the computer serving the page.
-  if (!web) {
-    const go = el("button", "text danger", t("Uninstall…"));
-    go.onclick = () => uninstallMagpie(go);
-    row(t("Uninstall magpie"), t("Disconnects every agent, putting back what each had, then removes magpie's service and files"), "", go).id = "uninstallRow";
-    if (mode === "window" && params.has("uninstall")) params.delete("uninstall"), uninstallMagpie(go);
+  if (gatewayOnly) {
+    for (const id of ["searchList", "sessionReadsList", "githubList", "discoveryList", "signInOpenList"]) {
+      const list = $("#" + id);
+      list.previousElementSibling.hidden = list.hidden = true;
+    }
+    for (const id of ["loginRow", "quitAskRow", "restoreQuitRow", "wslAgentsRow", "guideBackRow", "pluginProxyRow", "syncProxyRow", "updateProxyRow"]) {
+      $("#" + id).hidden = true;
+    }
   }
-  // gateway mode leaves out what is written into this computer's agents'
-  // files, and the alerts its desktop would show
   for (const r of [$("#plainNamesSegs").parentElement, $("#alertHead"), $("#alertList")]) r.hidden = gatewayMode;
   // the parts' tabs, one gone whose rows are all hidden here
   setSetTab(setTab);
@@ -21099,7 +21016,7 @@ function renderAgentPrefLinks() {
   homeAgentPrefRows();
   // Long conversations stays in Settings with no agent here to hold it (Linka)
   const loose = $("#fullContextRow");
-  if (!state.agents.some((a) => agentPrefsOf(a)?.includes(loose.id))) box.before(loose);
+  if (!gatewayOnly && !state.agents.some((a) => agentPrefsOf(a)?.includes(loose.id))) box.before(loose);
   else if (loose.parentElement === box.parentElement) $("#agentPrefRows").append(loose);
   for (const r of agentPrefRowEls) {
     const agents = state.agents.filter((a) => agentPrefsOf(a)?.includes(r.id) && !a.id.includes("@wsl:"));
@@ -21466,6 +21383,7 @@ function renderRedact(s, keep) {
   // gateway mode off unless turned on here (TuChuan9527 on X)
   rowIn(share, t("Show request content"), t("What the last requests said, on the Routing and Gateway pages, kept in memory only. Off, magpie keeps none of it"),
     onOff(!s.requestTextHidden, (on) => savePrefs({ ...keep, hideRequestText: !on, showRequestText: on }))).id = "hideRequestTextRow";
+  if (gatewayOnly) return;
   rowIn(share, t("Turn off telemetry for all agents"), t("Over each agent's own Telemetry switch, an agent found later too"),
     onOff(s.agentTelemetryOff, (off) => writingPrefs(api("settings/agent-telemetry", { off })).then((ns) => {
       prefs = state.settings = ns;
@@ -22530,6 +22448,7 @@ if (mode === "window") for (const b of $("#nav").querySelectorAll("button[data-v
 }
 // gateway mode's pages' tabs; the page open, one of them, gives way to Providers
 function setGatewayMode(on, why) {
+  if (gatewayOnly) on = true;
   gatewayMode = on;
   gatewayWhy = on ? why || "" : "";
   document.body.classList.toggle("gateway-mode", on);
@@ -22559,7 +22478,7 @@ function navHides() {
 function applyFeatures(list) {
   if (!Array.isArray(list)) return;
   for (const f of list) if (f.schema) magpie.configure(f.id, f.config);
-  const off = new Set(list.filter((f) => !f.on).map((f) => f.id));
+  const off = disabledFeatures(list.filter((f) => !f.on).map((f) => f.id));
   if (off.size === featuresOff.size && [...off].every((id) => featuresOff.has(id))) return;
   featuresOff = off;
   featureStyle();
@@ -23405,7 +23324,10 @@ if (mode === "window") {
   let queued = false;
   const again = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; navSubs(); }); };
   const mo = new MutationObserver(() => { again(); if (document.body.classList.contains("side-nav")) tools(); });
-  for (const v of Object.keys(NAV_SUBS)) mo.observe($("#view-" + v), { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
+  for (const v of Object.keys(NAV_SUBS)) {
+    const page = $("#view-" + v);
+    if (page) mo.observe(page, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden"] });
+  }
   // a page whose head is only its tools (Library, Plugins, Settings) has them
   // in the title bar beside the sidebar (app.css): between where the reader
   // is and the window's own buttons, so no row of its own stands empty
@@ -23543,13 +23465,13 @@ setInterval(async () => {
   new MutationObserver(later).observe(head, { childList: true, subtree: true, characterData: true });
 }
 window.addEventListener("focus", () => loadBack());
-setInterval(renderUpdateBadge, 15 * 60 * 1000); // a window left open still hears of a new version
+if (!gatewayOnly) setInterval(renderUpdateBadge, 15 * 60 * 1000); // a window left open still hears of a new version
 // a browser's page on screen hears of it within a minute (servedAnew)
-if (web) setInterval(() => { if (!document.hidden) renderUpdateBadge(); }, 60e3);
+if (web && !gatewayOnly) setInterval(() => { if (!document.hidden) renderUpdateBadge(); }, 60e3);
 // the dot on Plugins, for an update or a new plugin partner (plugindot.js,
 // out of the core); navSubs reads pluginUpdates
 var pluginUpdates = 0;
-import("./plugindot.js").catch(() => {});
+if (!gatewayOnly) import("./plugindot.js").catch(() => {});
 // ---------- hiding accounts, for a screenshot to share ----------
 // While on, each account on the page (an address, or a name: a nickname,
 // a phone, a plugin's id, #568) in a row, sentence or tooltip is swapped for

@@ -51,7 +51,7 @@ window.translateFill = function (box, s, keep) {
   // auto-review model from this one (codexcat's list), so this fold holds the
   // row then (devjia on Discord); Codex's sheet takes it back by id
   const review = document.getElementById("codexAutoReviewRow");
-  if (gatewayMode) box.append(review);
+  if (gatewayMode && !gatewayOnly) box.append(review);
   else if (review.parentElement === box) document.getElementById("agentPrefRows").append(review);
 };
 

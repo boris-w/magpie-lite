@@ -13,16 +13,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/zipzstd"
 )
 
-// The packed UI must be the tree's: every file, byte for byte, and no other.
-// Run after `go run ./build/assetpack internal/gui/assets internal/gui/assets.zip`.
+// The packed UI must be the tree's: every included file, byte for byte, and no other.
+// Run after `make assets-pack`.
 func TestPackedAssetsAreTheTree(t *testing.T) {
 	tree := os.DirFS("assets")
 	var want []string
 	fs.WalkDir(tree, ".", func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() {
+		if err == nil && d.Type().IsRegular() && !edition.OmitAsset(p) {
 			want = append(want, p)
 		}
 		return nil
@@ -54,7 +55,7 @@ func TestPackedAssetsAreTheTree(t *testing.T) {
 	}
 }
 
-// The page is served as the tree's was: index at /, a range of a video, 404.
+// The page is served as the tree's was: index at /, a byte range, 404.
 func TestPackedAssetsServe(t *testing.T) {
 	h := http.FileServer(http.FS(staticFS()))
 	get := func(path, rng string) *httptest.ResponseRecorder {
@@ -70,10 +71,20 @@ func TestPackedAssetsServe(t *testing.T) {
 	if w := get("/", ""); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), idx) {
 		t.Fatalf("/ gave %d, %d bytes (index.html is %d)", w.Code, w.Body.Len(), len(idx))
 	}
-	webm, _ := os.ReadFile("assets/plugins/redact/xq_light.webm")
-	w := get("/plugins/redact/xq_light.webm", "bytes=100-199")
-	if w.Code != 206 || !bytes.Equal(w.Body.Bytes(), webm[100:200]) {
-		t.Fatalf("range of the video gave %d, %d bytes", w.Code, w.Body.Len())
+	name := "plugins/redact/xq_light.webm"
+	if edition.OmitAsset(name) {
+		if w := get("/"+name, ""); w.Code != http.StatusNotFound {
+			t.Fatalf("omitted video gave %d", w.Code)
+		}
+		name = "icons/apple-touch-icon.png"
+	}
+	data, err := os.ReadFile("assets/" + name)
+	if err != nil || len(data) < 200 {
+		t.Fatalf("reading %s: %d bytes, %v", name, len(data), err)
+	}
+	w := get("/"+name, "bytes=100-199")
+	if w.Code != 206 || !bytes.Equal(w.Body.Bytes(), data[100:200]) {
+		t.Fatalf("range of %s gave %d, %d bytes", name, w.Code, w.Body.Len())
 	}
 	if w := get("/nope.js", ""); w.Code != 404 {
 		t.Fatalf("a missing file gave %d", w.Code)

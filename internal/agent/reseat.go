@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -93,6 +94,9 @@ func picks() []pick {
 // told so, kept a removed provider's editor open and listed, and a second
 // Remove said there was no such provider.
 func Reseat(change func() error) ([]Move, error) {
+	if edition.GatewayOnly {
+		return nil, change()
+	}
 	before := picks()
 	if err := change(); err != nil {
 		return nil, err

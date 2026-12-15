@@ -53,6 +53,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/yetone/magpie/internal/edition"
 )
 
 const (
@@ -213,17 +215,26 @@ func sameAny(dir string, dirs []string) bool {
 	return false
 }
 
+// A separate root keeps an installed Magpie's provider files, settings
+// and caches untouched. Portable installations still use their own data/.
+func folderName() string {
+	if edition.GatewayOnly {
+		return "magpie-lite"
+	}
+	return "magpie"
+}
+
 // installed is the folder an installed magpie keeps its files in, or ""
 // with no home folder.
 func installed() string {
 	if x := os.Getenv("XDG_CONFIG_HOME"); rooted(x) {
-		return filepath.Join(x, "magpie")
+		return filepath.Join(x, folderName())
 	}
 	h, err := Home()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(h, ".config", "magpie")
+	return filepath.Join(h, ".config", folderName())
 }
 
 // Beside is the folder a portable magpie run from exe keeps its data folder
@@ -269,9 +280,9 @@ func Config() string {
 		return p
 	}
 	if x := os.Getenv("XDG_CONFIG_HOME"); rooted(x) {
-		return Join(x, "magpie")
+		return Join(x, folderName())
 	}
-	return Join(Join(mustHome(), ".config"), "magpie")
+	return Join(Join(mustHome(), ".config"), folderName())
 }
 
 // Redirected is the folder magpie keeps its files in when it is opened
@@ -288,7 +299,7 @@ func Redirected() string {
 	if err != nil {
 		return ""
 	}
-	if def := filepath.Join(h, ".config", "magpie"); filepath.Clean(def) != filepath.Clean(Config()) {
+	if def := filepath.Join(h, ".config", folderName()); filepath.Clean(def) != filepath.Clean(Config()) {
 		return def
 	}
 	return ""
@@ -301,9 +312,9 @@ func Cache() string {
 		return Join(p, "cache")
 	}
 	if x := os.Getenv("XDG_CACHE_HOME"); rooted(x) {
-		return Join(x, "magpie")
+		return Join(x, folderName())
 	}
-	return Join(Join(mustHome(), ".cache"), "magpie")
+	return Join(Join(mustHome(), ".cache"), folderName())
 }
 
 // Logs is the folder the desktop app writes its log in, where each system
@@ -323,18 +334,18 @@ func logsOn(goos string) string {
 	}
 	switch goos {
 	case "darwin":
-		return filepath.Join(mustHome(), "Library", "Logs", "magpie")
+		return filepath.Join(mustHome(), "Library", "Logs", folderName())
 	case "windows":
 		local := os.Getenv("LOCALAPPDATA")
 		if !rooted(local) {
 			local = filepath.Join(mustHome(), "AppData", "Local")
 		}
-		return filepath.Join(local, "magpie", "logs")
+		return filepath.Join(local, folderName(), "logs")
 	}
 	if x := os.Getenv("XDG_STATE_HOME"); rooted(x) {
-		return filepath.Join(x, "magpie")
+		return filepath.Join(x, folderName())
 	}
-	return filepath.Join(mustHome(), ".local", "state", "magpie")
+	return filepath.Join(mustHome(), ".local", "state", folderName())
 }
 
 // WebView is the folder the Windows webview (WebView2) keeps its profile
@@ -351,6 +362,9 @@ func WebView() string {
 	}
 	if runtime.GOOS != "windows" {
 		return ""
+	}
+	if edition.GatewayOnly {
+		return filepath.Join(Cache(), "webview2")
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -387,5 +401,5 @@ func SystemCache() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(d, "magpie"), nil
+	return filepath.Join(d, folderName()), nil
 }

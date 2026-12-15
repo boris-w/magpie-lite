@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -122,6 +123,9 @@ func relisted(id, listed string, save func() error) ([]string, error) {
 // spelled as the agent spells it. What the agents are on is read before
 // rename: the pickers' options name the model by the ref it has then.
 func renameRefs(renamed func(ref string) (string, bool), rename func() error) ([]string, error) {
+	if edition.GatewayOnly {
+		return nil, rename()
+	}
 	type move struct {
 		a        *Agent
 		key, val string

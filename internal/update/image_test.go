@@ -19,15 +19,18 @@ func TestImageIsTheReleasesOwnTag(t *testing.T) {
 			t.Errorf("Image(%q) = %q, want %q", in, got, want)
 		}
 	}
-	// docker.yml tags a release's image with its version, "v" taken off
-	y, err := os.ReadFile("../../.github/workflows/docker.yml")
+}
+
+// The Lite build has no upstream release workflow and no MCP runtimes.
+func TestLiteImageBuild(t *testing.T) {
+	b, err := os.ReadFile("../../Dockerfile")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`V="\$\{GITHUB_REF_NAME#v\}"`).Match(y) || !regexp.MustCompile(`TAGS=\(-t "\$IMAGE:\$V"\)`).Match(y) {
-		t.Error("docker.yml no longer tags each release's image with its version; Image names a tag that isn't written")
+	if !regexp.MustCompile(`go build -tags [^\s]*gatewayonly`).Match(b) {
+		t.Error("the image needs the gateway-only binary")
 	}
-	if !regexp.MustCompile(`IMAGE: ghcr\.io/\$\{\{ github\.repository_owner \}\}/magpie`).Match(y) || ImageRepo != "ghcr.io/yetone/magpie" {
-		t.Error("the image docker.yml pushes isn't ImageRepo")
+	if regexp.MustCompile(`(?m)^FROM (node:|ghcr.io/astral-sh/uv:)`).Match(b) {
+		t.Error("unused tool runtimes in the gateway image")
 	}
 }

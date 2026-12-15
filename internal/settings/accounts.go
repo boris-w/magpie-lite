@@ -4,6 +4,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/filememo"
 )
 
@@ -36,7 +37,9 @@ func AccountDiscoveryOffIn(s Settings) bool {
 	return noAccountsEnv() || s.NoAccountDiscovery
 }
 
-func noAccountsEnv() bool { return envOn("MAGPIE_NO_ACCOUNTS") }
+// Lite serves explicitly configured providers. Neither imported settings
+// nor an environment override grants it access to client sign-ins.
+func noAccountsEnv() bool { return edition.GatewayOnly || envOn("MAGPIE_NO_ACCOUNTS") }
 
 // KeychainOff is whether magpie leaves the system's keychain alone for
 // this process: MAGPIE_NO_KEYCHAIN set to anything but "", "0" or
@@ -49,7 +52,7 @@ func noAccountsEnv() bool { return envOn("MAGPIE_NO_ACCOUNTS") }
 // before; Claude Code's own sign-in in the Keychain reads as unknown, not
 // signed out, so the account it held is neither lapsed nor saved again.
 // Discovery as a whole is AccountDiscoveryOff.
-func KeychainOff() bool { return envOn("MAGPIE_NO_KEYCHAIN") }
+func KeychainOff() bool { return edition.GatewayOnly || envOn("MAGPIE_NO_KEYCHAIN") }
 
 // envOn is an on/off variable set on: anything but "", "0" or "false".
 func envOn(name string) bool {

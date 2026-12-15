@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
@@ -654,6 +655,9 @@ func (u *updater) begin() bool {
 var checkWait = 10 * time.Minute
 
 func (u *updater) run() {
+	if edition.GatewayOnly {
+		return
+	}
 	ctx := context.Background()
 	cctx, cancel := context.WithTimeout(ctx, checkWait)
 	defer cancel()

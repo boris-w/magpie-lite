@@ -49,7 +49,7 @@ func runningAlready(showMain bool, link string) bool {
 		// by its bundle id: the magpie running may be another copy of the
 		// app, which opening this one's path wouldn't reach
 		if update.Bundle() != "" {
-			proc.Command("open", "-b", "com.yetone.magpie").Run()
+			proc.Command("open", "-b", "io.github.boris-w.magpie-lite").Run()
 		}
 	}
 	return true

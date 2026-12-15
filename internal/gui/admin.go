@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/yetone/magpie/internal/access"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/provider"
 )
@@ -123,9 +124,11 @@ func adminAPI() http.Handler {
 	app := http.NewServeMux()
 	providerRoutes(app, nil)
 	callerKeyRoutes(app)
-	libraryRoutes(app, nil)
 	mux := http.NewServeMux()
-	adminLibraryRoutes(mux, app)
+	if !edition.GatewayOnly {
+		libraryRoutes(app, nil)
+		adminLibraryRoutes(mux, app)
+	}
 	for _, ar := range adminRoutes {
 		mux.HandleFunc(ar.pattern, func(w http.ResponseWriter, r *http.Request) {
 			if ar.actions != nil && !slices.Contains(ar.actions, r.PathValue("action")) {
@@ -156,26 +159,28 @@ func adminAPI() http.Handler {
 	})
 	mux.HandleFunc("POST /routing-groups/create", func(w http.ResponseWriter, r *http.Request) { adminGroupWrite(app, w, r, true) })
 	mux.HandleFunc("POST /routing-groups/update", func(w http.ResponseWriter, r *http.Request) { adminGroupWrite(app, w, r, false) })
-	// Signing in: the vendor's page and the code to type there are the
-	// answer, for the caller to open on a computer with a browser. Never
-	// opened here, and never given a password: the vendor's page takes it.
-	mux.HandleFunc("POST /signin", func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Agent, Site string
-			Proxy       *string
-			User        string
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			adminError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		st, err := provider.StartSignInWith(in.Agent, provider.SignInOptions{Site: in.Site, Proxy: in.Proxy, User: in.User})
-		if err != nil {
-			adminError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		writeJSON(w, st)
-	})
+	if !edition.GatewayOnly {
+		// Signing in: the vendor's page and the code to type there are the
+		// answer, for the caller to open on a computer with a browser. Never
+		// opened here, and never given a password: the vendor's page takes it.
+		mux.HandleFunc("POST /signin", func(w http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Agent, Site string
+				Proxy       *string
+				User        string
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				adminError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			st, err := provider.StartSignInWith(in.Agent, provider.SignInOptions{Site: in.Site, Proxy: in.Proxy, User: in.User})
+			if err != nil {
+				adminError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, st)
+		})
+	}
 	return mux
 }
 

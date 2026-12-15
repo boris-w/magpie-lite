@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/settings"
 )
 
@@ -41,6 +42,9 @@ var (
 // a Disconnect here, or before the quit, can leave Codex's old processes
 // holding the removed endpoint even when no legacy failover ended now.
 func finishAgentRoutesOnQuit() {
+	if edition.GatewayOnly {
+		return
+	}
 	serving := servedHere()
 	if serving {
 		if _, err := endCodexAtQuit(); err != nil {

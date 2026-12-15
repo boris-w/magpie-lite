@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -245,7 +246,7 @@ func keyless(r *http.Request) bool {
 	// before the key it asks for is typed; its data isn't. magpie's CA,
 	// too: public, and fetched before the computer asking trusts magpie's
 	// https:// (https.go)
-	if keyPageOpen(r) || caFileOpen(r) || chatPageOpen(r) {
+	if keyPageOpen(r) || caFileOpen(r) || !edition.GatewayOnly && chatPageOpen(r) {
 		return true
 	}
 	// so is the join page, and its route carries a password, not a key:

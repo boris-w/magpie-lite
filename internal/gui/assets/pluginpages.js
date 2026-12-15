@@ -12,6 +12,7 @@
 // .plugin-slot, as tall as they draw. plugin-runtime.md says the rest:
 // a page broken, in a built-in one's place, opened by an action, shared.
 (() => {
+  if (gatewayOnly) return;
   if (mode !== "window") return;
   // the sidebar's headings made to fold their groups (pluginfold.js)
   import("./pluginfold.js").catch(() => {});

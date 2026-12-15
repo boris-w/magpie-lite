@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/agent"
+	"github.com/yetone/magpie/internal/edition"
 )
 
 // helpAsked is whether args ask for help rather than for the command to
@@ -35,7 +36,7 @@ func helpFor(args []string) string {
 	cmd := args[0]
 	switch cmd {
 	case "-h", "--help", "help":
-		return usage
+		return mainUsage()
 	case "model":
 		if len(args) > 1 && (args[1] == "spec" || args[1] == "specs") {
 			return specUsage
@@ -130,7 +131,7 @@ func helpFor(args []string) string {
 	if a, err := agent.Find(cmd); err == nil && cmd != "" {
 		return agentHelp(a)
 	}
-	return usage
+	return mainUsage()
 }
 
 // usageLines are the lines of magpie's usage for `magpie <cmd>`, with the
@@ -141,10 +142,22 @@ func usageLines(cmd string) string {
 	for _, l := range strings.Split(usage, "\n") {
 		if rest, ok := strings.CutPrefix(l, "  magpie "); ok {
 			in = rest == cmd || strings.HasPrefix(rest, cmd+" ")
+			if edition.GatewayOnly && cmd == "gateway-key" && in {
+				sub, _, _ := strings.Cut(strings.TrimPrefix(rest, cmd+" "), " ")
+				in = gatewayKeyCommand(sub)
+			}
 		} else if !strings.HasPrefix(l, "          ") {
 			in = false
 		}
 		if in {
+			if edition.GatewayOnly {
+				if strings.HasPrefix(strings.TrimSpace(l), "--gateway:") {
+					continue // the only mode in Lite
+				}
+				l = strings.ReplaceAll(l, " [--gateway]", "")
+				l = strings.ReplaceAll(l, "; none: MCP servers only", "")
+				l = strings.ReplaceAll(l, "model, MCP server or write", "model or write")
+			}
 			b.WriteString(l + "\n")
 		}
 	}

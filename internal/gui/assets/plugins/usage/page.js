@@ -409,6 +409,7 @@ function typedTime(v, end) {
 // It asks once what the Sessions page's consent knows, and says so with the
 // one button that grants it for the agents found.
 async function readsNote(host) {
+  if (gatewayOnly) return;
   let r;
   try { r = await api("sessions/reads"); } catch { return; }
   if (!r || r.asked || r.gateway || !r.found?.length || !host.isConnected) return;
@@ -439,6 +440,7 @@ async function readsNote(host) {
 // is gone for good. sessions/reads is read again at most once a minute.
 let readsLaterAt = 0, readsLaterGot = null, readsLaterKey = "";
 async function readsLater() {
+  if (gatewayOnly) return;
   const box = $("#ledReads");
   if (!box) return;
   if (Date.now() - readsLaterAt > 60e3) {
@@ -5215,7 +5217,7 @@ function ledSaid(p, model) {
   return part;
 }
 
-const USAGE_TABS = [["usage", "Overview"], ["requests", "Requests"], ["sessions", "Sessions"], ["context", "Context"]];
+const USAGE_TABS = [["usage", "Overview"], ["requests", "Requests"], ["sessions", "Sessions"], ["context", "Context"]].filter(([id]) => !gatewayOnly || id !== "sessions");
 let usageTab = "usage";
 try { const k = localStorage.getItem("magpie.usageTab"); if (USAGE_TABS.some(([id]) => id === k)) usageTab = k; } catch {}
 let sessAgent = "all";

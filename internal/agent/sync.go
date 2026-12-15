@@ -15,6 +15,7 @@ import (
 	"weak"
 
 	"github.com/yetone/magpie/internal/edit"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/filememo"
 	"github.com/yetone/magpie/internal/provider"
 	"gopkg.in/yaml.v3"
@@ -57,6 +58,9 @@ var syncAgents = All
 // (syncStall), is left behind and the round goes on, so one agent's sync
 // never stops the others' for the rest of magpie's run.
 func SyncCatalog() {
+	if edition.GatewayOnly {
+		return
+	}
 	syncing.Lock()
 	if syncing.running {
 		syncing.again = true
@@ -184,6 +188,9 @@ func init() { soon.idle = sync.NewCond(&soon.Mutex) }
 // (CyberCaius on Discord: 路由组和供应商编辑保存有时候保存会卡很久). A sync
 // already running takes the change in its next round, as SyncCatalog does.
 func SyncCatalogSoon() {
+	if edition.GatewayOnly {
+		return
+	}
 	soon.Lock()
 	soon.n++
 	soon.Unlock()

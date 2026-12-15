@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gatewaymode"
 	"github.com/yetone/magpie/internal/library"
@@ -52,6 +53,9 @@ var webPage atomic.Bool
 // (gatewaymode.Decide, which the TUI asks too): "" for the app's windows,
 // which show everything.
 func gatewayMode(web bool) (bool, string) {
+	if edition.GatewayOnly {
+		return true, "on"
+	}
 	if !web {
 		return false, ""
 	}
@@ -69,6 +73,10 @@ func gatewayMode(web bool) (bool, string) {
 // for agents when the read listed one. why is gatewayMode's, while on:
 // "no-agents" keeps the Agents page, which says how to install one.
 func stateGatewayMode(web bool, found int) (*bool, string) {
+	if edition.GatewayOnly {
+		on := true
+		return &on, "on"
+	}
 	if !web {
 		return nil, ""
 	}
@@ -185,6 +193,9 @@ func init() {
 // gateway's request content (gateway.InGatewayMode), asked on each
 // request: settings first, then the look for agents kept a while.
 func gatewayModeKept() bool {
+	if edition.GatewayOnly {
+		return true
+	}
 	if !webPage.Load() {
 		return false
 	}

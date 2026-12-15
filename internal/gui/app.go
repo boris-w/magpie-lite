@@ -26,6 +26,7 @@ import (
 	"github.com/yetone/magpie/internal/applog"
 	"github.com/yetone/magpie/internal/autostart"
 	"github.com/yetone/magpie/internal/ccswitchlink"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/omarchy"
@@ -378,32 +379,36 @@ func Run(version string, showMain bool, link string) error {
 	// opens the copy installed in the user's programs folder, putting
 	// itself there first, and Open at login opens that one from now on.
 	// The first time, it asks where (installdir_windows.go).
-	askInstallFolder()
-	if from, to := update.Settle(); to != "" {
-		err := update.Forward(from, to)
-		if err == nil {
-			if err := autostart.Repoint(from, to); err != nil {
-				log.Println("open at login:", err)
+	if !edition.GatewayOnly {
+		askInstallFolder()
+		if from, to := update.Settle(); to != "" {
+			err := update.Forward(from, to)
+			if err == nil {
+				if err := autostart.Repoint(from, to); err != nil {
+					log.Println("open at login:", err)
+				}
+				return nil
 			}
-			return nil
+			log.Println("install:", err)
 		}
-		log.Println("install:", err)
+		// A restart to update on a Mac or Linux started this one beside the
+		// magpie before, which hands it the gateway (handover.go).
 	}
-	// A restart to update on a Mac or Linux started this one beside the
-	// magpie before, which hands it the gateway (handover.go).
 	startExe, _ = update.Executable()
 	handoverHost.Store(true)
 	pausable.Store(true) // the gateway paused from its menu (gatewaypause.go)
 	before := 0
-	if startExe != "" {
+	if !edition.GatewayOnly && startExe != "" {
 		before = takeOver(startExe)
 	}
 	// After an update off the Mac, the old process starts this one and then
 	// quits; let it go before looking for the gateway.
-	update.AwaitPredecessor()
-	// installed from a download just now: what magpie left beside it goes
-	update.Settled()
-	// the Mac's second launch hands over to the magpie already running
+	if !edition.GatewayOnly {
+		update.AwaitPredecessor()
+		// installed from a download just now: what magpie left beside it goes
+		update.Settled()
+		// the Mac's second launch hands over to the magpie already running
+	}
 	if runningAlready(showMain || OpenPanel, link) {
 		return nil
 	}
@@ -419,18 +424,20 @@ func Run(version string, showMain bool, link string) error {
 	quietMinimised.Store(quiet && showMain && minimised)
 	// before the first webview, which opens WebKit's data where programName says
 	keepWebData()
-	go func() {
-		if err := registerScheme(); err != nil {
-			log.Println("magpie:// links:", err)
-		}
-		// Windows has no installer to put magpie in the Start menu
-		shortcut.Ensure()
-		// Open at login as this version writes it (the Mac's, so a restart
-		// to update from a magpie opened at login comes back)
-		if err := autostart.Refresh(); err != nil {
-			log.Println("open at login:", err)
-		}
-	}()
+	if !edition.GatewayOnly {
+		go func() {
+			if err := registerScheme(); err != nil {
+				log.Println("magpie:// links:", err)
+			}
+			// Windows has no installer to put magpie in the Start menu
+			shortcut.Ensure()
+			// Open at login as this version writes it (the Mac's, so a restart
+			// to update from a magpie opened at login comes back)
+			if err := autostart.Refresh(); err != nil {
+				log.Println("open at login:", err)
+			}
+		}()
+	}
 	// MAGPIE_THEME=light|dark forces the palette; handy for screenshots.
 	theme := ""
 	if t := os.Getenv("MAGPIE_THEME"); t != "" {
@@ -442,13 +449,17 @@ func Run(version string, showMain bool, link string) error {
 	// the app has started (applyZoom)
 	h.textSize.Store(int64(settings.Shared().TextSize))
 	zoom := h.zoom()
-	go stats.Run(version, "app")
+	if !edition.GatewayOnly {
+		go stats.Run(version, "app")
+	}
 	handler := devShell(h)
 	ownPage := handler == nil
 	var gw *gateway.Server
 	if ownPage {
 		gw = startBackend()
-		go rewireAgentsOnStart()
+		if !edition.GatewayOnly {
+			go rewireAgentsOnStart()
+		}
 		handler = Handler(h, gw)
 	}
 	// Linux: the magpie before holds the app's D-Bus name until it quits,
@@ -467,7 +478,7 @@ func Run(version string, showMain bool, link string) error {
 		// The Mac sends the link to the running app itself.
 		SingleInstance: singleInstance(h),
 		Name:           "magpie",
-		Description:    "one place to pick every agent's model",
+		Description:    "AI gateway",
 		Icon:           appIconFor(),
 		Assets:         application.AssetOptions{Handler: ownWindow(handler)},
 		Mac:            application.MacOptions{ActivationPolicy: policy},
@@ -593,7 +604,7 @@ func Run(version string, showMain bool, link string) error {
 	var ready string // the version waiting for a restart; on the main thread
 	restart.OnClick(func(*application.Context) {
 		// the window comes back if it was open; the tray alone if not
-		if updates.json().State != "ready" {
+		if edition.GatewayOnly || updates.json().State != "ready" {
 			// no update: magpie as it is (restart.go), its requests
 			// handed over where the gateway can be
 			go func() {
@@ -642,32 +653,34 @@ func Run(version string, showMain bool, link string) error {
 	// not while it is full screen (heldAt)
 	fullscreen := h.mainFullscreen
 	inFullscreen.Store(&fullscreen)
-	updates.autoRestart = func() bool {
-		if restartBySelf(h.mainAsLeft()) {
-			leave(h.app.Quit)
-			return true
-		}
-		return false
-	}
-	updates.start()
-	news.start()
-	// the library written into the agents again, once: one installed or
-	// updated since (or an edit by hand) gets it without a visit to the page
-	go func() {
-		if res, err := library.Sync(); err != nil {
-			log.Println("library sync:", err)
-		} else {
-			for _, p := range res.Problems {
-				log.Println("library sync:", p.Agent, p.What, p.Error)
+	if !edition.GatewayOnly {
+		updates.autoRestart = func() bool {
+			if restartBySelf(h.mainAsLeft()) {
+				leave(h.app.Quit)
+				return true
 			}
+			return false
 		}
-		// a set kept in a file of the user's (~/.agents/AGENTS.md) is
-		// edited outside magpie: the agents get each change, until this
-		// one hands the gateway to the new version (#4938, reaching.go)
-		keepReaching(func(ctx context.Context) { library.KeepLinked(ctx, 30*time.Second) })
-	}()
+		updates.start()
+		news.start()
+		// the library written into the agents again, once: one installed or
+		// updated since (or an edit by hand) gets it without a visit to the page
+		go func() {
+			if res, err := library.Sync(); err != nil {
+				log.Println("library sync:", err)
+			} else {
+				for _, p := range res.Problems {
+					log.Println("library sync:", p.Agent, p.What, p.Error)
+				}
+			}
+			// a set kept in a file of the user's (~/.agents/AGENTS.md) is
+			// edited outside magpie: the agents get each change, until this
+			// one hands the gateway to the new version (#4938, reaching.go)
+			keepReaching(func(ctx context.Context) { library.KeepLinked(ctx, 30*time.Second) })
+		}()
 
-	// before the item is made, which starts as hidden as AppKit kept it
+		// before the item is made, which starts as hidden as AppKit kept it
+	}
 	hiddenAtStart := bringTrayBack()
 	h.tray = h.app.SystemTray.New()
 	// the Mac's clicks on the item go to its action from the first one

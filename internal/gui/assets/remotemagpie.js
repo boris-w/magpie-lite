@@ -16,7 +16,7 @@ window.remoteMagpieRows = async function (p, at, live) {
   l.classList.add("upstream-providers");
   c.onchange = () => { d.upstreamProviders = c.checked; d.onUpstreamProviders?.(); };
   at.before(...field(t("Model names"), l));
-  if (!p?.id) return at.remove();
+  if (gatewayOnly || !p?.id) return at.remove();
 
   let look;
   try { look = await api("provider/pushlook", { id: p.id }); } catch { return at.remove(); }

@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/daemon"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gui"
 	"github.com/yetone/magpie/internal/library"
@@ -1182,6 +1183,9 @@ func announce(id string) error {
 // it, the user's own hub, takes its MCP servers, skills and prompts, as
 // the app's editor does (library.AddedRemote, starballl on X).
 func addedRemote(id string) {
+	if edition.GatewayOnly {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	mcp, shared := library.AddedRemote(ctx, id, true, true)
 	cancel()
@@ -2271,19 +2275,23 @@ func advertisedURL() string {
 // serve: `magpie serve` — the gateway alone, in the foreground.
 func serve() error {
 	s := gateway.New()
-	go stats.Run(version, "serve")
+	if !edition.GatewayOnly {
+		go stats.Run(version, "serve")
+	}
 	catalog.Seed()         // the shipped copy, when models.dev can't be reached
 	go catalog.KeepFresh() // new models' prices, in a gateway left running
 	// ListenAndServe fetches missing account lists while serving, including
 	// accounts signed in by another process after startup (#7945)
 	// Codex's background app-server, restarted when it has the list from
 	// before a change and no codex session is on it
-	go agent.KeepCodexDaemonCurrent(context.Background())
-	go agent.KeepCodexRolloutsPortable(context.Background())
-	// the Antigravity app's WSL mode follows its row (Windows only)
-	go agent.KeepAntigravityWSLFollowed(context.Background())
-	// a launch agent an older magpie wrote, brought up to date (#2961)
-	daemon.Mend()
+	if !edition.GatewayOnly {
+		go agent.KeepCodexDaemonCurrent(context.Background())
+		go agent.KeepCodexRolloutsPortable(context.Background())
+		// the Antigravity app's WSL mode follows its row (Windows only)
+		go agent.KeepAntigravityWSLFollowed(context.Background())
+		// a launch agent an older magpie wrote, brought up to date (#2961)
+		daemon.Mend()
+	}
 	public := advertisedURL()
 	fmt.Println(green.Render("●"), "magpie gateway on", bold.Render(gateway.URL()))
 	fmt.Println(muted.Render("  OpenAI  "), public+"/v1/chat/completions", muted.Render("·"), public+"/v1/responses")
@@ -2313,26 +2321,29 @@ func serve() error {
 	// (serve_follow.go)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	follow := newServeFollow(s, stop)
-	if follow != nil {
-		gateway.SetRestarter(follow.answer)
-		gateway.SetForceRestarter(follow.answerNow)
-		go follow.run(ctx)
+	var follow *serveFollow
+	if !edition.GatewayOnly {
+		follow = newServeFollow(s, stop)
+		if follow != nil {
+			gateway.SetRestarter(follow.answer)
+			gateway.SetForceRestarter(follow.answerNow)
+			go follow.run(ctx)
+		}
+		// another magpie using this one updated (serve_update.go), and this
+		// one's own Remote magpies follow it
+		gateway.SetUpdater(serveUpdateAsked(follow))
+		gateway.SetPusher(servePusher{follow}) // an update pushed to it
+		go provider.KeepRemotesUpdated(ctx, version)
+		// the models a Remote magpie's agents are on, as the app follows them
+		go agent.KeepFollowingRemote(ctx, 30*time.Second)
+		// and the skills and prompts of a Remote magpie whose Library is
+		// used here, as the app's KeepLinked reads them (frankittee)
+		go library.KeepBorrowing(ctx, 30*time.Second)
+		// memory kept as the app's backend keeps it: conversations read and
+		// the nightly tidy through this gateway, retention, and memories read
+		// for search by meaning; Docker's default runs this (#7399)
+		serveMemory = gui.KeepMemory(ctx, s)
 	}
-	// another magpie using this one updated (serve_update.go), and this
-	// one's own Remote magpies follow it
-	gateway.SetUpdater(serveUpdateAsked(follow))
-	gateway.SetPusher(servePusher{follow}) // an update pushed to it
-	go provider.KeepRemotesUpdated(ctx, version)
-	// the models a Remote magpie's agents are on, as the app follows them
-	go agent.KeepFollowingRemote(ctx, 30*time.Second)
-	// and the skills and prompts of a Remote magpie whose Library is
-	// used here, as the app's KeepLinked reads them (frankittee)
-	go library.KeepBorrowing(ctx, 30*time.Second)
-	// memory kept as the app's backend keeps it: conversations read and
-	// the nightly tidy through this gateway, retention, and memories read
-	// for search by meaning; Docker's default runs this (#7399)
-	serveMemory = gui.KeepMemory(ctx, s)
 	drained := make(chan struct{})
 	// a SIGTERM (Kubernetes', Docker's, a service manager's) finishes the
 	// requests in flight first (serve_drain.go)

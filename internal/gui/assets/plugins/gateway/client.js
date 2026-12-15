@@ -155,7 +155,7 @@ function gatewayFixButton(g, older) {
     };
     return b;
   }
-  if (g.running && !g.mine && !older) return null;
+  if (g.running && !g.mine && (gatewayOnly || !older)) return null;
   // bordered: a plain text button read as words on the card in dark mode
   const b = el("button", "text action gw-fix");
   b.textContent = gatewayFix.busy
@@ -316,7 +316,7 @@ function renderGateway() {
   // DeepSeek's chat page, served by the gateway with its models, search
   // and link reading (chatpage.go)
   const fix = gatewayFixButton(g, older);
-  if (g.running && !older && !g.paused) {
+  if (!gatewayOnly && g.running && !older && !g.paused) {
     const chat = el("button", "text action gw-chat", t("Chat page"));
     const url = (web && g.publicURL || g.url) + "/deepseek-chat/";
     chat.onclick = () => api("open", { url }).catch(statusErr);
@@ -761,6 +761,7 @@ let modelQuery = "";
 // read, so no switch shows a state it doesn't know.
 let agentsOff = null;
 function readAgentsOff() {
+  if (gatewayOnly) return;
   api("agents-off").then((r) => { agentsOff = r; if (view === "gateway") renderGatewayModels(); }).catch(() => {});
 }
 async function setAgentsOff(ids, off) {

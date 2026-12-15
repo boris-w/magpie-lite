@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/lastgood"
 	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/source"
@@ -153,6 +154,9 @@ func PluginPartners() []Partner {
 // listedPartners are every partner listed now, the add sheet's and the
 // Plugins page's.
 func listedPartners() []Partner {
+	if edition.GatewayOnly {
+		return nil
+	}
 	if partnersSource() == "off" {
 		return nil
 	}
@@ -177,6 +181,9 @@ func listedPartners() []Partner {
 // PartnersNow is Partners for a command that ends at once, before a fetch
 // behind it could: a list due is fetched first, waited for at most wait.
 func PartnersNow(wait time.Duration) []Partner {
+	if edition.GatewayOnly {
+		return nil
+	}
 	if partnersSource() == "off" {
 		return nil
 	}

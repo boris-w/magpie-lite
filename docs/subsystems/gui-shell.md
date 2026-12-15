@@ -1,5 +1,7 @@
 # GUI app shell
 
+> The [gateway-only build](gateway-only.md) uses this same shell. Both hosts start on Providers, and the tray opens Usage.
+
 The desktop app has a tray (menu bar) icon whose click drops a compact
 panel, and a regular window. Both show one small web UI served from
 embedded assets. The page talks to Go over a JSON API on the same handler,

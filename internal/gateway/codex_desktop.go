@@ -12,6 +12,7 @@ import (
 
 	"github.com/yetone/magpie/internal/beat"
 	"github.com/yetone/magpie/internal/codexcat"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -132,6 +133,9 @@ func codexDeskInputs() (behind func(string) bool, listed []string, listedAt time
 // A list that changed is told (CodexDesktopChanged), and the file is
 // written again.
 func KeepCodexDeskFresh(ctx context.Context) {
+	if edition.GatewayOnly {
+		return
+	}
 	for {
 		select {
 		case <-ctx.Done():

@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/magpie/internal/agent"
 	"github.com/yetone/magpie/internal/autostart"
 	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/egress"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/library"
@@ -2095,7 +2096,7 @@ func providersState() providersJSON {
 		// a preset is added once any provider is its, whatever its id
 		have[p.ID], have[p.Preset] = true, true
 		info := providerInfoWith(p, provider.KeptListing(p), uses, desktop)
-		if p.IsRemoteMagpie() {
+		if !edition.GatewayOnly && p.IsRemoteMagpie() {
 			if remoteMCP == nil {
 				remoteMCP = library.RemoteMCPOn()
 			}
@@ -2246,11 +2247,13 @@ var appLink = agent.OpenAppLink
 var fetchClaudeCode = provider.FetchClaudeCode
 
 func providerRoutes(mux *http.ServeMux, w Windows) {
-	importAppsRoutes(mux)
-	pluginRoutes(mux, w)
+	if !edition.GatewayOnly {
+		importAppsRoutes(mux)
+		pluginRoutes(mux, w)
+		tuneRoutes(mux)
+	}
 	traceRoutes(mux)
 	contextRoutesAPI(mux)
-	tuneRoutes(mux)
 	groupRoutes(mux)
 	localHostsRoutes(mux)
 	catalogModelsRoutes(mux)
@@ -2487,6 +2490,13 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		http.ServeFile(rw, r, f)
 	})
 	mux.HandleFunc("POST /api/provider/{action}", func(rw http.ResponseWriter, r *http.Request) {
+		if edition.GatewayOnly {
+			switch r.PathValue("action") {
+			case "move", "adopt", "moveback", "keeplogin", "switchonly", "isolated", "restartapp", "autoswitch", "keepself", "thisdevice":
+				http.NotFound(rw, r)
+				return
+			}
+		}
 		var req struct {
 			provider.Provider
 			// Proxy is the proxy its requests go through (#237), "" to
@@ -3625,7 +3635,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 			// a Remote magpie's router given a server or taken out, before
 			// its list below asks it
 			askHub := false
-			if req.LibraryMCP != nil {
+			if !edition.GatewayOnly && req.LibraryMCP != nil {
 				if p, err := provider.Find(in.ID); err == nil && p.IsRemoteMagpie() && library.RemoteMCPOn()[in.ID] != *req.LibraryMCP {
 					if _, err := library.SetRemoteMCP(in.ID, *req.LibraryMCP); err != nil {
 						fail(rw, err)
@@ -3634,7 +3644,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 					askHub = *req.LibraryMCP
 				}
 			}
-			if req.ConnectAgents != nil {
+			if !edition.GatewayOnly && req.ConnectAgents != nil {
 				if p, err := provider.Find(in.ID); err == nil && p.IsRemoteMagpie() && agent.ConnectsAgents()[in.ID] != *req.ConnectAgents {
 					agent.SetConnectAgents(in.ID, *req.ConnectAgents)
 					if *req.ConnectAgents {
@@ -3642,7 +3652,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 					}
 				}
 			}
-			if req.LibraryShared != nil {
+			if !edition.GatewayOnly && req.LibraryShared != nil {
 				if p, err := provider.Find(in.ID); err == nil && p.IsRemoteMagpie() && library.BorrowedOn()[in.ID] != *req.LibraryShared {
 					if _, err := library.SetBorrow(in.ID, *req.LibraryShared); err != nil {
 						fail(rw, err)
@@ -3706,7 +3716,7 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				// prompts come with it, unless a switch was set by hand
 				// (starballl on X). After its list, which tells a magpie
 				// that is this one.
-				if req.New && p.IsRemoteMagpie() && (req.LibraryMCP == nil || req.LibraryShared == nil) {
+				if !edition.GatewayOnly && req.New && p.IsRemoteMagpie() && (req.LibraryMCP == nil || req.LibraryShared == nil) {
 					ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 					if _, shared := library.AddedRemote(ctx, in.ID, req.LibraryMCP == nil, req.LibraryShared == nil); shared {
 						go remoteLibraryRead(in.ID)
@@ -4219,6 +4229,10 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 				return
 			}
 		case "pushlook", "pushupdate":
+			if edition.GatewayOnly {
+				http.NotFound(rw, r)
+				return
+			}
 			// a Remote magpie's update pushed from here (KaCli on Discord,
 			// provider.PushRemoteUpdate): pushlook is whether it is behind
 			// and can take one, pushupdate the push
@@ -4393,156 +4407,158 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		// made here is in it at once
 		keepProviders(st)
 	})
-	// How much of its allowance each of an agent's accounts has used.
-	mux.HandleFunc("GET /api/login/usage", func(rw http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
-		defer cancel()
-		// and each account's daily check-in, for its row's Check in now,
-		// and when each window began, for the time gone by on its meter
-		// (fysly on X)
-		agent := r.URL.Query().Get("agent")
-		// each named as the user named its account, as the Usage page does
-		writeJSON(rw, provider.NamedBy(provider.LoginCheckins(agent, provider.WithWindowStartsOf(provider.WithCapped(provider.LoginUsageShown(ctx, agent)), usage.Clock()))))
-	})
-	// Switching the account an agent is signed in to, among those magpie
-	// remembers, and forgetting one.
-	mux.HandleFunc("POST /api/login/{action}", func(rw http.ResponseWriter, r *http.Request) {
-		if r.PathValue("action") == "forget-many" {
-			forgetSelectedLogins(rw, r)
-			return
-		}
-		var in struct {
-			Agent, User string
-			// Hours is how long an account turned off stays off, 0 for
-			// until it is turned on again (infiniter on Discord)
-			Hours float64
-			// First: the switch is the user's Make first, which routes
-			// a provider under Smart In order (provider.MadeFirst)
-			First bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		var change func() error
-		// a pick of agy's account that what runs held back
-		var agyPick *provider.AgyPick
-		switch r.PathValue("action") {
-		case "switch":
-			change = func() error {
-				pick, err := provider.SwitchLoginHow(in.Agent, in.User)
-				agyPick = pick
-				if err == nil && (pick == nil || !pick.Waiting) {
-					provider.NoteReordered(in.Agent)
-					if in.First {
-						_, err = provider.MadeFirst(in.Agent)
+	if !edition.GatewayOnly {
+		// How much of its allowance each of an agent's accounts has used.
+		mux.HandleFunc("GET /api/login/usage", func(rw http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+			defer cancel()
+			// and each account's daily check-in, for its row's Check in now,
+			// and when each window began, for the time gone by on its meter
+			// (fysly on X)
+			agent := r.URL.Query().Get("agent")
+			// each named as the user named its account, as the Usage page does
+			writeJSON(rw, provider.NamedBy(provider.LoginCheckins(agent, provider.WithWindowStartsOf(provider.WithCapped(provider.LoginUsageShown(ctx, agent)), usage.Clock()))))
+		})
+		// Switching the account an agent is signed in to, among those magpie
+		// remembers, and forgetting one.
+		mux.HandleFunc("POST /api/login/{action}", func(rw http.ResponseWriter, r *http.Request) {
+			if r.PathValue("action") == "forget-many" {
+				forgetSelectedLogins(rw, r)
+				return
+			}
+			var in struct {
+				Agent, User string
+				// Hours is how long an account turned off stays off, 0 for
+				// until it is turned on again (infiniter on Discord)
+				Hours float64
+				// First: the switch is the user's Make first, which routes
+				// a provider under Smart In order (provider.MadeFirst)
+				First bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			var change func() error
+			// a pick of agy's account that what runs held back
+			var agyPick *provider.AgyPick
+			switch r.PathValue("action") {
+			case "switch":
+				change = func() error {
+					pick, err := provider.SwitchLoginHow(in.Agent, in.User)
+					agyPick = pick
+					if err == nil && (pick == nil || !pick.Waiting) {
+						provider.NoteReordered(in.Agent)
+						if in.First {
+							_, err = provider.MadeFirst(in.Agent)
+						}
 					}
+					return err
 				}
-				return err
-			}
-		case "forget":
-			change = func() error { return provider.ForgetLogin(in.Agent, in.User) }
-		case "on", "off":
-			change = func() error {
-				if r.PathValue("action") == "off" && in.Hours > 0 {
-					return provider.SetLoginOffFor(in.Agent, in.User, time.Now().Add(time.Duration(in.Hours*float64(time.Hour))))
+			case "forget":
+				change = func() error { return provider.ForgetLogin(in.Agent, in.User) }
+			case "on", "off":
+				change = func() error {
+					if r.PathValue("action") == "off" && in.Hours > 0 {
+						return provider.SetLoginOffFor(in.Agent, in.User, time.Now().Add(time.Duration(in.Hours*float64(time.Hour))))
+					}
+					return provider.SetLoginOn(in.Agent, in.User, r.PathValue("action") == "on")
 				}
-				return provider.SetLoginOn(in.Agent, in.User, r.PathValue("action") == "on")
+			case "access-only", "renewed":
+				// kept access token only, never renewed (EastonXvii on X), or
+				// renewed by magpie again
+				change = func() error {
+					return provider.SetLoginAccessOnly(in.Agent, in.User, r.PathValue("action") == "access-only")
+				}
+			default:
+				http.NotFound(rw, r)
+				return
 			}
-		case "access-only", "renewed":
-			// kept access token only, never renewed (EastonXvii on X), or
-			// renewed by magpie again
-			change = func() error {
-				return provider.SetLoginAccessOnly(in.Agent, in.User, r.PathValue("action") == "access-only")
-			}
-		default:
-			http.NotFound(rw, r)
-			return
-		}
-		// the last account signed out or off takes the sign-in's models
-		// away: the agents on them are moved to others
-		moved, err := agent.Reseat(change)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		// an agent on its own models goes through magpie while more of
-		// its accounts are on, and straight to its vendor again once not
-		agent.SyncCatalogSoon()
-		st := providersState()
-		st.Moved = moved
-		st.AgyPick = agyPick
-		writeJSON(rw, st)
-		st.AgyPick = nil  // this answer's alone
-		keepProviders(st) // as a provider action's: the panel's switch draws it
-	})
-	// whether a Claude subscription's runs are Claude Code's interactive
-	// mode or -p, and why -p, for the Claude Code provider page; read when
-	// the page opens, not in /api/providers' polls
-	mux.HandleFunc("GET /api/claude/mode", func(rw http.ResponseWriter, r *http.Request) {
-		writeJSON(rw, gateway.ClaudeModeNow())
-	})
-	// each hidden Claude Code's screen as it stands, for the Claude
-	// editor's look at where a run is (#8075); asked while it is open
-	mux.HandleFunc("GET /api/claude/screens", func(rw http.ResponseWriter, r *http.Request) {
-		runs, err := claudeScreens(r.Context())
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, runs)
-	})
-	// Codex's background app-server, left on the account before a switch
-	// or on the model list before a change (the Agents row's Restart):
-	// restarting it (Codex 0.162's sessions on it reconnect, after a turn
-	// running, for up to a minute; an older Codex's end), or letting it be.
-	mux.HandleFunc("POST /api/codex/daemon/{action}", func(rw http.ResponseWriter, r *http.Request) {
-		switch r.PathValue("action") {
-		case "restart":
-			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-			defer cancel()
-			if err := provider.RestartCodexDaemon(ctx); err != nil {
+			// the last account signed out or off takes the sign-in's models
+			// away: the agents on them are moved to others
+			moved, err := agent.Reseat(change)
+			if err != nil {
 				fail(rw, err)
 				return
 			}
-			agent.CodexDaemonRestarted()
-		case "dismiss":
-			provider.DismissCodexDaemon()
-		case "dismiss-app":
-			provider.DismissCodexApp()
-		case "dismiss-projects":
-			provider.DismissCodexAppProjects()
-		case "restart-app":
-			// the Codex app left on the account before: its app-server
-			// restarted now, after the user said yes (nb5p_hQ on X)
-			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-			defer cancel()
-			if err := agent.RestartSwitchedCodexApp(ctx); err != nil {
+			// an agent on its own models goes through magpie while more of
+			// its accounts are on, and straight to its vendor again once not
+			agent.SyncCatalogSoon()
+			st := providersState()
+			st.Moved = moved
+			st.AgyPick = agyPick
+			writeJSON(rw, st)
+			st.AgyPick = nil  // this answer's alone
+			keepProviders(st) // as a provider action's: the panel's switch draws it
+		})
+		// whether a Claude subscription's runs are Claude Code's interactive
+		// mode or -p, and why -p, for the Claude Code provider page; read when
+		// the page opens, not in /api/providers' polls
+		mux.HandleFunc("GET /api/claude/mode", func(rw http.ResponseWriter, r *http.Request) {
+			writeJSON(rw, gateway.ClaudeModeNow())
+		})
+		// each hidden Claude Code's screen as it stands, for the Claude
+		// editor's look at where a run is (#8075); asked while it is open
+		mux.HandleFunc("GET /api/claude/screens", func(rw http.ResponseWriter, r *http.Request) {
+			runs, err := claudeScreens(r.Context())
+			if err != nil {
 				fail(rw, err)
 				return
 			}
-		default:
-			http.NotFound(rw, r)
-			return
-		}
-		writeProvidersJSON(rw, providersState())
-	})
-	// The Codex desktop app left on the model list before a change (the
-	// Agents row's Restart): quit it and open it again.
-	mux.HandleFunc("POST /api/codex/app/reopen", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Bundle string }
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
-		defer cancel()
-		if err := agent.ReopenCodexApp(ctx, in.Bundle); err != nil {
-			fail(rw, err)
-			return
-		}
-		writeJSON(rw, map[string]bool{"ok": true})
-	})
+			writeJSON(rw, runs)
+		})
+		// Codex's background app-server, left on the account before a switch
+		// or on the model list before a change (the Agents row's Restart):
+		// restarting it (Codex 0.162's sessions on it reconnect, after a turn
+		// running, for up to a minute; an older Codex's end), or letting it be.
+		mux.HandleFunc("POST /api/codex/daemon/{action}", func(rw http.ResponseWriter, r *http.Request) {
+			switch r.PathValue("action") {
+			case "restart":
+				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+				defer cancel()
+				if err := provider.RestartCodexDaemon(ctx); err != nil {
+					fail(rw, err)
+					return
+				}
+				agent.CodexDaemonRestarted()
+			case "dismiss":
+				provider.DismissCodexDaemon()
+			case "dismiss-app":
+				provider.DismissCodexApp()
+			case "dismiss-projects":
+				provider.DismissCodexAppProjects()
+			case "restart-app":
+				// the Codex app left on the account before: its app-server
+				// restarted now, after the user said yes (nb5p_hQ on X)
+				ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+				defer cancel()
+				if err := agent.RestartSwitchedCodexApp(ctx); err != nil {
+					fail(rw, err)
+					return
+				}
+			default:
+				http.NotFound(rw, r)
+				return
+			}
+			writeProvidersJSON(rw, providersState())
+		})
+		// The Codex desktop app left on the model list before a change (the
+		// Agents row's Restart): quit it and open it again.
+		mux.HandleFunc("POST /api/codex/app/reopen", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Bundle string }
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
+			defer cancel()
+			if err := agent.ReopenCodexApp(ctx, in.Bundle); err != nil {
+				fail(rw, err)
+				return
+			}
+			writeJSON(rw, map[string]bool{"ok": true})
+		})
+	}
 	// A provider's several keys: add one, put one in use, name or remove it.
 	mux.HandleFunc("POST /api/keys/{action}", func(rw http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -4647,206 +4663,208 @@ func providerRoutes(mux *http.ServeMux, w Windows) {
 		st.Moved, st.Added, st.Had, st.Removed = moved, added, had, removed
 		writeJSON(rw, st)
 	})
-	// Adding a subscription: magpie opens the vendor's sign-in in the
-	// browser and the window follows it until the account is in.
-	mux.HandleFunc("POST /api/signin", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Agent, Site string // Site: ZCode's "zai" or "bigmodel"
-			// Proxy is the one picked to sign in through, kept as the
-			// account's (#1663); none picked, the one its requests go through
-			Proxy *string
-			User  string // the account signed in to again
-			// LinkOnly keeps this sign-in to its link: the page is not opened
-			// here, to be copied to a browser on another computer
-			LinkOnly bool
-			// Away: the page is magpie web on another computer, which
-			// opens the page itself (remotePage in app.js). Either way the
-			// browser isn't this computer's: Claude's sign-in gives its
-			// code page, which that computer can show (YaCo on Discord)
-			Away bool
-		}
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		st, err := provider.StartSignInWith(in.Agent, provider.SignInOptions{Site: in.Site, Proxy: in.Proxy, User: in.User, Away: in.LinkOnly || in.Away})
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		// one that installs a CLI first has no URL yet: the window opens it
-		// once there is one
-		writeJSON(rw, openSignIn(w, st, in.LinkOnly))
-	})
-	mux.HandleFunc("GET /api/signin/{id}", func(rw http.ResponseWriter, r *http.Request) {
-		st, ok := provider.SignInStatus(r.PathValue("id"))
-		if !ok {
-			http.NotFound(rw, r)
-			return
-		}
-		writeJSON(rw, st)
-	})
-	mux.HandleFunc("POST /api/signin/{id}/cancel", func(rw http.ResponseWriter, r *http.Request) {
-		provider.CancelSignIn(r.PathValue("id"))
-		rw.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /api/signin/{id}/callback", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ URL string }
-		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if err := provider.SubmitSignInCallback(r.PathValue("id"), in.URL); err != nil {
-			fail(rw, err)
-			return
-		}
-		rw.WriteHeader(http.StatusNoContent)
-	})
-	// A Claude account from a setup-token (`claude setup-token`), which
-	// Claude Code takes in CLAUDE_CODE_OAUTH_TOKEN: nothing is asked of
-	// Anthropic, and the token is never echoed back.
-	mux.HandleFunc("POST /api/signin/claude-token", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct{ Token string }
-		if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		user, err := provider.AddClaudeSetupToken(in.Token)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		// the account's requests run through Claude Code, which no
-		// sign-in downloaded for it (Alex on Discord, in Docker)
-		fetchClaudeCode()
-		writeJSON(rw, map[string]string{"user": user})
-	})
-	// Accounts brought in from another tool's export (Antigravity's, from
-	// Antigravity Cockpit, Antigravity Manager, CLIProxyAPI; ChatGPT's and
-	// Claude's from CLIProxyAPI or the agents' own files), each file's
-	// text as it is; each checked with the vendor before it is kept.
-	mux.HandleFunc("POST /api/signin/import", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Agent string
-			Files []string
-			// ChatGPT accounts kept with the file's access token only,
-			// never renewed (EastonXvii on X)
-			AccessOnly bool
-			// for an outside tool that signed an account in again
-			// (xjdata on X): the proxy this import's requests go through,
-			// kept nowhere, and the one account it may update
-			Proxy  *string
-			Target *provider.ImportTarget
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		if (in.Proxy != nil || in.Target != nil) && in.Agent != "codex" && in.Agent != "claude" {
-			fail(rw, fmt.Errorf("a proxy or target is taken for ChatGPT and Claude accounts only, not %s", in.Agent))
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
-		defer cancel()
-		imp := provider.ImportGoogleAccounts
-		if in.Agent == "codex" || in.Agent == "claude" {
-			// ChatGPT and Claude sign-ins: CLIProxyAPI's auth files, Codex
-			// CLI's auth.json, Claude Code's .credentials.json
-			imp = func(ctx context.Context, agent string, files []string) ([]provider.ImportedAccount, error) {
-				return provider.ImportLoginsWith(ctx, agent, files, provider.ImportOptions{
-					AccessOnly: in.AccessOnly && agent == "codex", Proxy: in.Proxy, Target: in.Target})
+	if !edition.GatewayOnly {
+		// Adding a subscription: magpie opens the vendor's sign-in in the
+		// browser and the window follows it until the account is in.
+		mux.HandleFunc("POST /api/signin", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Agent, Site string // Site: ZCode's "zai" or "bigmodel"
+				// Proxy is the one picked to sign in through, kept as the
+				// account's (#1663); none picked, the one its requests go through
+				Proxy *string
+				User  string // the account signed in to again
+				// LinkOnly keeps this sign-in to its link: the page is not opened
+				// here, to be copied to a browser on another computer
+				LinkOnly bool
+				// Away: the page is magpie web on another computer, which
+				// opens the page itself (remotePage in app.js). Either way the
+				// browser isn't this computer's: Claude's sign-in gives its
+				// code page, which that computer can show (YaCo on Discord)
+				Away bool
 			}
-		} else if in.Agent == "factory" {
-			// Factory API keys (fk-…), as droid takes FACTORY_API_KEY (#506)
-			imp = func(ctx context.Context, _ string, files []string) ([]provider.ImportedAccount, error) {
-				return provider.ImportFactoryKeys(ctx, files)
-			}
-		} else if provider.PluginImportable(in.Agent) {
-			// a plugin's subscription whose plugin reads such files itself
-			// (auth.import): WorkBuddy's sign-in file (marchen_cc on X)
-			imp = provider.ImportPluginFiles
-		}
-		// the address a sign-in's browser ended on, pasted here rather than
-		// in the sign-in's Callback URL field, finishes that sign-in: it is
-		// no account file, and never goes to the vendor as a token
-		res, rest := provider.PastedSignIns(in.Files)
-		if in.Target != nil {
-			// a targeted import takes account files only
-			res, rest = nil, in.Files
-		}
-		if len(rest) > 0 {
-			more, err := imp(ctx, in.Agent, rest)
-			if err != nil && len(res) == 0 {
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 				fail(rw, err)
 				return
 			}
+			st, err := provider.StartSignInWith(in.Agent, provider.SignInOptions{Site: in.Site, Proxy: in.Proxy, User: in.User, Away: in.LinkOnly || in.Away})
 			if err != nil {
-				more = []provider.ImportedAccount{{Status: "failed", Error: err.Error()}}
+				fail(rw, err)
+				return
 			}
-			res = append(res, more...)
-		}
-		if in.Agent == "claude" && slices.ContainsFunc(res, func(a provider.ImportedAccount) bool {
-			return a.Status == "added" || a.Status == "updated" || a.Status == "exists"
-		}) {
-			// as for a setup-token: no sign-in downloaded Claude Code
-			// for an account imported
+			// one that installs a CLI first has no URL yet: the window opens it
+			// once there is one
+			writeJSON(rw, openSignIn(w, st, in.LinkOnly))
+		})
+		mux.HandleFunc("GET /api/signin/{id}", func(rw http.ResponseWriter, r *http.Request) {
+			st, ok := provider.SignInStatus(r.PathValue("id"))
+			if !ok {
+				http.NotFound(rw, r)
+				return
+			}
+			writeJSON(rw, st)
+		})
+		mux.HandleFunc("POST /api/signin/{id}/cancel", func(rw http.ResponseWriter, r *http.Request) {
+			provider.CancelSignIn(r.PathValue("id"))
+			rw.WriteHeader(http.StatusNoContent)
+		})
+		mux.HandleFunc("POST /api/signin/{id}/callback", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ URL string }
+			if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if err := provider.SubmitSignInCallback(r.PathValue("id"), in.URL); err != nil {
+				fail(rw, err)
+				return
+			}
+			rw.WriteHeader(http.StatusNoContent)
+		})
+		// A Claude account from a setup-token (`claude setup-token`), which
+		// Claude Code takes in CLAUDE_CODE_OAUTH_TOKEN: nothing is asked of
+		// Anthropic, and the token is never echoed back.
+		mux.HandleFunc("POST /api/signin/claude-token", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct{ Token string }
+			if err := json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			user, err := provider.AddClaudeSetupToken(in.Token)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			// the account's requests run through Claude Code, which no
+			// sign-in downloaded for it (Alex on Discord, in Docker)
 			fetchClaudeCode()
-		}
-		agent.SyncCatalogSoon()
-		writeJSON(rw, struct {
-			Results   []provider.ImportedAccount `json:"results"`
-			Providers providersJSON              `json:"providers"`
-		}{res, providersState()})
-	})
-	// ChatGPT and Claude accounts taken out as a file Sub2API, CLIProxyAPI
-	// or magpie imports (heyiwei5 and Rk1ngggg on X). The file holds live
-	// sign-ins: it is written 0600 into Downloads, never sent to the page,
-	// and its tokens are never logged.
-	mux.HandleFunc("POST /api/signin/export", func(rw http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Agent, Format string
-			Users         []string
-		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
-			fail(rw, err)
-			return
-		}
-		res, err := provider.ExportLogins(in.Agent, in.Format, in.Users)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		dir := downloads()
-		stamp := time.Now().Format("2006-01-02")
-		if in.Format == provider.ExportCLIProxy {
-			// one file an account, in a folder of their own
-			base := filepath.Join(dir, "magpie-cliproxyapi-"+in.Agent+"-"+stamp)
-			dir = base
-			for i := 2; ; i++ {
-				if _, err := os.Stat(dir); err != nil {
-					break
-				}
-				dir = fmt.Sprintf("%s-%d", base, i)
+			writeJSON(rw, map[string]string{"user": user})
+		})
+		// Accounts brought in from another tool's export (Antigravity's, from
+		// Antigravity Cockpit, Antigravity Manager, CLIProxyAPI; ChatGPT's and
+		// Claude's from CLIProxyAPI or the agents' own files), each file's
+		// text as it is; each checked with the vendor before it is kept.
+		mux.HandleFunc("POST /api/signin/import", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Agent string
+				Files []string
+				// ChatGPT accounts kept with the file's access token only,
+				// never renewed (EastonXvii on X)
+				AccessOnly bool
+				// for an outside tool that signed an account in again
+				// (xjdata on X): the proxy this import's requests go through,
+				// kept nowhere, and the one account it may update
+				Proxy  *string
+				Target *provider.ImportTarget
 			}
-		} else {
-			res.Files[0].Name = "magpie-sub2api-" + in.Agent + "-" + stamp + ".json"
-		}
-		paths, err := provider.WriteExport(res, dir)
-		if err != nil {
-			fail(rw, err)
-			return
-		}
-		shown := dir
-		if len(paths) == 1 {
-			shown = paths[0]
-		}
-		_ = w.OpenFolder(dir) // saved either way; the path is in the answer
-		writeJSON(rw, struct {
-			Path     string                     `json:"path"`
-			Accounts []string                   `json:"accounts"`
-			Skipped  []provider.ImportedAccount `json:"skipped"`
-		}{tilde(shown), res.Accounts, res.Skipped})
-	})
+			if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			if (in.Proxy != nil || in.Target != nil) && in.Agent != "codex" && in.Agent != "claude" {
+				fail(rw, fmt.Errorf("a proxy or target is taken for ChatGPT and Claude accounts only, not %s", in.Agent))
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+			defer cancel()
+			imp := provider.ImportGoogleAccounts
+			if in.Agent == "codex" || in.Agent == "claude" {
+				// ChatGPT and Claude sign-ins: CLIProxyAPI's auth files, Codex
+				// CLI's auth.json, Claude Code's .credentials.json
+				imp = func(ctx context.Context, agent string, files []string) ([]provider.ImportedAccount, error) {
+					return provider.ImportLoginsWith(ctx, agent, files, provider.ImportOptions{
+						AccessOnly: in.AccessOnly && agent == "codex", Proxy: in.Proxy, Target: in.Target})
+				}
+			} else if in.Agent == "factory" {
+				// Factory API keys (fk-…), as droid takes FACTORY_API_KEY (#506)
+				imp = func(ctx context.Context, _ string, files []string) ([]provider.ImportedAccount, error) {
+					return provider.ImportFactoryKeys(ctx, files)
+				}
+			} else if provider.PluginImportable(in.Agent) {
+				// a plugin's subscription whose plugin reads such files itself
+				// (auth.import): WorkBuddy's sign-in file (marchen_cc on X)
+				imp = provider.ImportPluginFiles
+			}
+			// the address a sign-in's browser ended on, pasted here rather than
+			// in the sign-in's Callback URL field, finishes that sign-in: it is
+			// no account file, and never goes to the vendor as a token
+			res, rest := provider.PastedSignIns(in.Files)
+			if in.Target != nil {
+				// a targeted import takes account files only
+				res, rest = nil, in.Files
+			}
+			if len(rest) > 0 {
+				more, err := imp(ctx, in.Agent, rest)
+				if err != nil && len(res) == 0 {
+					fail(rw, err)
+					return
+				}
+				if err != nil {
+					more = []provider.ImportedAccount{{Status: "failed", Error: err.Error()}}
+				}
+				res = append(res, more...)
+			}
+			if in.Agent == "claude" && slices.ContainsFunc(res, func(a provider.ImportedAccount) bool {
+				return a.Status == "added" || a.Status == "updated" || a.Status == "exists"
+			}) {
+				// as for a setup-token: no sign-in downloaded Claude Code
+				// for an account imported
+				fetchClaudeCode()
+			}
+			agent.SyncCatalogSoon()
+			writeJSON(rw, struct {
+				Results   []provider.ImportedAccount `json:"results"`
+				Providers providersJSON              `json:"providers"`
+			}{res, providersState()})
+		})
+		// ChatGPT and Claude accounts taken out as a file Sub2API, CLIProxyAPI
+		// or magpie imports (heyiwei5 and Rk1ngggg on X). The file holds live
+		// sign-ins: it is written 0600 into Downloads, never sent to the page,
+		// and its tokens are never logged.
+		mux.HandleFunc("POST /api/signin/export", func(rw http.ResponseWriter, r *http.Request) {
+			var in struct {
+				Agent, Format string
+				Users         []string
+			}
+			if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
+				fail(rw, err)
+				return
+			}
+			res, err := provider.ExportLogins(in.Agent, in.Format, in.Users)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			dir := downloads()
+			stamp := time.Now().Format("2006-01-02")
+			if in.Format == provider.ExportCLIProxy {
+				// one file an account, in a folder of their own
+				base := filepath.Join(dir, "magpie-cliproxyapi-"+in.Agent+"-"+stamp)
+				dir = base
+				for i := 2; ; i++ {
+					if _, err := os.Stat(dir); err != nil {
+						break
+					}
+					dir = fmt.Sprintf("%s-%d", base, i)
+				}
+			} else {
+				res.Files[0].Name = "magpie-sub2api-" + in.Agent + "-" + stamp + ".json"
+			}
+			paths, err := provider.WriteExport(res, dir)
+			if err != nil {
+				fail(rw, err)
+				return
+			}
+			shown := dir
+			if len(paths) == 1 {
+				shown = paths[0]
+			}
+			_ = w.OpenFolder(dir) // saved either way; the path is in the answer
+			writeJSON(rw, struct {
+				Path     string                     `json:"path"`
+				Accounts []string                   `json:"accounts"`
+				Skipped  []provider.ImportedAccount `json:"skipped"`
+			}{tilde(shown), res.Accounts, res.Skipped})
+		})
+	}
 	// StepFun's Step Plan windows: the session the user copied from their
 	// browser with magpie's bookmarklet, the provider's own (two on one
 	// site can be two accounts, #2384), on the provider's platform

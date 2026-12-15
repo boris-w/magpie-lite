@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/yetone/magpie/internal/browserext"
+	"github.com/yetone/magpie/internal/edition"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -42,6 +43,9 @@ func OnGateway() []*Agent {
 // Claude Science's daemon, started for the old address, is drift
 // (scienceCheck) and is started again with the rest.
 func Rewire(as []*Agent) (moved []string, err error) {
+	if edition.GatewayOnly {
+		return nil, nil
+	}
 	var off []*Agent
 	for _, a := range as {
 		if d := a.Drift(); d != nil && d.Kind == "unwired" {
@@ -63,6 +67,9 @@ func Rewire(as []*Agent) (moved []string, err error) {
 // connected while nothing was shared kept gateway.Token, which the gateway
 // turns away from beyond loopback, after sharing was turned on for it.
 func Rekey(as []*Agent) (moved []string, err error) {
+	if edition.GatewayOnly {
+		return nil, nil
+	}
 	var away []*Agent
 	for _, a := range as {
 		if a.Gateway != nil && (onAnotherMachine(a.Gateway()) || a.ID == "claude-desktop" && settings.Shared().DesktopGateway != "") {
@@ -88,6 +95,9 @@ func SetKeyHere(on bool) (rekeyed, err error) {
 	}
 	if err := settings.SetLocalKey(on); err != nil {
 		return nil, err
+	}
+	if edition.GatewayOnly {
+		return nil, nil
 	}
 	_, rekeyed = RekeyHere(as)
 	browserext.Refresh(gateway.URL(), gateway.ExtensionKeyHere())
