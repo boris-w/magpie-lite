@@ -47,7 +47,7 @@ const winRuntime = !web ? import("/wails/runtime.js").catch(() => null) : Promis
 // theme.js already applied the theme and text size before the first paint.
 if (window.bootPrefs) setLocale(window.bootPrefs.lang);
 
-let state = { catalog: "", settings: {} };
+let state = { clients: [], catalog: "", settings: {} };
 let prefs = null; // the settings page: theme, lang, version, dir, gateway
 let providers = null; // { providers, presets, gateway }
 let view = "";
@@ -10131,13 +10131,13 @@ try { panelTab = localStorage.getItem("magpie.panelTab") || firstPanelTab; } cat
 function setPanelTab(tab) {
   const tabs = $("#ptabs");
   // A previous tab may be unavailable in this version or have no cards.
-  const b = tabs.querySelector(`[data-ptab="${tab}"]`);
-  if (!b || b.hidden) tab = firstPanelTab;
+  const buttons = [...tabs.querySelectorAll("button[data-ptab]")];
+  if (!buttons.some((b) => b.dataset.ptab === tab && !b.hidden)) tab = firstPanelTab;
   if (tab !== "usage") panelPeek = "";
   panelTab = tab;
   try { localStorage.setItem("magpie.panelTab", tab); } catch {}
   document.body.dataset.ptab = tab;
-  for (const b of tabs.querySelectorAll("button")) {
+  for (const b of buttons) {
     b.classList.toggle("on", b.dataset.ptab === tab);
     b.setAttribute("aria-selected", String(b.dataset.ptab === tab));
   }

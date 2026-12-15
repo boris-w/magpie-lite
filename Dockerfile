@@ -16,11 +16,13 @@ RUN go run ./build/assetpack internal/gui/assets internal/gui/assets.zip \
       -ldflags "-s -w -X main.version=${VERSION}" -o /out/magpie . \
     && mkdir -p /config/home /config/cache /config/data /config/state
 
-# The gateway and original web UI need no MCP tool runtimes.
+# GitHub archives work without git. Other Git skill sources use the git CLI.
 FROM debian:13-slim
 
+ARG WITH_GIT=0
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
+    && if [ "$WITH_GIT" = 1 ]; then apt-get install -y --no-install-recommends git; fi \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -g 65532 nonroot \
     && useradd -u 65532 -g nonroot -d /config/home -s /bin/bash nonroot

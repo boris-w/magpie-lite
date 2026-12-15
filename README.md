@@ -60,6 +60,8 @@ docker run --rm --name magpie-lite -v magpie-lite-data:/config \
   magpie-lite serve --web=0.0.0.0:3430
 ```
 
+The default image can install skills from local folders and public GitHub archives. For other Git repositories, include Git with `docker build --build-arg WITH_GIT=1 -t magpie-lite .`. Local MCP commands need their runtimes inside the container.
+
 The Library inside Docker only sees files available in the container. To manage local clients, use the desktop app or run the web UI directly on the host.
 
 Open the management link from the container log on the host using `127.0.0.1:3430` and the printed query string. Create a gateway key for calls from the host. Both published ports are limited to the host's loopback address.

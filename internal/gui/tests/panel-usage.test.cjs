@@ -78,7 +78,13 @@ function page(q) {
 }
 
 function serve(lang, asked, opened, fitted = [], resize) {
-  const state = { settings: { lang, theme: "light" } };
+  const state = {
+    clients: [
+      { id: "codex", name: "Codex", icon: "codex-color" },
+      { id: "claude", name: "Claude Code", icon: "claudecode-color" },
+    ],
+    settings: { lang, theme: "light" },
+  };
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
@@ -409,7 +415,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       await q.locator("#panelRouting").waitFor();
       assert(!(await q.locator("#panelUsage").isVisible()));
       // Older builds can leave the last tab pointing to a retired view.
-      for (const tab of ["agents", "usage", "stats", "routing", "profiles", "art"]) {
+      for (const tab of ["agents", "usage", "stats", "routing", "profiles", "art", 'invalid"']) {
         const failed = [];
         const x = await (await browser.newContext({ viewport: { width: 440, height: 500 }, reducedMotion: "reduce" })).newPage();
         pages.push(x);
@@ -424,7 +430,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await x.locator(picked === "routing" ? "#panelRouting" : "#panelUsage .pu-tot").waitFor();
         assert.equal(await x.locator("#ptabs button.on").getAttribute("data-ptab"), picked);
         assert.equal(await x.evaluate(() => localStorage.getItem("magpie.panelTab")), picked);
-        assert.deepEqual(failed, [], `the panel failed to load on the `{tab} tab`);
+        assert.deepEqual(failed, [], `the panel failed to load on the ${tab} tab`);
         assert.equal(await x.locator("#ptabs button:not([hidden])").count(), 2, `the tabs are there on ${tab}`);
       }
 

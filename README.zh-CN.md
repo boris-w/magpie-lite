@@ -60,6 +60,8 @@ docker run --rm --name magpie-lite -v magpie-lite-data:/config \
   magpie-lite serve --web=0.0.0.0:3430
 ```
 
+默认镜像可以从本地目录和公开的 GitHub 归档安装技能。要从其他 Git 仓库安装，构建时用 `docker build --build-arg WITH_GIT=1 -t magpie-lite .` 加入 Git。本地 MCP 命令所需的运行环境也要装在容器中。
+
 容器中的资源库只能读写容器可见的文件。需要管理本机客户端时，优先使用桌面版或直接在本机运行 Web 版。
 
 在宿主机打开容器日志中的管理链接。地址使用 `127.0.0.1:3430`，保留链接中打印的登录参数。宿主机调用容器内的模型需要创建网关密钥。示例仅将端口映射到宿主机回环地址。

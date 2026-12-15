@@ -2918,27 +2918,41 @@ magpie.section("library", (addPage) => {
     const h = s && health.get(s.name)?.h;
     return !!h && s.transport === "http" && h.state === "auth" && !!h.oauth && h.why !== "own";
   }
+  function cancelRemoteSignIn(sg) {
+    if (sg.id) return api("library/mcp-signin/" + sg.id + "/cancel", {}).catch(() => {});
+  }
+  // Cancel can precede the response that gives us the id. Close that
+  // session as soon as it arrives, even if the same server was clicked again.
+  function acceptSignIn(attempt, st) {
+    if (mcpSigning !== attempt) {
+      cancelRemoteSignIn(st);
+      return false;
+    }
+    if (web && st.url && !st.linkOnly) api("open", { url: st.url }).catch(() => {});
+    mcpSigning = { ...st, name: attempt.name };
+    return true;
+  }
   // a sign-in from a row's status, as the dialog's Sign in starts one; the
   // dialog opens when the user has something to do there: the browser
   // didn't open (the link to open by hand) or the sign-in failed
   async function signInFromRow(s) {
     const name = s.name;
-    mcpSigning = { name, state: "starting" };
+    const attempt = { name, state: "starting" };
+    mcpSigning = attempt;
     signMoved(name);
     try {
       const st = await api("library/mcp-signin", { name });
-      if (mcpSigning?.name !== name || mcpSigning.id) return; // canceled
-      if (web && st.url && !st.linkOnly) api("open", { url: st.url }).catch(() => {});
-      mcpSigning = { ...st, name };
+      if (!acceptSignIn(attempt, st)) return;
       signMoved(name);
       if (st.openError || st.linkOnly) editServer(s);
       followSignIn(st.id, name);
     } catch (e) {
-      if (mcpSigning?.name !== name) return;
-      mcpSigning = { name, state: "failed", error: t(e.message) };
+      if (mcpSigning !== attempt) return;
+      const failed = { name, state: "failed", error: t(e.message) };
+      mcpSigning = failed;
       // made direct when it admits only the apps it lists (refusedAt)
       await api("library").then(take, () => {});
-      if (mcpSigning?.name !== name) return;
+      if (mcpSigning !== failed) return;
       signMoved(name);
       editServer(lib.servers.find((x) => x.name === name) || s);
     }
@@ -2947,6 +2961,7 @@ magpie.section("library", (addPage) => {
   async function followSignIn(id, name) {
     while (mcpSigning?.id === id) {
       await new Promise((r) => setTimeout(r, 800));
+      if (mcpSigning?.id !== id) return;
       let st;
       try { st = await api("library/mcp-signin/" + id); } catch { continue; }
       if (mcpSigning?.id !== id) return;
@@ -2977,8 +2992,10 @@ magpie.section("library", (addPage) => {
       if (sg && (sg.state === "starting" || sg.state === "waiting")) {
         line.append(el("span", "note", sg.state === "starting" ? t("Opening the sign-in…") : t("Finish signing in in your browser…")),
           button(t("Cancel"), "", async () => {
-            if (sg.id) await api("library/mcp-signin/" + sg.id + "/cancel", {}).catch(() => {});
+            if (mcpSigning !== sg) return;
             mcpSigning = null;
+            await cancelRemoteSignIn(sg);
+            if (mcpSigning) return;
             draw();
             signMoved(name);
           }));
@@ -3064,24 +3081,22 @@ magpie.section("library", (addPage) => {
       return f;
     }
     async function start(label) {
-      const was = name;
-      mcpSigning = { name, state: "starting" };
+      const attempt = { name, state: "starting" };
+      mcpSigning = attempt;
       draw();
       try {
         if (ready) {
           const saved = await ready();
           // canceled while it was saved
-          if (mcpSigning?.name !== was || mcpSigning.id) return;
-          name = saved;
-          mcpSigning = { name, state: "starting" };
+          if (mcpSigning !== attempt) return;
+          name = attempt.name = saved;
         }
         const st = await api("library/mcp-signin", typeof label === "string" ? { name, add: true, label } : { name });
-        if (web && st.url && !st.linkOnly) api("open", { url: st.url }).catch(() => {});
-        mcpSigning = { ...st, name };
+        if (!acceptSignIn(attempt, st)) return;
         draw();
         followSignIn(st.id, name);
       } catch (e) {
-        if (!mcpSigning) return; // canceled
+        if (mcpSigning !== attempt) return;
         // magpie's words in the reader's language, where it has them
         mcpSigning = { name, state: "failed", error: t(e.message) };
         draw();

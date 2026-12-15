@@ -110,6 +110,38 @@ jobs:
           if-no-files-found: warn
           retention-days: 5
 
+  container:
+    name: Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the gateway and Library in an isolated container
+        run: |
+          docker build -t magpie-lite:ci .
+          docker run --rm --network none --entrypoint /bin/sh magpie-lite:ci -ec '
+            test "$(id -u)" -ne 0
+            magpie library > /tmp/library
+            grep -q "MCP servers" /tmp/library
+            grep -q "Skills" /tmp/library
+            magpie serve --web=0.0.0.0:3430 >/tmp/serve.log 2>&1 &
+            pid=$!
+            for i in $(seq 1 30); do
+              kill -0 "$pid"
+              if magpie healthcheck 2>/dev/null && curl -s -o /dev/null --max-time 2 http://127.0.0.1:3430/; then
+                exit 0
+              fi
+              sleep 1
+            done
+            exit 1
+          '
+      - name: Check optional Git support for skill repositories
+        run: |
+          docker build --build-arg WITH_GIT=1 -t magpie-lite:git .
+          docker run --rm --network none --entrypoint git magpie-lite:git --version
+
   package:
     name: Package / ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
@@ -153,7 +185,7 @@ jobs:
 
   draft:
     name: Draft tagged release
-    needs: [go, ui, package]
+    needs: [go, ui, container, package]
     if: github.repository == 'boris-w/magpie-lite' && github.event_name == 'push' && startsWith(github.ref,'refs/tags/v')
     permissions:
       contents: write

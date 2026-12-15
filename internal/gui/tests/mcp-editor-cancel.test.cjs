@@ -102,6 +102,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
             assert.equal(await ask.count(), 0, "asked to discard");
           };
           const stopSignIn = async () => {
+            await box.getByText(w("Finish signing in in your browser…"), { exact: true }).waitFor();
             await box.getByRole("button", { name: w("Cancel"), exact: true }).click();
             await box.getByRole("button", { name: w("Sign in"), exact: true }).waitFor();
           };
@@ -144,7 +145,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await ed.locator("input.mono").first().fill(GH + "readonly");
           await ed.locator(".lib-pair .lib-x").click();
           await box.getByRole("button", { name: w("Save and sign in"), exact: true }).click();
-          await box.getByRole("button", { name: w("Cancel"), exact: true }).waitFor();
+          await box.getByText(w("Finish signing in in your browser…"), { exact: true }).waitFor();
           await page.waitForFunction(() => document.querySelector("#modal .lib-editor > .bar button.primary"));
           await box.getByRole("button", { name: w("Cancel"), exact: true }).click();
           // saved: the same URL is no other server, so the button says Sign in

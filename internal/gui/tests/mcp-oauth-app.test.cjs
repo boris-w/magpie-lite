@@ -46,6 +46,7 @@ function server(lang, calls) {
       return route.fulfill({ json: { id: "s1", server: s.name, state: "waiting" } });
     }
     if (url.pathname === "/api/library/mcp-signin/s1/cancel") { calls.push("cancel"); return route.fulfill({ json: {} }); }
+    if (url.pathname === "/api/library/mcp-signin/late/cancel") { calls.push("cancel late"); return route.fulfill({ status: 204 }); }
     if (url.pathname === "/api/library/mcp-signin/s1") return route.fulfill({ json: { id: "s1", state: "waiting" } });
     if (url.pathname === "/api/library/servers/save") {
       const { old, server: s } = req.postDataJSON();
@@ -130,9 +131,35 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.equal(await input("Callback port").inputValue(), "3118");
           await hint("http://localhost:3118/callback").waitFor();
           await box.getByRole("button", { name: w("Save and sign in"), exact: true }).click();
+          await box.getByText(w("Finish signing in in your browser…"), { exact: true }).waitFor();
           await box.getByRole("button", { name: w("Cancel"), exact: true }).click();
           await box.getByRole("button", { name: w("Sign in"), exact: true }).waitFor();
           assert.deepEqual(calls.slice(1), ["save github " + JSON.stringify({ clientId: ID, clientSecret: SECRET, callbackPort: 3118 }), "start github " + ID, "cancel"]);
+
+          // Cancel while the server is still preparing the browser link.
+          // Releasing its reply must close the late session without opening it.
+          let release;
+          await page.evaluate(() => {
+            window.openedLinks = [];
+            window.open = (link) => { window.openedLinks.push(link); return null; };
+          });
+          const gate = new Promise((resolve) => { release = resolve; });
+          const startURL = "**/api/library/mcp-signin";
+          await page.route(startURL, async (route) => {
+            await gate;
+            await route.fulfill({ json: { id: "late", state: "waiting", url: "https://example.test/login" } });
+          }, { times: 1 });
+          const start = page.waitForRequest(startURL);
+          await box.getByRole("button", { name: w("Sign in"), exact: true }).click();
+          await start;
+          await box.getByRole("button", { name: w("Cancel"), exact: true }).click();
+          await box.getByRole("button", { name: w("Sign in"), exact: true }).waitFor();
+          const lateCancel = page.waitForResponse("**/api/library/mcp-signin/late/cancel");
+          release();
+          assert.equal((await lateCancel).status(), 204);
+          assert.deepEqual(calls.slice(4), ["cancel late"]);
+          assert.deepEqual(await page.evaluate(() => window.openedLinks), []);
+          assert(await box.getByRole("button", { name: w("Sign in"), exact: true }).isVisible());
           await cancel(false);
 
           // kept: shown again; taken away, saved without it

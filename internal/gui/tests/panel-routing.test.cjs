@@ -39,7 +39,13 @@ const routes = [
 ];
 
 function serve(lang, opened, live) {
-  const state = { settings: { lang, theme: "light" } };
+  const state = {
+    clients: [
+      { id: "codex", name: "Codex", icon: "codex-color" },
+      { id: "claude", name: "Claude Code", icon: "claudecode-color" },
+    ],
+    settings: { lang, theme: "light" },
+  };
   return async (route) => {
     const req = route.request(), url = new URL(req.url());
     const json = (data) => route.fulfill({ json: data });
