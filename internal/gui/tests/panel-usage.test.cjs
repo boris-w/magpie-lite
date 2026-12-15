@@ -148,12 +148,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
       const asked = [], opened = [];
       const p = await open("http://magpie.test/?mode=panel", { width: 440, height: 340 }, asked, opened);
-      assert.equal((await p.locator('[data-ptab="stats"]').textContent()).trim(), w.tab);
-      assert.equal((await p.locator('[data-ptab="usage"]').textContent()).trim(), w.quota, "the allowances keep their tab");
-      await p.locator('[data-ptab="usage"][hidden]').waitFor({state:"attached"});
+      assert.equal((await p.locator('#ptabs [data-ptab="stats"]').textContent()).trim(), w.tab);
+      assert.equal((await p.locator('#ptabs [data-ptab="usage"]').textContent()).trim(), w.quota, "the allowances keep their tab");
+      await p.locator('#ptabs [data-ptab="usage"][hidden]').waitFor({state:"attached"});
       assert.deepEqual(await p.locator("#ptabs button").evaluateAll((bs) => bs.map((b) => b.dataset.ptab)), ["usage", "stats", "routing"]);
       assert.equal(await p.locator("#ptabs button:not([hidden])").count(), 2, "no allowances means no allowances tab");
-      await p.locator('[data-ptab="stats"]').click();
+      await p.locator('#ptabs [data-ptab="stats"]').click();
       await p.locator("#panelUsage .pu-tot").waitFor();
       assert(await p.locator("#panelUsage").isVisible());
       assert.equal(await p.locator("#panelUsage > .usage-note").textContent(), lang === "zh" ? "统计经过与不经过 magpie 的调用；本地拒绝的请求不计入汇总。" : "Calls through magpie or not; local rejections excluded from totals.");
