@@ -23,7 +23,6 @@ import (
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"github.com/yetone/magpie/internal/termsafe"
-	"github.com/yetone/magpie/internal/update"
 )
 
 // version is the root main package's, set at build time
@@ -166,7 +165,6 @@ func Main(v string) {
 	endProbesOnSignal()
 	gateway.Version = version
 	netproxy.Install()
-	update.GUI = hasGUI
 	err = run(os.Args[1:])
 	proc.EndProbes() // a CLI still being asked something isn't left to init
 
@@ -185,11 +183,7 @@ func Main(v string) {
 	exit(0)
 }
 
-// exit ends magpie with code, every plugin host it started ended and
-// waited for first: a host whose stdin closes leaves only once its calls
-// are answered, and one still asking a browser-backed plugin for its
-// models outlived the command that started it, its Chrome profiles held
-// (#7146).
+// Record the exit code before ending the process.
 func exit(code int) {
 	applog.Ended(fmt.Sprintf("exit code %d", code)) // the app's run, when this is one
 	endProcess(code)
@@ -215,15 +209,9 @@ var startUp = func() {
 	if _, err := provider.CarryNativeFetch(); err != nil {
 		fmt.Fprintf(os.Stderr, "magpie: DeepSeek web fetch: %v\n", err)
 	}
-	// the providers and settings read once for every agent's fields, which
-	// the moves below look at (a write among them reads them again)
-
 }
 
-// servesPages is whether magpie run with args serves plugins' pages,
-// and so runs the services they talk to (plugin.ServePages): the app,
-// tray, web, serve and the TUI do; a command that does its work and
-// ends doesn't.
+// servesPages identifies long-running gateway and UI commands.
 func servesPages(args []string) bool {
 	if len(args) == 0 {
 		return true
@@ -257,15 +245,9 @@ func gatewayCommand(cmd string) bool {
 }
 
 func run(args []string) error {
-	if len(args) != 0 {
-		if !gatewayCommand(args[0]) {
-			return fmt.Errorf("command %q is not available in Magpie Lite. Run magpie --help for gateway commands", args[0])
-		}
-
+	if len(args) != 0 && !gatewayCommand(args[0]) {
+		return fmt.Errorf("command %q is not available in Magpie Lite. Run magpie --help for gateway commands", args[0])
 	}
-	// a command that saved a provider or a group ends with the agents'
-	// files written, which its save no longer waits for; and a test's run
-	// leaves catalog.Changed as it found it
 	if helpAsked(args) {
 		fmt.Println(strings.TrimRight(helpFor(args), "\n"))
 		return nil
@@ -276,9 +258,7 @@ func run(args []string) error {
 	if f := strayFlag(args); f != "" {
 		return fmt.Errorf("unknown flag %s: nothing was changed\n\n%s", f, strings.TrimRight(helpFor(args), "\n"))
 	}
-	// nor is anything for the version or the notices: startUp read the
-	// providers, which started a plugin host beside the running gateway's
-	// (#7146)
+	// Version and license queries do not load the configuration.
 	if len(args) > 0 {
 		switch args[0] {
 		case "-v", "--version", "version":
@@ -333,11 +313,7 @@ func run(args []string) error {
 
 		gateway.Serves = "web"
 		return webCmd(nil)
-
 	}
-	// a magpie:// link the system handed over (Windows, Linux): the app
-	// opens it for the user to confirm
-
 	// how this process was started, for the Routing page of another magpie on
 	// this computer to name the one that serves the gateway (#2606)
 	switch args[0] {
@@ -350,8 +326,7 @@ func run(args []string) error {
 	case "web":
 		return webCmd(args[1:])
 	case "app", "gui":
-		// `magpie gui settings`: the window on that tab, as a restart to
-		// update from it comes back (update.RelaunchArgs)
+		// `magpie gui settings` opens the named tab.
 		if len(args) > 1 {
 			return runWindow(args[1])
 		}

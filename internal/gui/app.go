@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,7 +26,6 @@ import (
 	"github.com/yetone/magpie/internal/omarchy"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
-	"github.com/yetone/magpie/internal/shortcut"
 	"github.com/yetone/magpie/internal/webview2env"
 )
 
@@ -366,16 +364,11 @@ func Run(version string, showMain bool, link string) error {
 	if runningAlready(showMain || OpenPanel, link) {
 		return nil
 	}
-	// a restart magpie made by itself: back as it was, taking no focus
-	// (quiet_restart.go)
-	quiet, minimised := takeQuietRestart()
 	// a plain open with Show window when magpie opens Off: the tray icon
 	// alone, as at login
-	if plainOpenInTray(showMain, PlainOpen, quiet, settings.Shared()) {
+	if plainOpenInTray(showMain, PlainOpen, settings.Shared()) {
 		showMain = false
 	}
-	quietShow.Store(quiet && showMain)
-	quietMinimised.Store(quiet && showMain && minimised)
 	// before the first webview, which opens WebKit's data where programName says
 	keepWebData()
 
@@ -399,9 +392,7 @@ func Run(version string, showMain bool, link string) error {
 
 		handler = Handler(h, gw)
 	}
-	// a quiet start joins the Dock once started (below): Wails activates
-	// an app that starts in it
-	policy := dockPolicy(settings.Shared().Dock && !quiet)
+	policy := dockPolicy(settings.Shared().Dock)
 	webView2Prepare()
 	h.app = application.New(application.Options{
 		// Windows and Linux start a new process for a magpie:// link (or a
@@ -682,14 +673,7 @@ func Run(version string, showMain bool, link string) error {
 	}
 	if showMain {
 		view := argView(OpenView)
-		if OpenUninstall {
-			view = uninstallView
-		}
 		h.whenReady(func() { h.ShowMain(view) })
-	} else if quiet && settings.Shared().Dock {
-		// kept out of the Dock to start (Mac options above), it joins
-		// now without coming to the front
-		h.whenReady(func() { setDock(true, false) })
 	}
 	if OpenPanel {
 		h.whenReady(func() { application.InvokeAsync(h.togglePanel) })
@@ -753,8 +737,6 @@ func singleInstance(h *host) *application.SingleInstanceOptions {
 			case len(args) == 1 && args[0] == "tray":
 			case len(args) == 1 && args[0] == "panel":
 				h.whenReady(func() { application.InvokeAsync(h.togglePanel) })
-			case slices.Equal(args, shortcut.UninstallArgs):
-				h.whenReady(func() { h.ShowMain(uninstallView) })
 			case len(args) == 2 && (args[0] == "gui" || args[0] == "app"):
 				h.whenReady(func() { h.ShowMain(argView(args[1])) })
 			default:
@@ -866,16 +848,7 @@ func panelOptions(goos, theme string) application.WebviewWindowOptions {
 // icon runs it (see omarchy.AddWidget).
 var OpenPanel bool
 
-// OpenUninstall opens the window on Settings › Uninstall magpie, asking
-// (Windows' Installed apps, shortcut.UninstallArgs).
-var OpenUninstall bool
-
-// uninstallView is Settings' About part with Uninstall magpie's question
-// open (uninstallMagpie in app.js).
-const uninstallView = "settings&tab=about&uninstall=1"
-
-// OpenView is the tab the window opens on, as `magpie gui settings` asks:
-// a restart to update comes back where it was asked for.
+// OpenView is the requested tab, for example `magpie gui settings`.
 var OpenView string
 
 // PlainOpen: magpie was opened with no arguments, as the Finder, the Dock,
@@ -885,15 +858,9 @@ var OpenView string
 // Show window when magpie opens is Off (plainOpenInTray).
 var PlainOpen bool
 
-// plainOpenInTray says whether this start, asked to show the window,
-// shows the tray icon alone instead: a plain open with Settings › General
-// › Advanced › Show window when magpie opens Off (settings.OpenInTray;
-// Alex on Discord, whose updater opens magpie again after each update).
-// A restart magpie made by itself (quiet) comes back as it was, and an
-// open for a tab or Uninstall shows it. Asked after runningAlready, so
-// opening magpie again while it runs still shows the running one's window.
-func plainOpenInTray(showMain, plain, quiet bool, s settings.Settings) bool {
-	return showMain && plain && !quiet && s.OpenInTray && OpenView == "" && !OpenUninstall
+// A plain launch honors the tray preference. Opening a tab shows the window.
+func plainOpenInTray(showMain, plain bool, s settings.Settings) bool {
+	return showMain && plain && s.OpenInTray && OpenView == ""
 }
 
 // Started is called once the app has started, by when Wails handles SIGINT

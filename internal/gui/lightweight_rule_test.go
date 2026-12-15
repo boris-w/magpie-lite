@@ -93,38 +93,37 @@ func TestMainOnFirstOpen(t *testing.T) {
 // On Windows, WebView2's Embed runs a nested Win32 message pump while
 // NewWithOptions is creating a window, so a tray double-click or repeated
 // clicks can re-enter openMain before h.main is set. pendingMain keeps only
-// one creation in flight, keeps the latest non-empty URL, and upgrades a
-// quiet/minimised reveal when an active open arrives during creation.
+// one creation in flight and keeps the latest non-empty URL.
 func TestPendingMainCoalescesReentrantOpens(t *testing.T) {
 	var p pendingMain
-	if !p.begin("", true, true) {
+	if !p.begin("") {
 		t.Fatal("first begin rejected")
 	}
-	if p.begin("/?view=settings", true, false) {
+	if p.begin("/?view=settings") {
 		t.Fatal("re-entrant begin was allowed to create a second window")
 	}
-	if p.begin("", false, false) {
+	if p.begin("") {
 		t.Fatal("second re-entrant begin was allowed to create a third window")
 	}
-	url, quiet, minimised := p.finish()
-	if url != "/?view=settings" || quiet || minimised {
-		t.Fatalf("finish = (%q, quiet=%v, minimised=%v), want (\"/?view=settings\", false, false)", url, quiet, minimised)
+	url := p.finish()
+	if url != "/?view=settings" {
+		t.Fatalf("unexpected pending URL %q", url)
 	}
 	// After finish, a new creation is allowed again.
-	if !p.begin("/?view=usage", true, true) {
+	if !p.begin("/?view=usage") {
 		t.Fatal("begin after finish rejected")
 	}
 	// A later non-empty URL overrides an earlier pending one; cancel resets state.
-	if p.begin("/?view=providers", true, true) {
+	if p.begin("/?view=providers") {
 		t.Fatal("re-entrant begin during second cycle was allowed")
 	}
 	p.cancel()
-	if !p.begin("", false, false) {
+	if !p.begin("") {
 		t.Fatal("begin after cancel rejected")
 	}
-	url, quiet, minimised = p.finish()
-	if url != "" || quiet || minimised {
-		t.Fatalf("finish after cancel = (%q, %v, %v), want (\"\", false, false)", url, quiet, minimised)
+	url = p.finish()
+	if url != "" {
+		t.Fatalf("unexpected pending URL %q", url)
 	}
 }
 
@@ -176,7 +175,7 @@ func TestReentrantWindowCreationGuardsWired(t *testing.T) {
 	for _, want := range []string{
 		"if !mainClosingHides(h.gone.Load() == w,",
 		"if h.makingPanel {",
-		"if !h.mainMake.begin(url, quiet, minimised) {",
+		"if !h.mainMake.begin(url) {",
 	} {
 		if !strings.Contains(lwSrc, want) {
 			t.Errorf("lightweight.go missing %q", want)

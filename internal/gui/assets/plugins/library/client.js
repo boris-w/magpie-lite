@@ -7985,7 +7985,7 @@ magpie.section("library", (addPage) => {
     if (m.entriesFor === m.items && m.entriesBy === pick) return m.entries;
     const by = new Map(), out = [];
     for (const x of m.items) {
-      if (x.featured || !x.source) { out.push(x); continue; }
+      if (!x.source) { out.push(x); continue; }
       const k = x.source.toLowerCase();
       let g = by.get(k);
       if (!g) { g = { repo: x.source, icon: x.icon, skills: [] }; by.set(k, g); out.push(g); }
@@ -8616,7 +8616,7 @@ magpie.section("library", (addPage) => {
     if (x.official) meta.append(el("span", "mk-badge", t("Official")));
     who.append(meta);
     head.append(logo(x.icon, x.source), who);
-    if (!x.featured) head.append(extLink("https://skills.sh/" + x.source + "/" + x.skillId, "skills.sh"));
+    head.append(extLink("https://skills.sh/" + x.source + "/" + x.skillId, "skills.sh"));
     ed.append(head);
     const about = x.description ? descIn("mk-about", x) : el("p", "mk-about", "…");
     ed.append(about);

@@ -6,9 +6,7 @@ import (
 	"testing"
 )
 
-// boot.js names the version that served the page, which a browser's page
-// compares with /api/update's current to reload once another magpie, here
-// magpie web restarted into the app's update, answers in its place.
+// The browser should see the same version as the installed gateway.
 func TestBootNamesTheVersionThatServedThePage(t *testing.T) {
 	h := t.TempDir()
 	t.Setenv("HOME", h)

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yetone/magpie/internal/update"
+	"github.com/yetone/magpie/internal/apprun"
 )
 
 // fakeAnchors stands a temp folder in for the system's anchors and
@@ -74,7 +74,7 @@ func TestTrustLocalLinux(t *testing.T) {
 // pkexec, the command to run with sudo, the CA kept for it to name.
 func TestTrustLocalLinuxCanceledOrNoPrompt(t *testing.T) {
 	mtlsHome(t, false)
-	fakeAnchors(t, true, update.ErrCanceled)
+	fakeAnchors(t, true, apprun.ErrCanceled)
 	if _, err := TrustLocal(); !errors.Is(err, ErrTrustCanceled) || MTLSStore().HasLocalCA() {
 		t.Fatalf("canceled: %v, CA left %v", err, MTLSStore().HasLocalCA())
 	}

@@ -1,4 +1,4 @@
-package update
+package apprun
 
 import (
 	"os"
@@ -16,10 +16,7 @@ func writeFile(t *testing.T, path, body string) {
 	}
 }
 
-// A path whose links can't be resolved is kept as given, so a Scoop
-// install's current junction (which EvalSymlinks fails on) is still
-// judged by PackagedBy, instead of Executable failing and the check being
-// skipped.
+// Unresolvable links keep the path the program started from.
 func TestResolvedKeepsUnresolvablePath(t *testing.T) {
 	dir := t.TempDir()
 	missing := filepath.Join(dir, "gone", "magpie.exe")

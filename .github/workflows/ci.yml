@@ -22,6 +22,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Guard the Lite source tree
+        run: |
+          for path in internal/{edition,plugin,pluginrt,agentplug,artifact,memory,sessions,update,backup,davsync,browserext,desktopiso,tui,otlp} plugins site; do
+            if [[ -e "$path" ]]; then
+              echo "::error::Retired component is present in this checkout ($path)"
+              exit 1
+            fi
+          done
       - name: Fetch Go modules
         run: |
           mkdir -p "$RUNNER_TEMP/modules"
@@ -70,13 +78,9 @@ jobs:
           make assets-pack
           CGO_ENABLED=0 go build -tags nogui,grpcnotrace,packedassets -trimpath -o "$RUNNER_TEMP/magpie" .
       - name: Install Playwright
-        env:
-          SUITE: ${{ matrix.suite }}
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1.66.0
-          engines=(chromium)
-          if [[ "$SUITE" == integration ]]; then engines+=(webkit); fi
-          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps "${engines[@]}"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium webkit
       - name: Exercise the original Magpie pages
         env:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
@@ -129,6 +133,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Check desktop test builds and window launch behavior
+        if: matrix.target == 'darwin-arm64'
+        run: |
+          go test -tags production -count=1 -run '^Test(PlainOpenInTray|PendingMainCoalescesReentrantOpens|MainGoesThroughPage|ReentrantWindowCreationGuardsWired|MainOnFirstOpen)$' ./internal/gui
+      - name: Compile Windows desktop tests
+        if: matrix.target == 'windows'
+        run: |
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -tags production -o "$RUNNER_TEMP/gui.test.exe" ./internal/gui
       - name: Build and check archives
         run: bash build/ci/package.sh "${{ matrix.target }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

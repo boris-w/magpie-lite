@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"maps"
 	"math"
 	"net"
@@ -716,8 +715,6 @@ func providerCmd(args []string) error {
 			}
 		}
 		if !ok {
-			// through Main's exit, which ends the plugin host the test
-			// started (#7146)
 			return exitError{code: 1}
 		}
 		return nil
@@ -2064,10 +2061,6 @@ func serve() error {
 
 	catalog.Seed()         // the shipped copy, when models.dev can't be reached
 	go catalog.KeepFresh() // new models' prices, in a gateway left running
-	// ListenAndServe fetches missing account lists while serving, including
-	// accounts signed in by another process after startup (#7945)
-	// Codex's background app-server, restarted when it has the list from
-	// before a change and no codex session is on it
 
 	public := advertisedURL()
 	fmt.Println(green.Render("●"), "magpie gateway on", bold.Render(gateway.URL()))
@@ -2089,11 +2082,8 @@ func serve() error {
 	} else {
 		fmt.Printf("  %d models · %s\n", n, muted.Render("magpie models"))
 	}
-	// an update put in where this runs from is restarted into
-	// (serve_follow.go)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
-	var follow *serveFollow
 
 	drained := make(chan struct{})
 	// a SIGTERM (Kubernetes', Docker's, a service manager's) finishes the
@@ -2106,10 +2096,6 @@ func serve() error {
 	err := s.ListenAndServe(ctx)
 	close(drained)
 	finish()
-	if exe := follow.restartTo(); exe != "" {
-		log.Printf("magpie serve: restarting into %s", exe)
-		return serveReexec(exe, os.Args[1:], os.Environ())
-	}
 	return err
 }
 

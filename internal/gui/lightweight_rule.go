@@ -66,41 +66,26 @@ func mainOnFirstOpen(goos string, showMain bool) bool { return goos == "darwin" 
 // WebView2's Embed before returning, so a double-click or repeated tray click
 // re-enters openMain while h.main is still nil.
 type pendingMain struct {
-	making    bool
-	url       string
-	quiet     bool
-	minimised bool
+	making bool
+	url    string
 }
 
-// begin starts a main-window creation if none is in flight. When one already
-// is, it merges the latest non-empty url and upgrades quiet/minimised reveal
-// flags toward a visible focused open, then returns false.
-func (p *pendingMain) begin(url string, quiet, minimised bool) bool {
+// begin coalesces repeated opens, keeping the last requested URL.
+func (p *pendingMain) begin(url string) bool {
 	if p.making {
 		if url != "" {
 			p.url = url
 		}
-		if !quiet {
-			p.quiet = false
-			p.minimised = false
-		} else if !minimised {
-			p.minimised = false
-		}
 		return false
 	}
 	p.making = true
-	p.url = ""
-	p.quiet = quiet
-	p.minimised = minimised
 	return true
 }
 
-// finish ends an in-flight main-window creation and returns any url requested
-// during it along with the merged reveal flags.
-func (p *pendingMain) finish() (url string, quiet, minimised bool) {
-	url, quiet, minimised = p.url, p.quiet, p.minimised
+func (p *pendingMain) finish() string {
+	url := p.url
 	*p = pendingMain{}
-	return url, quiet, minimised
+	return url
 }
 
 // cancel resets an in-flight creation if it returns early or panics.

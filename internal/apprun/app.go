@@ -1,13 +1,5 @@
-// Package update keeps magpie current. Builds are published as GitHub
-// releases of yetone/magpie-releases; usemagpie.ai/api/latest describes the
-// newest one: its version, notes, and every file with its SHA-256.
-//
-// The macOS app replaces its own bundle: the new zip is downloaded, checked
-// against its hash, unpacked, and accepted only if it is signed by the same
-// team as the app already installed. A bare binary (the terminal build,
-// and the desktop app on Windows and Linux) replaces itself the same way,
-// minus the signature.
-package update
+// Package apprun locates and restarts the installed app on request.
+package apprun
 
 import (
 	"cmp"
@@ -20,7 +12,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/yetone/magpie/internal/appdir"
@@ -103,11 +94,6 @@ func parse(v string) *semver {
 	s.pre = pre
 	return &s
 }
-
-// GUI says this binary has the desktop app in it. Off the Mac that app is a
-// single binary too, and it updates from its own build, not the terminal
-// one.
-var GUI bool
 
 // Bundle is the .app the running binary lives in, or "" when it is not in
 // one.
@@ -340,128 +326,6 @@ func openCommand(bundle string, window, quiet bool) string {
 	return fmt.Sprintf("open -n %s%q --args tray", g, bundle)
 }
 
-// The GUI downloads an update when it is out and swaps it in at the next
-// restart, which may be days later. It was downloaded beside the program
-// as magpie.exe.new, so a magpie kept on the Desktop showed the download
-// there, and deleted, it came back with the next check (nianshou5 on
-// Discord). It is downloaded to magpie's cache now, in a folder of this
-// program's own, whenever a rename from there reaches the program's
-// folder, which is what puts it in; else (the cache on another volume)
-// into a hidden .magpie-update folder beside the program. Where magpie may
-// not write beside the program, it goes to the cache as before, to be
-// moved in with the administrator's password.
-
-// The steps of a swap, one call each, for tests to fail them or stop
-// between them as a power cut or a forced shutdown does: renameFile is
-// os.Rename, linkFile os.Link, replaceStep replaceFile (one rename over
-// what is there, on disk when it returns) and swapStep swapFiles.
-var (
-	renameFile  = os.Rename
-	linkFile    = os.Link
-	replaceStep = replaceFile
-	swapStep    = swapFiles
-)
-
-// errNoSwap is a volume that can't trade two names in one step.
-var errNoSwap = errors.New("this volume can't swap two files in one step")
-
-// asideWaits are the pauses between tries at moving the running exe aside:
-// an antivirus scanning it or a sync client (OneDrive) reading it holds it
-// open, which Windows won't rename under, for a moment, and lets go.
-var asideWaits = []time.Duration{100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond, 800 * time.Millisecond, 1500 * time.Millisecond}
-
-// heldFor is how long a file Windows says another program holds open is
-// waited for, past asideWaits, the last pause repeated: an antivirus that
-// checks a new program as it starts may hold a 50 MB download longer than
-// asideWaits' three seconds, and a restart that gave up then would fail
-// the same way on every click, each click's trial start having it checked
-// again (白菜 on Discord). The user clicked restart and sees "Restarting…"
-// meanwhile. A var for tests.
-var heldFor = 30 * time.Second
-
-// waitHeld is whether to try again after try i (from 0) failed with err,
-// begun at start, sleeping first when so: through asideWaits for any error
-// retry allows, then on while err is a file held open, up to heldFor.
-func waitHeld(i int, err error, start time.Time, retry bool) bool {
-	if !retry {
-		return false
-	}
-	if i < len(asideWaits) {
-		time.Sleep(asideWaits[i])
-		return true
-	}
-	if !heldOpen(err) || len(asideWaits) == 0 {
-		return false
-	}
-	pause := asideWaits[len(asideWaits)-1]
-	if time.Since(start)+pause > heldFor {
-		return false
-	}
-	time.Sleep(pause)
-	return true
-}
-
-// Windows' errors for a file another program holds open without letting
-// it be renamed.
-const (
-	errSharingViolation syscall.Errno = 32
-	errLockViolation    syscall.Errno = 33
-)
-
-// moveIn moves from to exe, trying again for a few seconds while
-// something holds from open, as moveAside does for the running exe. On
-// Windows that is the download just after canStart's trial: an antivirus
-// that checks a program as its process starts can hold its file a moment
-// after the process has ended, and a move made at once failed the first
-// install of every update (#2272). Any other failure is returned at once.
-func moveIn(from, exe string) error {
-	start := time.Now()
-	for i := 0; ; i++ {
-		err := replaceStep(from, exe)
-		if err == nil || !waitHeld(i, err, start, heldOpen(err)) {
-			return err
-		}
-	}
-}
-
-// heldOpen is whether err is Windows refusing a file another program has
-// open.
-func heldOpen(err error) bool {
-	return errors.Is(err, errSharingViolation) || errors.Is(err, errLockViolation)
-}
-
-// oldName is where a running exe is moved aside to: exe.old, or when
-// that is still there (in use), exe.old-2, exe.old-3…
-func oldName(exe string) string {
-	name := exe + ".old"
-	for n := 2; ; n++ {
-		if _, err := os.Lstat(name); os.IsNotExist(err) {
-			return name
-		}
-		name = fmt.Sprintf("%s.old-%d", exe, n)
-	}
-}
-
-// RemoveOld removes what earlier updates moved aside of exe, those no
-// longer running, and a new version that didn't start (putBack's
-// exe.blocked).
-func RemoveOld(exe string) {
-	os.Remove(exe + ".old")
-	os.Remove(exe + ".blocked")
-	olds, _ := filepath.Glob(exe + ".old-*")
-	for _, o := range olds {
-		os.Remove(o)
-	}
-}
-
-// Replaced reports whether exe is no longer the binary that was there when
-// this process looked (started, from os.Stat): another magpie installed an
-// update over it, and this one runs from where it was moved aside.
-func Replaced(exe string, started os.FileInfo) bool {
-	now, err := os.Stat(exe)
-	return err == nil && started != nil && (now.Size() != started.Size() || !now.ModTime().Equal(started.ModTime()))
-}
-
 // RelaunchArgs is what RelaunchBinary starts magpie with: `gui [view]` for
 // the window, `tray` for the tray icon alone.
 func RelaunchArgs(window bool, view string) []string {
@@ -474,16 +338,8 @@ func RelaunchArgs(window bool, view string) []string {
 	return []string{"gui"}
 }
 
-// RelaunchBinary starts exe again: with its window on view when window is
-// set (the window was open), else as the tray app alone, as autostart
-// starts it. The new process waits for this one to exit before it takes
-// the gateway's port; see AwaitPredecessor. With old, where this one was
-// moved aside to (Windows), it waits for the new one to say it is up, and
-// when it can't start puts old back and says so (a *BlockedError): this
-// one then runs on rather than quitting.
+// RelaunchBinary opens the same app, returning to the selected view.
 func RelaunchBinary(exe string, window bool, view string) error {
 	args := RelaunchArgs(window, view)
-	env := append(os.Environ(), "MAGPIE_REPLACES="+strconv.Itoa(os.Getpid()))
-	_, _, err := launch(exe, args, env)
-	return err
+	return launch(exe, args, os.Environ())
 }

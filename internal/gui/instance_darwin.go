@@ -5,9 +5,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/yetone/magpie/internal/apprun"
 	"github.com/yetone/magpie/internal/proc"
 	"github.com/yetone/magpie/internal/settings"
-	"github.com/yetone/magpie/internal/update"
 )
 
 // runningAlready is whether another magpie, this same one on this config,
@@ -48,7 +48,7 @@ func runningAlready(showMain bool, link string) bool {
 		os.Chtimes(stamp, time.Now(), time.Now())
 		// by its bundle id: the magpie running may be another copy of the
 		// app, which opening this one's path wouldn't reach
-		if update.Bundle() != "" {
+		if apprun.Bundle() != "" {
 			proc.Command("open", "-b", "io.github.boris-w.magpie-lite").Run()
 		}
 	}

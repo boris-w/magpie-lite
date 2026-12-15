@@ -183,7 +183,6 @@ func serveGatewayLocked() *gateway.Server {
 		}
 	}
 	takenSaid.Store(false)
-	gatewayOther.Store(nil)
 	gateway.ClearHeld()
 	gw := gateway.New()
 	served.Store(gw)

@@ -345,24 +345,20 @@ func (h *host) openMain(url string) {
 	h.mainOpens++
 	h.closing.Store(false) // opened again while leaving full screen: it stays
 	hideWebview(h.panel)
-	// the window a restart by itself brings back: up, not in front
-	quiet := quietShow.Swap(false)
-	// and minimised, on the taskbar, if it was (#3495)
-	minimised := quietMinimised.Swap(false) && quiet
-	h.dockFront(settings.Load(), true, !quiet)
+	h.dockFront(settings.Load(), true, true)
 	if h.main == nil {
-		if !h.mainMake.begin(url, quiet, minimised) {
+		if !h.mainMake.begin(url) {
 			return
 		}
 		defer h.mainMake.cancel()
 		initialURL := cmp.Or(url, "/?"+h.query)
 		w := h.makeMain(initialURL)
-		nextURL, quiet, minimised := h.mainMake.finish()
+		nextURL := h.mainMake.finish()
 		h.main = w
 		h.madeAgain(w)
 		h.whenLoaded(w, func() {
 			if h.main == w {
-				h.reveal(w, quiet, minimised)
+				h.reveal(w)
 			}
 		})
 		if nextURL != "" && nextURL != initialURL {
@@ -379,24 +375,16 @@ func (h *host) openMain(url string) {
 	if h.loading[h.main] {
 		return // made again, it is shown once its page has come
 	}
-	h.reveal(h.main, quiet, minimised)
+	h.reveal(h.main)
 }
 
-// reveal places the main window and shows it; on the main thread. One a
-// restart by itself brings back minimised goes onto the taskbar as it was,
-// to restore at its place and size, maximised if it was, where the system
-// can do that without showing it first (showsMinimised); elsewhere it is
-// shown quietly, as any window a restart by itself brings back.
-func (h *host) reveal(w *application.WebviewWindow, quiet, minimised bool) {
+// reveal places the main window and shows it on the main thread.
+func (h *host) reveal(w *application.WebviewWindow) {
 	if runtime.GOOS == "darwin" {
 		plainTitlebar(w) // the Mac's, not shown yet; not at start (app.go)
 	}
-	if minimised && showsMinimised {
-		showMinimised(w, h.placeAt(w))
-		return
-	}
 	h.placeMain(w)
-	showHere(w, !quiet)
+	showHere(w)
 }
 
 // reopenMain answers a click on magpie's Dock icon (#1252). A window that is
@@ -421,17 +409,11 @@ const spaceSettle = 500 * time.Millisecond
 // showHere shows w and makes it key on the Space the user is on, wherever it
 // was last; on the main thread. It moves only while being shown: left on,
 // activating magpie in any way (the Dock, Command-Tab) would pull the open
-// window off its own Space onto the user's (#1252). Without focus, it is
-// shown and left behind the app the user is in (a restart by itself),
-// asking nothing of the user (showQuietly).
-func showHere(w *application.WebviewWindow, focus bool) {
+// window off its own Space onto the user's (#1252).
+func showHere(w *application.WebviewWindow) {
 	setMovesToActiveSpace(w, true)
-	if focus {
-		showWebview(w)
-		w.Focus()
-	} else {
-		showQuietly(w)
-	}
+	showWebview(w)
+	w.Focus()
 	time.AfterFunc(spaceSettle, func() {
 		application.InvokeAsync(func() { setMovesToActiveSpace(w, false) })
 	})

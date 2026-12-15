@@ -15,13 +15,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/yetone/magpie/internal/apprun"
 	"github.com/yetone/magpie/internal/autostart"
 	"github.com/yetone/magpie/internal/catalog"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/library"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
-	"github.com/yetone/magpie/internal/update"
 	"github.com/yetone/magpie/internal/upstream"
 	"github.com/yetone/magpie/internal/usage"
 )
@@ -1548,7 +1548,7 @@ func providersState() providersJSON {
 	} else {
 		o := gateway.ServedBy()
 		s.Gateway.Running, s.Gateway.Window, s.Gateway.Version = o.Running, o.Window, o.Version
-		s.Gateway.Older = o.Running && update.Newer(gateway.Version, o.Version)
+		s.Gateway.Older = o.Running && apprun.Newer(gateway.Version, o.Version)
 		// the process that is routing, for the Routing page to name it
 		// (#2606): another magpie on this computer, whose routing this
 		// console shows through OwnerTrace, and its lanes for the rows

@@ -31,7 +31,7 @@ func TestEveryBuildIsLean(t *testing.T) {
 		t.Fatal("the Makefile's LEAN has no grpcnotrace")
 	}
 	// A line that builds or installs package main (" ." at its end, or
-	// before "||" or "&&"); the launcher and go run lines build others.
+	// before "||" or "&&"); go run lines build other packages.
 	main := regexp.MustCompile(`go (build|install) .* \.( |$|;)`)
 	n := 0
 	for _, l := range strings.Split(mk, "\n") {
@@ -77,8 +77,8 @@ func TestEveryBuildIsLean(t *testing.T) {
 // no release build links x/net/trace.
 func TestLeanTagsKeepTracingOut(t *testing.T) {
 	for _, c := range []struct{ goos, tags string }{
-		// packedassets and comlauncher embed files a release makes first,
-		// and change nothing gRPC links.
+		// packedassets embeds files a release makes first,
+		// and changes nothing gRPC links.
 		{"linux", "nogui,grpcnotrace"},
 		{"windows", "production,grpcnotrace"},
 		{"darwin", "production,grpcnotrace"},

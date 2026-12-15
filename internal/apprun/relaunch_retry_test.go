@@ -1,6 +1,6 @@
 //go:build !windows
 
-package update
+package apprun
 
 import (
 	"os"

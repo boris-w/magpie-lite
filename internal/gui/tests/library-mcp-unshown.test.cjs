@@ -3,8 +3,8 @@
 // has it on, or a project's file on the page does (#1597, xiaozhu1337: every
 // chip of ida-pro-mcp and windbg-mcp was off, and both were still started
 // each time magpie opened). The library keeps what each agent it ever gave
-// a server to has, those the page doesn't show too: one hidden on the Agents
-// page, one no longer installed, one with no MCP of its own, and a project
+// a server to has, those the page doesn't show too: one in a stopped WSL
+// distribution, one no longer installed, one with no MCP of its own, and a project
 // whose folder is gone. A server on only for those is "not checked", and
 // its tooltip says why; a click checks it. In every language, in both
 // engines, narrow and wide. No backend: the API is faked here.
@@ -20,12 +20,12 @@ const fixture = () => ({
   dir: `${HOME}/.magpie/library`, backups: `${HOME}/.magpie/backups`, home: HOME,
   agents: [
     { id: "claude", name: "Claude Code", icon: "claudecode-color", skills: `${HOME}/.claude/skills`, mcp: `${HOME}/.claude.json`, projectMCP: ".mcp.json" },
-    // hidden on the Agents page
-    { id: "codex", unseen: true, name: "Codex", icon: "codex-color", skills: `${HOME}/.codex/skills`, mcp: `${HOME}/.codex/config.toml`, projectMCP: ".codex/config.toml" },
+    // An offline WSL client keeps the assignment, but cannot currently use it.
+    { id: "codex", unseen: true, asleep: "Debian", name: "Codex", icon: "codex-color", skills: `${HOME}/.codex/skills`, mcp: `${HOME}/.codex/config.toml`, projectMCP: ".codex/config.toml" },
     // skills only: no MCP servers magpie can write
     { id: "agy", name: "Antigravity", icon: "generic", skills: `${HOME}/.gemini/antigravity/skills` },
   ],
-  instructions: { agents: [], sets: [] }, foundServers: [], foundSkills: [], skills: [],
+  foundServers: [], foundSkills: [], skills: [],
   projects: [
     { dir: `${HOME}/code/app`, name: "app", copy: false, skills: {}, placed: [], servers: { projok: ["claude"], projhidden: ["codex"] }, wrote: {} },
     // the folder is gone: nothing starts there
@@ -104,9 +104,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           // only those an agent or a project on the page has are checked
           assert.equal(checks.length, 1);
           assert.deepEqual([...checks[0].names].sort(), ["files", "projok"]);
-          // the hidden agent's chip isn't on the page: every chip of theirs is off
+          // A stopped distro still shows the assignment. The chip is disabled,
+          // so it cannot cause a server check or lose its stored setting.
           for (const n of UNSHOWN) {
-            assert.equal(await page.locator(`#view-library .lib-server:has(.lib-health[data-server="${n}"]) .lib-ag.on`).count(), 0, n);
+            const row = page.locator(`#view-library .lib-server:has(.lib-health[data-server="${n}"])`);
+            assert.equal(await row.locator(".lib-ag.on:not(.unseen)").count(), 0, n);
+            if (n === "ida-pro-mcp") {
+              assert.equal(await row.locator(".lib-ag.on.unseen").getAttribute("aria-disabled"), "true");
+            }
             assert.equal(await status(n).isVisible(), true, n);
             assert.equal(await status(n).textContent(), w.not, n);
             assert.equal(await status(n).getAttribute("title"), w.unshown + "\n" + w.click, n);

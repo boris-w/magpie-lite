@@ -1,4 +1,4 @@
-package update
+package apprun
 
 import (
 	"os"
@@ -9,12 +9,8 @@ import (
 )
 
 const (
-	synchronize  = 0x00100000
-	waitTimeout  = 0x00000102
 	detachedProc = 0x00000008
 	newProcGroup = 0x00000200
-	suspended    = 0x00000004
-	noWindow     = 0x08000000
 )
 
 // detach starts a relaunched magpie outside this one's console, so it

@@ -24,9 +24,9 @@ import (
 	"github.com/klauspost/compress/gzhttp"
 	"github.com/klauspost/compress/gzip"
 
+	"github.com/yetone/magpie/internal/apprun"
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/proc"
-	"github.com/yetone/magpie/internal/update"
 )
 
 // `magpie web` serves the window's page to a browser, for a computer that
@@ -75,8 +75,7 @@ type Web struct {
 	quit                chan struct{}
 }
 
-// webReexec is set when the page's restart to update has put the new
-// version in: Wait then runs it in this one's place.
+// webReexec is set on an explicit restart from the web page.
 var webReexec atomic.Bool
 
 // webRunKey hands a run's own key to the version it restarts into, so the
@@ -153,9 +152,7 @@ func StartWeb(addr, version string) (*Web, error) {
 // same files, and this one takes the gateway up once that one is gone.
 func (w *Web) ServesGateway() bool { return served.Load() != nil }
 
-// Wait returns once the page's Quit is used. After a restart to update it
-// runs the new version in this one's place, with the same arguments and
-// key, so the page open in the browser finds it where it was.
+// Wait exits on Quit and reuses the same arguments and login on Restart.
 func (w *Web) Wait() error {
 	<-w.quit
 	time.Sleep(200 * time.Millisecond) // the answer to the Quit gets out
@@ -163,11 +160,11 @@ func (w *Web) Wait() error {
 	if !webReexec.Load() {
 		return nil
 	}
-	exe, err := update.Executable()
+	exe, err := apprun.Executable()
 	if err != nil {
 		return err
 	}
-	return update.Reexec(exe, os.Args[1:], append(os.Environ(), webRunKey+"="+w.key))
+	return apprun.Reexec(exe, os.Args[1:], append(os.Environ(), webRunKey+"="+w.key))
 }
 
 // Close stops the web page and waits for this process's gateway to save its sessions.

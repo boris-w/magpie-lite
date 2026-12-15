@@ -106,17 +106,6 @@ static int windowUp(void *win) {
 	return w.isVisible || w.isMiniaturized || (NSApp.isHidden && [openWhenHidden containsObject:w]);
 }
 
-static void orderBack(void *win) {
-	[(NSWindow *)win orderBack:nil];
-}
-
-static double setAlpha(void *win, double a) {
-	NSWindow *w = (NSWindow *)win;
-	double was = w.alphaValue;
-	w.alphaValue = a;
-	return was;
-}
-
 static double alphaOf(void *win) {
 	return ((NSWindow *)win).alphaValue;
 }
@@ -169,21 +158,6 @@ func windowOpen(w *application.WebviewWindow) bool {
 func windowUp(w *application.WebviewWindow) bool {
 	p := w.NativeWindow()
 	return p != nil && C.windowUp(p) != 0
-}
-
-// showBehind shows w behind every window at its level, other apps' too,
-// with show, which orders it front; on the main thread. It is see-through
-// until it is at the back, so it is never drawn over them.
-func showBehind(w *application.WebviewWindow, show func()) {
-	p := w.NativeWindow()
-	if p == nil {
-		show()
-		return
-	}
-	was := C.setAlpha(p, 0)
-	show()
-	C.orderBack(p)
-	C.setAlpha(p, was)
 }
 
 // watchHide keeps which windows were open as magpie was hidden, for

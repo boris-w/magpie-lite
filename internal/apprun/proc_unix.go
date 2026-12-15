@@ -1,6 +1,6 @@
 //go:build !windows
 
-package update
+package apprun
 
 import (
 	"os/exec"
@@ -20,7 +20,7 @@ func detach(cmd *exec.Cmd) {
 
 // Reexec runs exe in this process's place with args and env: the same
 // process, in the same terminal or under the same service manager, now
-// running the new version (magpie web's restart to update).
+// running the same web server again.
 func Reexec(exe string, args, env []string) error {
 	proc.EndProbes() // the new version doesn't know them, nor waits on them
 	return syscall.Exec(exe, append([]string{exe}, args...), env)

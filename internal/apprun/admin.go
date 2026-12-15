@@ -1,4 +1,4 @@
-package update
+package apprun
 
 import (
 	"errors"
@@ -10,7 +10,7 @@ import (
 )
 
 // ErrCanceled is the administrator's password prompt dismissed.
-var ErrCanceled = errors.New("the update was canceled")
+var ErrCanceled = errors.New("the administrator prompt was canceled")
 
 // run runs a command as administrator; a test stands in for it.
 var run = func(name string, args ...string) ([]byte, error) {

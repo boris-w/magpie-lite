@@ -102,6 +102,8 @@ async function checkLibrary(page, gateway, temp, url, cli, shot) {
   await editor.waitFor({ state: "hidden" });
   assert.equal(servers()[name]?.url, server.url);
   assert.match(cli("library", "mcp", "show", name), /lite-sample/);
+  await lib.locator(".lib-server", { hasText: name }).first().waitFor();
+  await shot("mcp");
   server.url = url + "/updated";
   await request("servers/save", { old: name, server });
   assert.equal(servers()[name]?.url, server.url);
@@ -152,7 +154,6 @@ async function checkLibrary(page, gateway, temp, url, cli, shot) {
   if (await skillsTab.isVisible()) await skillsTab.click();
   else await page.locator('.nav-sub[data-view="library"] .nav-s').nth(1).click();
   await lib.locator('.lib-tabs [data-seg="skills"].on').waitFor({ state: "attached" });
-  await shot("skills");
   await lib.locator('[data-lib="new-skill"]').click();
   const create = page.locator(".lib-editor.lib-newskill");
   await create.locator("input.mono").fill(name);
@@ -171,6 +172,8 @@ async function checkLibrary(page, gateway, temp, url, cli, shot) {
   await reader.locator(".bar > button:not(.danger):visible").nth(1).click();
   await reader.waitFor({ state: "hidden" });
   assert.equal(read(), text);
+  await lib.locator(".lib-skill", { hasText: name }).first().waitFor();
+  await shot("skills");
   await request("skills/agents", { name, agents: [] });
   assert.ok(!fs.existsSync(file));
   await request("skills/agents", { name, agents });
@@ -282,7 +285,6 @@ async function check(t, engine, lang) {
   await lib.locator(".lib-body").waitFor();
   const tabsInLibrary = lib.locator(".lib-tabs [data-seg]");
   assert.deepEqual(await tabsInLibrary.evaluateAll((ns) => ns.map((n) => n.dataset.seg)), ["mcp", "skills"]);
-  await shot("mcp");
   await checkLibrary(page, gateway, temp, new URL(url).origin, cli, shot);
   await page.locator('#nav [data-view="providers"]').click();
 

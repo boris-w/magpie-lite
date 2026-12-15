@@ -1,4 +1,4 @@
-package update
+package apprun
 
 import (
 	"slices"

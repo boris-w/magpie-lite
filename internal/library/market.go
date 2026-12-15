@@ -1148,37 +1148,11 @@ type MarketSkill struct {
 	Name     string `json:"name"`
 	Installs int    `json:"installs"`
 	Official bool   `json:"official,omitempty"`
-	// Featured is magpie's own, not one skills.sh lists
-	Featured bool   `json:"featured,omitempty"`
 	Icon     string `json:"icon"`
 	// Description is known once it has been fetched
 	Description string `json:"description,omitempty"`
 	Have        string `json:"have,omitempty"`
 }
-
-// featuredSkills are magpie's own skills, first in the market: in
-// magpie-community/plugins, beside its plugins. magpie-setup has an agent
-// set magpie up as the user asks, through its commands (Leyuu_5 on X: so
-// many features that an AI could do the setting up); magpie-quota reads
-// what magpie quota tells (ttmouse on X); magpie-sessions searches and
-// reads every agent's sessions through magpie sessions search and show
-// (yansheng1003 on X); magpie-api teaches an agent the gateway's own HTTP
-// API, /v1/magpie/quotas, /v1/models and /v1/magpie/route, for one that
-// orchestrates work across models (thedavidweng on X; its copy in
-// internal/gateway/testdata is held to the handlers).
-var featuredSkills = []MarketSkill{{
-	Source: "magpie-community/plugins", SkillID: "magpie-setup", Name: "magpie-setup", Official: true, Featured: true,
-	Description: "Set magpie up as you ask, through its own commands: add keys and subscriptions, point agents at models, build routing groups with fallbacks and time-of-day rules, give devices gateway keys with budgets, and share MCP servers and instructions with every agent.",
-}, {
-	Source: "magpie-community/plugins", SkillID: "magpie-quota", Name: "magpie-quota", Official: true, Featured: true,
-	Description: "Check how much is left of the user's AI subscriptions, coding plans and API key balances through magpie: each usage window's percent used and when it resets, each key's balance, and wait until a subscription has allowance again.",
-}, {
-	Source: "magpie-community/plugins", SkillID: "magpie-sessions", Name: "magpie-sessions", Official: true, Featured: true,
-	Description: "Search what was said in every coding agent's sessions on this computer through magpie, Claude Code's, Codex's and the others', and read the session a hit is in: find an earlier conversation, decision or fix.",
-}, {
-	Source: "magpie-community/plugins", SkillID: "magpie-api", Name: "magpie-api", Official: true, Featured: true,
-	Description: "Read magpie's own HTTP API from an agent: what is left of every subscription, coding plan and key balance, the models available now, and which model a routing group picked for a session and what it fell back from. For an agent orchestrating work across models.",
-}}
 
 type skillsShEntry struct {
 	Source   string `json:"source"`
@@ -1287,9 +1261,7 @@ func searchSkillsSh(q string) ([]skillsShEntry, error) {
 	return slices.DeleteFunc(body.Skills, func(e skillsShEntry) bool { return !repoRe.MatchString(e.Source) || e.SkillID == "" }), nil
 }
 
-// MarketSkills is what the market shows for a search: magpie's own skills
-// that match it, the most installed skills that do, then what skills.sh
-// finds for it.
+// MarketSkills merges the bundled skills.sh catalog with live search results.
 func MarketSkills(q string) ([]MarketSkill, error) {
 	q = strings.ToLower(strings.TrimSpace(q))
 	var list []skillsShEntry
@@ -1314,26 +1286,6 @@ func MarketSkills(q string) ([]MarketSkill, error) {
 	about := cachedAbout()
 	l, _ := loadLocked()
 	out := []MarketSkill{}
-	for _, f := range featuredSkills {
-		if q != "" && !strings.Contains(strings.ToLower(f.Name+" "+f.Source+" "+f.Description), q) {
-			continue
-		}
-		owner, _, _ := strings.Cut(f.Source, "/")
-		f.ID, f.Icon = f.Source+"/"+f.SkillID, gh(owner)
-		if l != nil {
-			f.Have = l.haveSkill(f.Source, f.SkillID, f.Name)
-		}
-		// once skills.sh lists it too, its count of installs is told, and
-		// it isn't shown twice
-		list = slices.DeleteFunc(list, func(e skillsShEntry) bool {
-			if e.Source == f.Source && e.SkillID == f.SkillID {
-				f.Installs = e.Installs
-				return true
-			}
-			return false
-		})
-		out = append(out, f)
-	}
 	for _, e := range list {
 		owner, _, _ := strings.Cut(e.Source, "/")
 		ms := MarketSkill{ID: e.Source + "/" + e.SkillID, Source: e.Source, SkillID: e.SkillID, Name: e.Name, Installs: e.Installs,

@@ -1849,8 +1849,7 @@ function renderProviders(quiet) {
     // models (Zaneyunlive on X: "2 models", none in a group's picker)
     const models = (n ? t(n === 1 ? "{n} model" : "{n} models", { n })
       : p.draws ? t(p.draws === 1 ? "{n} image model" : "{n} image models", { n: p.draws }) : t(p.noModels ? "usage only" : "no models exposed"));
-    const sub = el("div", "sub", (p.host) + " · " + models), ru = p.remoteUpdate;
-    if (ru) sub.append(" · ", Object.assign(el("span", "rup", t(ru.say, ru)), { title: t(ru.tip, ru) }));
+    const sub = el("div", "sub", p.host + " · " + models);
     who.append(name, sub);
     const uses = el("div", "uses");
     let key;
@@ -4254,12 +4253,16 @@ function openModal(content, quiet) {
   m.hidden = false;
   if (fresh) modalBackground(true);
   if (fresh) markModalSaved();
-  const focus = focusID && content.querySelector("#" + CSS.escape(focusID))
-    || alike(content)[focusNth]
-    || content.querySelectorAll(ctl)[focusIndex];
+  const same = focusID && content.querySelector("#" + CSS.escape(focusID)) || alike(content)[focusNth];
+  // Expanding or folding a key list replaces the button. The control at
+  // its old index now belongs to a different row. Focus the new filter
+  // or fold button without anchoring it to the old button's position.
+  const keyList = !same && active?.closest(".keys-more, .keys-tools")?.dataset.provider;
+  const keyFocus = keyList && content.querySelector(`:is(.keys-filter, .keys-more)[data-provider="${CSS.escape(keyList)}"]`);
+  const focus = same || keyFocus || content.querySelectorAll(ctl)[focusIndex];
   // the focus given back is not a press: what was pressed stays held, by
   // the element a redraw put back or by the focused copy of it
-  const copy = held && (content.contains(held) ? held : held === active && focus) || null;
+  const copy = held && (content.contains(held) ? held : held === active && !keyFocus && focus) || null;
   modalRefocus = !!copy;
   try { (focus || content.querySelector("input:not([disabled]), textarea, select, button:not([disabled])") || d).focus(NO_SCROLL); }
   finally { modalRefocus = false; }

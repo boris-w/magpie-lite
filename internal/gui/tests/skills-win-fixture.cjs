@@ -10,7 +10,7 @@ const assets = path.resolve(__dirname, "../assets");
 const HOME = "C:\\Users\\yeton";
 const P = (...xs) => HOME + "\\" + xs.join("\\");
 const agent = (id, name, icon) => ({ id, name, icon, skills: P("." + id, "skills"), mcp: P("." + id, "mcp.json") });
-const AGENTS = [agent("claude", "Claude Code", "claudecode-color"), agent("codex", "Codex", "openai"), agent("gemini", "Gemini CLI", "geminicli-color"), agent("opencode", "OpenCode", "opencode"), agent("cursor", "Cursor", "cursor")];
+const AGENTS = [agent("claude", "Claude Code", "claudecode-color"), agent("codex", "Codex", "codex-color"), agent("gemini", "Gemini CLI", "geminicli-color"), agent("opencode", "OpenCode", "opencode"), agent("cursor", "Cursor", "cursor")];
 const LONG = "Simplifies code for clarity and maintainability while preserving exact behavior. Use when refactoring, reviewing a diff, or when asked to make code easier to read, without changing what it does.";
 const MID = "Write and run Playwright tests against a local web app, read the traces and fix flaky selectors.";
 const ZH = "用中文写周报：读本周提交和议题，按项目整理成三段。";
@@ -39,7 +39,7 @@ const PROFILES = ["hermes", "hermes#coder", "hermes#work"].map((id) => agent(id,
 const GONE = { ...agent("workbuddy", "WorkBuddy", "workbuddy"), gone: true };
 const lib = (opts = {}) => ({
   dir: P(".config", "magpie", "library"), backups: P(".config", "magpie", "backups"), home: HOME,
-  agents: opts.profiles ? [...AGENTS, ...PROFILES, GONE] : AGENTS, instructions: { agents: [], sets: [] }, servers: [], foundServers: [], projects: [], problems: [], hooks: [],
+  agents: opts.profiles ? [...AGENTS, ...PROFILES, GONE] : AGENTS, servers: [], foundServers: [], projects: [], problems: [],
   skills: opts.profiles ? skills().map((s) => s.name === "weekly-report" ? { ...s, agents: [...s.agents, "workbuddy"] } : s) : skills(),
   foundSkills: [{ name: "lark-docs", description: LONG, agents: ["codex"] }, { name: "notes", description: "", agents: ["claude", "gemini"], link: P("notes", "skills", "notes") }],
   sameNameSkills: [{ name: "code-simplification", description: LONG, path: P(".claude", "skills", "code-simplification"), agents: ["claude"] }],
@@ -85,7 +85,7 @@ async function open(browser, lang, width, opts = {}, height = 4200) {
   await page.route("**/*", serve(lang, opts));
   await page.goto("http://magpie.test/");
   await page.locator('button[data-view="library"]').click();
-  await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-vl > .row.lib-skill").length >= 30 && document.querySelector("#view-library .lib-nativebox .lib-native") && document.querySelector("#view-library .lib-samename"));
+  await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-vl > .row.lib-skill").length >= 30 && document.querySelector("#view-library .lib-found") && document.querySelector("#view-library .lib-samename"));
   // the check's tags come after the rows
   await page.waitForFunction(() => document.querySelectorAll("#view-library .lib-scantag").length >= 3).catch(() => {});
   return { ctx, page, errors };

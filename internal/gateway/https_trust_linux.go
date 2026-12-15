@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/yetone/magpie/internal/update"
+	"github.com/yetone/magpie/internal/apprun"
 )
 
 // On Linux the local CA goes into the system's anchors, which OpenSSL,
@@ -54,7 +54,7 @@ var linuxBundles = []string{
 // trustAsAdmin runs a script as root behind polkit's prompt; a test
 // stands in for it.
 var trustAsAdmin = func(script string) error {
-	return update.AsAdmin("magpie is adding its local CA to this computer's trusted certificates.", script)
+	return apprun.AsAdmin("magpie is adding its local CA to this computer's trusted certificates.", script)
 }
 
 // hasPkexec: polkit can ask for the password. A var for the tests.
@@ -105,7 +105,7 @@ func asRoot(script string) error {
 		return errNoPrompt
 	}
 	err := trustAsAdmin(script)
-	if errors.Is(err, update.ErrCanceled) {
+	if errors.Is(err, apprun.ErrCanceled) {
 		return ErrTrustCanceled
 	}
 	return err
