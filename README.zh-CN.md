@@ -1,10 +1,10 @@
 # Magpie Lite
 
-[English](README.md) · [下载最新版](https://github.com/boris-w/magpie-lite/releases/latest) · [查看上游基线](https://github.com/yetone/magpie/tree/e5173824876368137be55ab96c36dd1e84ba25d5)
+[English](README.md) · [下载最新版](https://github.com/boris-w/magpie-lite/releases/latest) · [GitHub Actions](https://github.com/boris-w/magpie-lite/actions/workflows/ci.yml) · [查看上游基线](https://github.com/yetone/magpie/tree/e5173824876368137be55ab96c36dd1e84ba25d5)
 
-基于 [yetone/magpie](https://github.com/yetone/magpie) 精简的 AI 网关管理版，由社区独立维护。沿用原版桌面应用和浏览器界面，保留供应商、路由、路由组、网关、用量和相关设置。
+Magpie Lite 在 [yetone/magpie](https://github.com/yetone/magpie) 源码上精简而来，保留原版桌面和浏览器界面。用它管理 **AI 网关、MCP 服务器和 Skills**。这是独立维护的社区版本。
 
-![Magpie Lite 原版网关页面，展示本地模拟的两次请求](docs/lite/gateway-zh.png)
+![原版网关页面中的模型列表和两次模拟请求](docs/lite/gateway-zh.png)
 
 ## 开始使用
 
@@ -13,17 +13,26 @@
 3. 在「供应商 → 添加供应商」选择厂商，或填写自定义地址、API Key 和模型 ID。需要备用模型时，在「路由组」中设置顺序和策略。
 4. 从「网关」复制地址和模型 ID 到客户端。OpenAI 兼容接口默认地址为 `http://127.0.0.1:3425/v1`。在「路由」查看实时分配，在「用量」查看请求和费用。
 
-截图使用模拟数据和临时端口。**请勿分享带登录参数的管理链接**，持有链接的人可以管理网关。本机应用要求填写密钥时，使用「网关」显示的值。其他设备接入时，为它们单独创建网关密钥。
+截图来自 GitHub Actions，使用模拟数据和临时端口。**请勿分享带登录参数的管理链接**，持有链接的人可以管理网关。本机应用要求填写密钥时，使用「网关」显示的值。其他设备接入时，为它们单独创建网关密钥。
 
 macOS 包使用本地临时签名，未经 Apple 公证。Windows 包未签名。Linux 下载包内置原版 Web 界面，无需桌面环境。发布页提供 `SHA256SUMS` 用于核对文件。
 
-## 精简范围
+## 资源库
 
-- 保留原版供应商编辑器、多密钥、模型列表、路由组、故障回退、协议转换和流式转发。
-- 关闭本机 Agent 管理与自动接管。Lite 不自动发现 Claude Code、Codex 等客户端的订阅登录，也不为此读取系统钥匙串。客户端连接地址由你手动设置。
-- 移除会话、资料库、产物和插件管理入口，关闭云同步和原版自动更新。以后可从本仓库的发布页下载新版本。
+| 原版入口 | 保留的操作 |
+| --- | --- |
+| [资源库 → MCP 服务器](docs/lite/mcp-zh.png) | 添加、导入、编辑和启停服务器，选择客户端，检查工具，配置 MCP 路由和查看调用记录 |
+| [资源库 → 技能](docs/lite/skills-zh.png) | 创建和编辑 `SKILL.md`，从本地文件夹或 Git 仓库安装，分组、更新，选择分发对象和启用技能路由 |
 
-上游源码和历史仍保留在仓库中，便于同步网关修复。具体构建方式见[精简说明](docs/subsystems/gateway-only.md)。
+资源库会读取支持的客户端目录中的 MCP 配置和技能，用于显示可导入的项目。勾选客户端或执行 `magpie library sync` 会把分配结果写入对应的配置文件或技能目录。检查或调用本地 MCP 服务器会运行你为它配置的命令。如果为 Claude Code 启用技能路由，资源库还会在其 `permissions.allow` 中管理对应的技能读取规则。只添加你信任的服务和技能。
+
+## 与上游的区别
+
+- 网关保留供应商、多密钥、路由组、故障回退、流式转发、协议转换、请求脱敏和用量统计。客户端的模型地址由你自行设置。
+- 这个版本从源码中移除了 Agent 安装与接管、订阅登录和导入、会话浏览、记忆、产物、通用插件系统、云同步和应用自动更新。不会为查找订阅而启动本机 Claude Code 或读取系统钥匙串。
+- 应用升级请从本仓库的 [Releases](https://github.com/boris-w/magpie-lite/releases) 下载。资源库保留技能更新和修改客户端文件时的本地备份。
+
+详细操作见[命令参考](docs/reference.md)和[接入示例](docs/integrating.md)。每次推送和拉取请求都会在 [GitHub 托管的运行器](.github/workflows/ci.yml)上执行自动检查。测试范围见[测试说明](internal/gui/tests/README.md)。
 
 ## 从源码启动
 
@@ -51,12 +60,14 @@ docker run --rm --name magpie-lite -v magpie-lite-data:/config \
   magpie-lite serve --web=0.0.0.0:3430
 ```
 
+容器中的资源库只能读写容器可见的文件。需要管理本机客户端时，优先使用桌面版或直接在本机运行 Web 版。
+
 在宿主机打开容器日志中的管理链接。地址使用 `127.0.0.1:3430`，保留链接中打印的登录参数。宿主机调用容器内的模型需要创建网关密钥。示例仅将端口映射到宿主机回环地址。
 
 ## 配置和来源
 
 默认配置目录为 `~/.config/magpie-lite`。设置了 `XDG_CONFIG_HOME` 时使用其下的 `magpie-lite` 目录。便携模式使用程序旁的 `data` 目录，请将两个版本放在不同目录。Lite 不自动迁移原版配置。
 
-从 v0.2.0 起，本仓库直接基于上游 Magpie 源码精简。早期 v0.1.0 原型的 `config.json` 不兼容，请在原版编辑器里重新添加供应商。
+v0.3.0 沿用 v0.2.0 的 Lite 配置目录。早期 v0.1.0 原型的 `config.json` 不兼容，请在原版编辑器里重新添加供应商。
 
 上游来源为 [yetone/magpie 的 e5173824 提交](https://github.com/yetone/magpie/tree/e5173824876368137be55ab96c36dd1e84ba25d5)。保留原作者 © 2026 yetone 的 [MIT 许可](LICENSE)和[第三方声明](THIRD_PARTY_NOTICES)。

@@ -268,6 +268,12 @@ async function check(t, engine, lang) {
     if (!process.env.ARTIFACT_DIR) return;
     fs.mkdirSync(process.env.ARTIFACT_DIR, { recursive: true });
     await delay(600);
+    if (view === "skills" || view === "mcp") {
+      // The editor scrolls the new entry into view. Show the page from the top.
+      await page.mouse.move(0, 0);
+      await page.locator("#view-library").evaluate((el) => el.scrollTop = 0);
+      await page.waitForFunction(() => !document.querySelector("#status").textContent, null, { timeout: 18000 });
+    }
     await page.screenshot({ path: path.join(process.env.ARTIFACT_DIR, [engine, lang, view].join("-") + ".png"), animations: "disabled" });
   };
   await page.goto(base + "/");

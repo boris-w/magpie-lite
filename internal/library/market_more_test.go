@@ -62,9 +62,7 @@ func TestMarketSkillsAll(t *testing.T) {
 	}
 	var ids []string
 	for _, m := range list {
-		if !m.Featured {
-			ids = append(ids, m.ID)
-		}
+		ids = append(ids, m.ID)
 	}
 	if len(ids) != 152 {
 		t.Fatalf("%d offered, want all 152: %v", len(ids), ids)

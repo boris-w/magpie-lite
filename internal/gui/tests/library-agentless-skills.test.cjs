@@ -69,7 +69,7 @@ const tabName = async (v) => (await v.locator(".lib-tabs .opt.on").textContent()
 // the page's tabs, or the side nav's at a wide window
 const tabs = (page) => page.locator(":is(#view-library .lib-tabs .opt, .nav-s):visible");
 const pick = async (page, name) => {
-  await page.waitForFunction(() => !document.querySelector(".nav-sub .nav-s") || window.navSections);
+  await page.waitForFunction(() => !document.querySelector(".nav-sub .nav-s") || window.navSubIc);
   // a tab's count follows its name: "Skills · 1", or "Skills1" in the side nav
   const names = (await tabs(page).allTextContents()).map((x) => x.trim().replace(/\s*(· )?\d+$/, ""));
   const i = names.indexOf(name);
@@ -145,7 +145,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await tabName(v), w("Skills"), `${where}: the pick wasn't kept`);
         // the tabs shown, the side nav's at a wide window, are the same two
         if (!web) {
-          await page.waitForFunction(() => !document.querySelector(".nav-sub .nav-s") || window.navSections);
+          await page.waitForFunction(() => !document.querySelector(".nav-sub .nav-s") || window.navSubIc);
           await tabs(page).first().waitFor();
           const side = (await tabs(page).allTextContents()).map((x) => x.trim().replace(/\s*(· )?\d+$/, ""));
           for (const n of [w("MCP servers"), w("Skills")]) assert.ok(side.includes(n), `${where}: no ${n} tab: ${side}`);

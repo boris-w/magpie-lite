@@ -583,9 +583,6 @@ func libraryRoutes(mux *http.ServeMux, w Windows) {
 		var in struct {
 			Names []string
 			Fresh bool
-			// Look reads the agents' sign-ins in the keychain too: a
-			// click's, which macOS may ask the user about first
-			Look bool
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			fail(rw, err)

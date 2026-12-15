@@ -1,8 +1,5 @@
-// Package library keeps what every agent should know, once: the
-// instructions each reads before a conversation, the MCP servers it can
-// call and the skills it can load. magpie writes them into each agent's own
-// files in that agent's own format, and takes back only what it wrote —
-// whatever else is in those files stays as it was.
+// Package library manages MCP servers, skills and client assignments.
+// It edits selected entries in each client's format and tracks its own writes.
 package library
 
 import (

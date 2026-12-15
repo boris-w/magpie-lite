@@ -1,4 +1,4 @@
-/* Library: instructions, MCP servers and skills for every agent. */
+/* Library: MCP servers and skills for selected clients. */
 #view-library { gap: 0; }
 /* The page is drawn anew whole and put back where it was (render), and a
    click holds what it pressed (app.js): the browser's own anchoring, which
@@ -33,20 +33,14 @@ body.window .lib-head { top: -2px; margin: -2px 0 0; padding: 8px 0 4px; }
    and its strip, not behind them (#8669): the room is the head's height
    (--head-h, app.js headRoom) and 6px more. Beside the sidebar the head
    is in the title bar, over nothing */
-body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc(var(--head-h, 0px) + 6px); }
+body:not(.side-nav) #view-library { scroll-padding-top: calc(var(--head-h, 0px) + 6px); }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   body.web .lib-head {
     flex-wrap: wrap;
     margin: -2px 0 0; padding: 8px 0 4px;
   }
   body.web .lib-tabs { max-width: 100%; flex-wrap: wrap; }
-  body.web .lib-more, body.web .lib-discover, body.web .lib-backups, body.web .lib-toart { flex: none; }
-  /* Artifacts by its glyph alone: the name stays its aria-label, and the
-     line keeps room for Library folder and Backups */
-  body.web .lib-toart > span:not(.lib-mini) { display: none; }
-  /* the rules' or instructions' market by its glyph too: its name is
-     longer than Discover's, and Backups keeps its line */
-  body.web .lib-tomarket > span:not(.lib-mini) { display: none; }
+  body.web .lib-more, body.web .lib-discover, body.web .lib-backups { flex: none; }
   /* a phone's inputs are 44pt with 16px text: the search box grows round it */
   body.web .editor.lib-hubsheet label.lib-hubsearch { height: 44px; border-radius: 10px; }
   /* the card's × as big to tap as the buttons beside it */
@@ -56,13 +50,11 @@ body:not(.side-nav) :is(#view-library, #view-plugins) { scroll-padding-top: calc
    Library folder, Backups) on one line has the buttons on a line of their own, at
    its end */
 .lib-head { flex-wrap: wrap; row-gap: 4px; }
-/* eight tabs (Subagents, #2283) outgrow a narrow window in German: the
-   tabs wrap onto a second line rather than scroll the view sideways */
 .lib-tabs { max-width: 100%; flex-wrap: wrap; }
 .lib-headacts { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
 .lib-head.stuck::before { opacity: 1; box-shadow: 0 1px 0 var(--line-2); }
 .lib-tabs .opt { height: 24px; padding: 0 12px; font-size: 12.5px; }
-.lib-more, .lib-discover, .lib-backups, .lib-toart { display: inline-flex; align-items: center; gap: 5px; }
+.lib-more, .lib-discover, .lib-backups { display: inline-flex; align-items: center; gap: 5px; }
 .lib-mini { display: inline-grid; place-items: center; color: var(--muted); }
 .lib-mini svg { width: 13px; height: 13px; }
 .lib-body { display: flex; flex-direction: column; flex: none; }
@@ -173,7 +165,6 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 /* the hub's mark: magpie's bird on the glyph's tile */
 .lib-glyph.lib-hubmark { color: var(--fg); }
 .lib-glyph.lib-hubmark svg { width: 17px; height: 17px; }
-.lib-rtk-logo .mask { width: 20px; height: 20px; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 .mk-icon.lib-logo { flex: none; width: 26px; height: 26px; border-radius: 7px; }
 .lib-editor .ehead .mk-icon.lib-logo { width: 24px; height: 24px; }
 
@@ -245,9 +236,6 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 .lib-srclink:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
 /* kept in ~/.agents/skills: moved into the library on a click (tnt1223) */
 .lib-src > .lib-handover { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; height: auto; border: 0; background: none; font-size: 11px; color: var(--accent); padding: 0 2px; margin-left: 4px; border-radius: 3px; white-space: nowrap; }
-/* a native row's plugin or package: shows only what it declares */
-.lib-srcpick { font: inherit; color: var(--muted); background: none; border: 0; padding: 0; height: auto; border-radius: 3px; cursor: pointer; }
-@media (hover: hover) and (pointer: fine) { .lib-srcpick:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; } }
 .lib-src > .lib-handover:hover { text-decoration: underline; text-underline-offset: 2px; }
 .lib-confirm.lib-muted { color: var(--muted); }
 
@@ -311,33 +299,6 @@ button.row.lib-hubfolded:hover { background: var(--pill); }
 :root[data-theme="dark"] .lib-switch.on i { background: var(--bg); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lib-switch.on i { background: var(--bg); } }
 
-/* the sets of shared instructions, each switched on or off */
-.lib-sets .lib-cardhead { padding-bottom: 8px; }
-.lib-set.on .name { font-weight: calc(600 + var(--ui-shift, 0)); }
-/* a set's name gives way to its chips, with All ahead of them, so its
-   switch and chevron stay on the row's line in a narrow window */
-.lib-set.with-agents > .who { flex-basis: 0; }
-@media (max-width: 560px) { .lib-set.with-agents > .who { min-width: min(140px, 24%); } }
-.lib-sets .lib-detail { padding-left: 11px; }
-.lib-setagents { padding: 0; min-height: 0; }
-.lib-sets > .lib-cardhead + .row, .lib-sets .lib-detail + .row, .lib-sets .lib-detail + .lib-setadd, .lib-sets .row + .lib-setadd { border-top: 1px solid var(--line-2); }
-.lib-setadd { padding: 8px 10px 10px; }
-input.lib-setname { height: 28px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); font-size: 12.5px; outline: none; max-width: 280px; transition: border-color .12s, box-shadow .12s; }
-input.lib-setname.grow { flex: 1 1 auto; max-width: none; }
-.lib-setnew { flex-wrap: wrap; row-gap: 8px; }
-input.lib-setname.lib-setfile-in { flex: 2 1 220px; font-size: 12px; }
-.lib-setfile { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
-input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
-
-/* an agent's instructions, opened */
-.lib-detail { padding: 4px 14px 14px 50px; background: var(--card-2); display: flex; flex-direction: column; gap: 8px; border-top: 0 !important; animation: content-in .2s var(--ease); }
-/* open before the render that drew it again: no second entrance */
-.lib-detail.kept { animation: none; }
-.lib-lab { font-size: 11.5px; color: var(--muted); }
-.lib-detail .lib-aside { margin: 0; }
-.lib-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.lib-warn { font-size: 12px; line-height: 1.5; color: var(--fg); background: var(--amber-soft); border-radius: 8px; padding: 8px 10px; }
-.lib-warn .lib-path { display: inline; }
 /* what the last change couldn't write: for which agent, and why */
 .lib-problems { flex: none; margin: 8px 0 6px; padding: 9px 12px 10px; border-radius: 10px; background: var(--amber-soft); color: var(--fg); font-size: 12px; line-height: 1.45; min-width: 0; overflow-wrap: anywhere; }
 /* the title keeps its words whole: with less than 10em left beside it,
@@ -389,7 +350,6 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 /* a stopped WSL distro's agent: shown as last seen, quietly greyer */
 .lib-ag.asleep .ic, .lib-row.asleep > .ic { opacity: .55; filter: grayscale(1); }
 /* another computer's agent: quieter than this one's */
-.lib-ag.elsewhere .ic, .lib-row.elsewhere > .ic { opacity: .6; }
 .lib-row.asleep .lib-path:hover { color: var(--muted); text-decoration: none; }
 .lib-row.asleep .lib-switch[aria-disabled="true"] { opacity: .35; cursor: default; }
 .lib-ag:active:not(.blocked) { transform: scale(.92); }
@@ -647,29 +607,6 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-pickbar .lib-pickrm { color: var(--red); }
 .lib-pickbar .lib-pickrm:hover { background: var(--red-soft); }
 
-/* the markets of shared rules and instructions (renderLibMarket), in
-   place of the tab's list */
-.lib-tomarket.on { color: var(--fg); background: var(--pill); }
-.lib-mkthead { display: flex; align-items: center; gap: 10px; min-width: 0; margin-bottom: 10px; }
-.lib-mktback { flex: none; white-space: nowrap; }
-.lib-mkttitle { min-width: 0; font-size: 14px; white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
-.lib-mkthead .pm-pop { flex: none; }
-.lib-mkthead .pm-pop + .pm-pop { margin-left: -4px; }
-.proto-menu.lib-sharemenu .pm-note:empty { display: none; }
-.lib-mktcard .mk-desc { white-space: pre-line; }
-.lib-like { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 2px 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; cursor: pointer; transition: color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
-.lib-like:active { transform: scale(.97); }
-.lib-like.on { color: var(--red); }
-.lib-like.on svg path { fill: currentColor; }
-.mk-sheet .mk-sheethead .lib-like { margin-left: auto; }
-.lib-mkttext { max-height: 340px; margin: 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: var(--code-style, normal) var(--code-weight, 400) 12px/1.5 var(--code-font, var(--code)); white-space: pre-wrap; overflow-wrap: anywhere; }
-.lib-mktmd { font: inherit; font-size: 12.5px; line-height: 1.6; white-space: normal; user-select: text; -webkit-user-select: text; }
-.lib-mktmd > :last-child { margin-bottom: 0; }
-.lib-mktpaths { font-size: 12px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
-.lib-sharelink { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.lib-sharelink code { min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
-.lib-sharejson { max-height: 220px; margin: 6px 0; padding: 8px; overflow: auto; border: 1px solid var(--line); border-radius: 7px; background: var(--card); font-size: 11px; line-height: 1.4; white-space: pre; }
-
 /* the market: servers and skills to add, each with its own picture */
 .mk { display: flex; flex-direction: column; }
 .mk-find { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; margin-bottom: var(--find-gap); border-radius: 10px; background: var(--card); border: 1px solid var(--line); transition: border-color .14s, box-shadow .14s; }
@@ -761,7 +698,6 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .mk-card.have .mk-icon { opacity: .9; }
 /* the rest of a long list, a page at a time, across the grid under it */
 .mk-more { grid-column: 1 / -1; justify-self: center; margin-top: 4px; }
-.lib-memnext { display: block; margin: 8px auto 0; }
 .mk-msg { grid-column: 1 / -1; padding: 22px 12px; text-align: center; font-size: 12px; color: var(--muted); }
 .mk-msg.mk-custom { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; padding: 14px 12px; overflow-wrap: anywhere; }
 .mk-msg.mk-partial { padding: 4px 2px 2px; text-align: left; line-height: 1.45; overflow-wrap: anywhere; }
@@ -793,20 +729,7 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .mk-reposheet .mk-repopicks .lib-probehead { padding: 0 6px; }
 .mk-reposheet .mk-repowait, .mk-reposheet .mk-repoerr { padding: 2px 6px; font-size: 11.5px; color: var(--muted); }
 .mk-reposheet .mk-sheethead .mk-ext { margin-left: auto; }
-.lib-rtk-gain { margin: 6px 12px 10px; font-size: 12px; line-height: 1.5; color: var(--muted); }
-.lib-card > .lib-acts { padding: 0 12px 12px; }
-.lib-rtk-note { margin: 6px 12px 0; font-size: 12px; line-height: 1.5; color: var(--amber); }
-.lib-rtk-scope { opacity: .8; }
-.lib-rtk-err { color: var(--red); user-select: text; overflow-wrap: anywhere; }
-.lib-rtk-chart { margin: 0 12px 12px; padding: 10px 12px 8px; }
-.lib-rtk-chart .bars { height: 88px; }
-.lib-rtk-foot { display: flex; align-items: center; gap: 12px; margin-top: 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.lib-rtk-foot .grow { flex: 1; }
-.lib-rtk-key { display: inline-flex; align-items: center; gap: 5px; }
-.lib-rtk-key i { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
-.lib-rtk-key i.in { opacity: .38; }
 .lib-cardhead button.text { height: 22px; font-size: 11.5px; }
-.lib-rtk-cmd { margin: -4px 12px 10px; font: var(--code-style, normal) var(--code-weight, 400) 11.5px var(--code-font, var(--code)); font-stretch: var(--code-stretch, 100%); color: var(--muted); user-select: text; }
 
 /* projects: a card each, its skills shown when it is opened */
 .lib-project { margin-bottom: 8px; }
@@ -974,7 +897,6 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
 .lib-vl > .row.lib-skill.picked { background: var(--accent-soft); }
 .lib-list > .row.lib-server.picked { background: var(--accent-soft); }
 .lib-list > .row.lib-found.picked, .lib-list > .row.lib-foundserver.picked { background: var(--accent-soft); }
-.lib-list > .row.lib-subagent.picked { background: var(--accent-soft); }
 .lib-pickbar { position: sticky; bottom: 12px; z-index: 3; margin-top: 8px; min-height: 44px; flex-wrap: wrap; row-gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); }
 .lib-pickall { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-2); white-space: nowrap; }
 .lib-pickn { font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg); white-space: nowrap; }
@@ -1028,44 +950,6 @@ input.lib-setname:focus { border-color: var(--accent); box-shadow: 0 0 0 3px col
   .lib-row.click:hover > .lib-agents:hover .lib-ag:not(:focus) { outline-color: transparent; }
   .lib-grouphead > .lib-agents .lib-ag:not(:focus) { outline-color: var(--card-2); }
 }
-/* a hook's description (#2011): its own words under its name, all of them,
-   wrapped (#2085) — at most 200 characters the user wrote, not a skill
-   author's paragraph */
-/* its words wrapped, the hook's name stays beside its glyph: the text's
-   whole length is not what the row lays out by */
-.lib-hook > .who { flex-basis: 240px; }
-
-/* Subagents (#2283): the row says what it is for, wrapped, as a hook's
-   description does; its skills and servers are menus as wide as the
-   dialog lets them be, and the prompt a box that grows with it */
-.lib-subagent > .who { flex-basis: 240px; }
-.lib-subagent .lib-subagentdesc { font-size: 12px; line-height: 1.45; color: var(--fg); white-space: normal; overflow-wrap: anywhere; margin-top: 1px; }
-.lib-subagent .lib-subagentuses { white-space: normal; overflow-wrap: anywhere; }
-.lib-plpick .lib-plparts { white-space: normal; overflow-wrap: anywhere; }
-/* Claude Code loads the plugin natively: why magpie gives Claude Code none of it */
-.lib-row .sub.lib-plnative { white-space: normal; overflow-wrap: anywhere; color: var(--fg-2); }
-.lib-row .sub.lib-pltwice { color: var(--amber); }
-.lib-pldetail > :is(p, details, .hint), .lib-pldetail .ebody > :is(p, details, .hint) { grid-column: 1 / -1; margin: 0; }
-.lib-pldetail p { font-size: 12.5px; line-height: 1.5; }
-.lib-pldetail .lib-plgroup > summary { cursor: pointer; font-size: 12.5px; color: var(--fg-2); }
-.lib-pldetail .lib-plgroup .lib-plnames { margin-top: 4px; font-size: 12px; }
-.lib-pldetail .lib-plnames, .lib-pldetail .lib-plsource { white-space: normal; overflow-wrap: anywhere; }
-.lib-subagentedit .lib-menu { max-width: 100%; height: 28px; color: var(--fg); }
-.lib-subagentedit .lib-menu > span:first-child { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.lib-subagentedit .lib-subagentdescin, .lib-subagentedit .lib-subagentprompt { width: 100%; box-sizing: border-box; resize: none; font: inherit; font-size: 12.5px; line-height: 1.45; }
-.lib-subagentedit .lib-subagentprompt { max-height: 40vh; overflow-y: auto; }
-/* its front matter: whose words, then the YAML as written, in code type */
-.lib-subagentedit .lib-subagentfront { display: grid; gap: 6px; justify-items: start; min-width: 0; }
-.lib-subagentedit .lib-subagentfrontin { width: 100%; font-size: 12px; line-height: 1.45; max-height: 40vh; overflow-y: auto; }
-.lib-subagentedit .hint:empty { display: none; }
-/* a slash command's row: its /name in mono, its description under it;
-   its editor's prompt a box that grows */
-.lib-command > .who { flex-basis: 240px; }
-.lib-command .lib-commanddesc { font-size: 12px; line-height: 1.45; color: var(--fg); white-space: normal; overflow-wrap: anywhere; margin-top: 1px; }
-.lib-commandedit .lib-commanddescin, .lib-commandedit .lib-commandprompt { width: 100%; box-sizing: border-box; resize: none; font: inherit; font-size: 12.5px; line-height: 1.45; }
-.lib-commandedit .lib-commandprompt { max-height: 40vh; overflow-y: auto; }
-.lib-commandedit .hint:empty { display: none; }
-
 /* a chip whose agent has the item whatever is ticked (it reads
    ~/.agents/skills itself, #595): lit, as it has it, with a lock on its
    corner rather than greyed out, so it doesn't pass for a switch (#1862) */
@@ -1139,109 +1023,6 @@ body.window .lib-list .lib-row { --lib-indent: 38px; }
 .lib-foundmore span { display: inline-flex; }
 .lib-foundmore.open .chev { transform: rotate(180deg); }
 @media (hover: hover) and (pointer: fine) { .lib-foundmore:hover { color: var(--fg); background: var(--card-2); } }
-/* Pi's extensions: a heading per Pi, its path beside it */
-.lib-pi-head > .lib-path { flex: 0 1 auto; min-width: 0; }
-.lib-pi-row > .lib-pi-copy { flex: none; }
-.lib-pi + .lib-pi-head { margin-top: 18px; }
-
-/* Memory's numbers (memstats.js): four tiles, each a value and its days
-   as small columns, and the picked one's chart under them. Ink is the
-   app's greys; the one accent is the data. Nothing moves but hover */
-/* what memory suggests is a card of its own over the memory list, with
-   the router's room under it: a .list has no margin, so the two sat
-   together (the owner, 12-07; card-gap measures every page for it) */
-.lib-memsugg { margin-bottom: 16px; }
-.lib-memstats-hold { height: 160px; margin-bottom: 12px; }
-.lib-memstats { margin-bottom: 12px; }
-.lib-memstats.wait .ms-tiles { opacity: .55; }
-.lib-memstats .ms-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 2px 16px; }
-.lib-memstats .ms-title { min-width: 0; font-size: 12px; font-weight: calc(500 + var(--ui-shift, 0)); color: var(--fg-2); white-space: nowrap; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
-.lib-memstats .ms-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 4px 6px 6px; transition: opacity .15s ease; }
-.lib-memstats .ms-tile { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 8px 10px 10px; border: 0; border-radius: 9px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color .15s ease, transform .12s cubic-bezier(.23, 1, .32, 1); }
-@media (hover: hover) and (pointer: fine) { .lib-memstats .ms-tile:hover { background: var(--pill); } }
-.lib-memstats .ms-tile:active { transform: scale(.97); }
-.lib-memstats .ms-tile.on { background: var(--accent-soft); }
-.lib-memstats .ms-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.lib-memstats .ms-name { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
-.lib-memstats .ms-value { display: flex; align-items: baseline; gap: 3px; margin-top: 3px; color: var(--fg); white-space: nowrap; }
-.lib-memstats .ms-value span { font-size: 22px; font-weight: calc(600 + var(--ui-shift, 0)); letter-spacing: -.01em; line-height: 1.15; }
-.lib-memstats .ms-value small { font-size: 12px; color: var(--muted); font-weight: calc(500 + var(--ui-shift, 0)); }
-.lib-memstats .ms-sub { margin-top: 1px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; }
-.lib-memstats .ms-spark { display: flex; align-items: flex-end; gap: 2px; height: 22px; margin-top: 9px; box-shadow: inset 0 -1px 0 var(--line-2); }
-.lib-memstats .ms-spark span { flex: 1 1 0; min-width: 1px; height: 100%; display: flex; align-items: flex-end; }
-.lib-memstats .ms-spark i { display: block; width: 100%; max-width: 10px; margin: 0 auto; border-radius: 1.5px 1.5px 0 0; background: var(--faint); opacity: .55; }
-.lib-memstats .ms-spark span.now i { background: var(--accent); opacity: 1; }
-.lib-memstats .ms-chart { margin: 0 12px; padding: 12px 0 12px; border-top: 1px solid var(--line-2); }
-.lib-memstats .ms-plot { position: relative; height: 148px; margin: 20px 0 0; outline: none; }
-.lib-memstats .ms-plot:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 4px; }
-.lib-memstats .ms-grid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--line-2); pointer-events: none; }
-.lib-memstats .ms-grid span { position: absolute; right: 0; bottom: 3px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.lib-memstats .ms-cols { position: absolute; inset: 0; display: flex; align-items: stretch; border-bottom: 1px solid var(--line); }
-.lib-memstats .ms-col { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 2px; border-radius: 6px 6px 0 0; transition: background-color .12s ease; }
-.lib-memstats .ms-col.hot { background: var(--pill); }
-.lib-memstats .ms-col i { display: block; width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--accent); }
-.lib-memstats .ms-cols.dense .ms-col { padding: 0 1px; }
-.lib-memstats .ms-cols.dense .ms-col i { border-radius: 2px 2px 0 0; }
-.lib-memstats .ms-side { display: flex; align-items: center; gap: 6px; flex: none; }
-.lib-memstats .ms-style .opt { display: inline-flex; align-items: center; padding: 0 6px; }
-.lib-memstats .ms-style svg { display: block; }
-/* the line: the columns stay as the pointer's targets, drawn bare; the
-   day under the pointer is a hairline and a dot on the line */
-.lib-memstats .ms-plot.line .ms-col { position: relative; background: none; }
-.lib-memstats .ms-plot.line .ms-col.hot::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--line); }
-.lib-memstats .ms-marks { position: absolute; inset: 0 0 1px; pointer-events: none; }
-.lib-memstats .ms-marks svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.lib-memstats .ms-marks .ms-stroke { fill: none; stroke: var(--accent); stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.lib-memstats .ms-marks .ms-area { fill: var(--accent); opacity: .1; }
-:root[data-theme="dark"] .lib-memstats .ms-marks .ms-area { opacity: .06; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lib-memstats .ms-marks .ms-area { opacity: .06; } }
-.lib-memstats .ms-pt, .lib-memstats .ms-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--card); }
-.lib-memstats .ms-axis { display: flex; margin-top: 6px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.lib-memstats .ms-axis span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; overflow: visible; }
-.lib-memstats .ms-axis.dense span:first-child { text-align: left; }
-.lib-memstats .ms-axis.dense span:last-child { text-align: right; }
-.lib-memstats .ms-axis span:empty { flex-basis: 0; }
-.lib-memstats .ms-note { margin-top: 10px; font-size: 11px; color: var(--muted); }
-.lib-memstats .ms-none { display: flex; align-items: center; justify-content: center; height: 96px; font-size: 12px; color: var(--muted); text-align: center; }
-.lib-memstats .ms-read { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 2px; min-height: 34px; margin-top: 2px; font-size: 11.5px; line-height: 16px; color: var(--fg-2); }
-.lib-memstats .ms-read .ms-about { color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.lib-memstats .ms-read b { font-weight: calc(500 + var(--ui-shift, 0)); color: var(--muted); }
-.lib-memstats .ms-read strong { font-size: 13px; font-weight: calc(600 + var(--ui-shift, 0)); color: var(--fg); font-variant-numeric: tabular-nums; }
-.lib-memstats .ms-read em { font-style: normal; color: var(--fg); font-variant-numeric: tabular-nums; }
-.lib-memstats .ms-read .ms-muted { color: var(--muted); }
-/* narrow: two tiles a row */
-@media (max-width: 560px) {
-  .lib-memstats .ms-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .lib-memstats-hold { height: 278px; }
-}
-@media (prefers-reduced-motion: reduce) { .lib-memstats .ms-tile:active { transform: none; } }
-
-/* Memory: the digest switch, a search with its filters, and the memories */
-.lib-memcard { margin-bottom: 12px; }
-.lib-membar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 2px 8px; }
-.lib-membar .lib-memq { flex: 1 1 180px; min-width: 0; max-width: 320px; height: 28px; }
-.lib-membar .lib-menu { height: 28px; max-width: 220px; color: var(--fg); }
-.lib-membar .lib-menu > span:first-child, .lib-memline .lib-menu > span:first-child { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.lib-mems .lib-mem > .who .name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: calc(400 + var(--ui-shift, 0)); }
-.lib-mems .lib-mem.open > .who .name { -webkit-line-clamp: unset; white-space: pre-wrap; }
-.lib-mems .lib-mem > .who .sub { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.lib-memdetail { padding-left: 12px; }
-/* Select: a box on each memory, the ones picked tinted, the bar under the list */
-.lib-mems.picking .lib-mem > .chev { display: none; }
-.lib-mems .lib-mem.picked { background: var(--accent-soft); }
-/* a row moved to with ↑ ↓ stops above the bar, not under it */
-.lib-mems.picking .lib-mem { scroll-margin-bottom: 96px; }
-.lib-mems .lib-mem > .lib-pickbox { margin: 0; flex: none; }
-.lib-membar .lib-memselect { height: 28px; }
-.lib-mempickbar .lib-memdel.danger { color: var(--red); }
-.lib-memline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.lib-memline .lib-menu { height: 28px; max-width: 220px; color: var(--fg); }
-.lib-memline .lib-memtags { flex: 1 1 160px; min-width: 0; height: 28px; }
-.lib-memdetail .lib-memwhy { height: 28px; }
-input.lib-memq, input.lib-memtags, input.lib-memwhy { padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--fg); font-size: 12.5px; outline: none; box-sizing: border-box; transition: border-color .12s, box-shadow .12s; }
-input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
-.lib-follow .link { font-size: inherit; padding: 0; margin-left: 2px; }
-
 /* a server's accounts, one in use (Elorynth on X) */
 .lib-accts { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
 .lib-acct { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); transition: background-color .12s ease, border-color .12s ease; }
@@ -1265,32 +1046,10 @@ input.lib-memq:focus, input.lib-memtags:focus, input.lib-memwhy:focus { border-c
 .lib-ag.profiles .cnt:empty { display: none; }
 .lib-ag.profiles.open { background: var(--pill); }
 
-/* billion-context.json's settings: the nudge step a small number field in
-   the row; under Advanced (advFold) a card as the one above, the
-   philosophy's row its name, words, note and Save at the card's padding */
-.lib-bili-set .lib-bili-growth { width: 96px; font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); }
-.lib-bili-set .lib-bili-growth:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.lib-bili-set .lib-bili-model { max-width: 40%; }
-.lib-bili-set .lib-bili-model > span { overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.lib-bili-phil { flex-direction: column; align-items: stretch; gap: 6px; }
-.lib-bili-phil .lib-rtk-note { margin: 0; }
-.lib-bili-phil .lib-acts { justify-content: flex-end; }
 /* the servers turned off, folded below the ones on, as Providers' */
 #view-library .lib-offhead .fold:disabled { cursor: default; opacity: 1; }
-.lib-rule > .who { flex-basis: 240px; }
-.lib-rule .lib-ruledesc { font-size: 12px; line-height: 1.45; color: var(--fg-2); white-space: normal; overflow-wrap: anywhere; margin-top: 1px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.lib-ruleedit .lib-rulebody, .lib-ruleedit .lib-rulepaths { width: 100%; box-sizing: border-box; resize: none; font: inherit; font-size: 12.5px; line-height: 1.45; }
-.lib-ruleedit .lib-rulepaths { font-family: var(--code-font, var(--code)); font-size: 12px; }
-.lib-ruleedit .lib-rulebody { max-height: 40vh; overflow-y: auto; }
-.lib-ruleedit .hint:empty { display: none; }
-.lib-rulefiles { display: grid; gap: 4px; min-width: 0; }
-.lib-rulefile { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
-.lib-rulefile > .note { flex: none; font-size: 12px; color: var(--fg-2); }
-.lib-rulefile > .lib-path { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 /* the box keeping a removed skill's folder in the backups, under what the sheet says */
 .lib-editor label.tick.lib-keepbox { grid-column: 1 / -1; font-size: 12.5px; }
-.lib-plpin { display: grid; gap: 6px; }
-.lib-plpintags { display: flex; gap: 6px; flex-wrap: wrap; }
 
 /* MCP calls (the owner, 11-27). A server's week on its row: its bars and
    count, quiet until hovered; a click opens the view on that server */

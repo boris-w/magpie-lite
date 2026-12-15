@@ -1,10 +1,10 @@
 # Magpie Lite
 
-[简体中文](README.zh-CN.md) · [Download](https://github.com/boris-w/magpie-lite/releases/latest) · [Upstream source](https://github.com/yetone/magpie/tree/e5173824876368137be55ab96c36dd1e84ba25d5)
+[简体中文](README.zh-CN.md) · [Download](https://github.com/boris-w/magpie-lite/releases/latest) · [GitHub Actions](https://github.com/boris-w/magpie-lite/actions/workflows/ci.yml) · [Upstream source](https://github.com/yetone/magpie/tree/e5173824876368137be55ab96c36dd1e84ba25d5)
 
-An independent, gateway-only build of [Magpie](https://github.com/yetone/magpie). The desktop app and the browser use Magpie's original interface. Manage providers, keys and model routing in one place, then point your clients at the gateway.
+Magpie Lite is a smaller, independently maintained edition of [yetone/magpie](https://github.com/yetone/magpie). It keeps the original desktop and browser interface for managing the **AI gateway, MCP servers and skills**.
 
-![Magpie Lite gateway showing two calls to local test providers](docs/lite/gateway-en.png)
+![The original Gateway page with the model list and two simulated requests](docs/lite/gateway-en.png)
 
 ## Getting started
 
@@ -13,15 +13,26 @@ An independent, gateway-only build of [Magpie](https://github.com/yetone/magpie)
 3. In **Providers → Add provider** pick a vendor or enter a custom base URL, key and model IDs. Use **Routing groups** to combine models or configure fallback.
 4. In **Gateway** copy the base URL and a model ID. The default OpenAI-compatible base is `http://127.0.0.1:3425/v1`. **Routing** shows live decisions and **Usage** shows requests and costs.
 
-The screenshot uses test data and temporary ports. Keep the management link private. It grants control of your gateway. When a client requires a key on loopback, use the value shown on the Gateway page. Use a named gateway key for other machines.
+GitHub Actions captures these screenshots with simulated traffic and temporary ports. Keep the management link private. It grants control of your gateway. When a client requires a key on loopback, use the value shown on the Gateway page. Use a named gateway key for other machines.
 
 The macOS archives are ad-hoc signed and have no Apple notarization. Windows builds are unsigned. Linux downloads include the same web UI and run without a desktop. Verify the download with `SHA256SUMS`.
 
+## Library
+
+| Original page | What you can do |
+| --- | --- |
+| [Library → MCP servers](docs/lite/mcp-en.png) | Add, import, edit and toggle servers. Choose clients, inspect tools, configure the MCP router and view calls. |
+| [Library → Skills](docs/lite/skills-en.png) | Create and edit `SKILL.md`, install from a local folder or Git, organize groups, update skills and configure distribution or the skill router. |
+
+The Library reads MCP settings and skill folders in supported clients to find existing entries. Selecting clients or running `magpie library sync` writes the assigned entries to their configuration or skill directories. Checking or calling a local MCP server runs the command you configured for it. When routing skills to Claude Code, the Library also manages the corresponding read rules in `permissions.allow`. Use servers and skills you trust.
+
 ## Scope
 
-Lite keeps Magpie's provider editor, API-key management, model catalog, routing groups, fallback, protocol handling and streaming. It does not manage installed agents, discover their subscription logins or use the system keychain for them. Sessions, Library, Artifacts, the plugin manager, cloud sync and upstream self-updates are disabled. Configure client apps separately.
+- The gateway keeps the provider editor, multiple keys, model routing, fallback, streaming, protocol translation, request redaction and usage reports. Set the gateway address in each client yourself.
+- This source tree drops agent installation and takeover, subscription login and import, session browsing, memory, artifacts, the general plugin runtime, cloud sync and the application updater. Lite does not launch Claude Code or read system keychains to discover subscriptions.
+- Download application updates from [Releases](https://github.com/boris-w/magpie-lite/releases). The Library retains skill updates and local backups when editing client files.
 
-The source tree retains upstream packages and history. The [build notes](docs/subsystems/gateway-only.md) describe how the release excludes unused features.
+See the [command reference](docs/reference.md), [integration examples](docs/integrating.md) and [implementation notes](docs/subsystems/README.md). [CI](.github/workflows/ci.yml) runs on GitHub-hosted runners for pushes and pull requests. The [test guide](internal/gui/tests/README.md) describes its coverage.
 
 ## Start from source
 
@@ -32,7 +43,7 @@ make cli
 ./magpie web --no-open
 ```
 
-The browser UI normally listens on `127.0.0.1:3430`. Run `./magpie serve` for just the gateway. To use the upstream desktop build instead, run `make app` on macOS or `make build-release` on Windows or Linux with the required native build tools. Linux desktop builds need GTK 3 and WebKitGTK 4.1 development packages.
+The browser UI normally listens on `127.0.0.1:3430`. Run `./magpie serve` for just the gateway. To build the desktop app, run `make app` on macOS or `make build-release` on Windows or Linux with the required native build tools. Linux desktop builds need GTK 3 and WebKitGTK 4.1 development packages.
 
 If another instance already uses either port, quit it first or choose other local ports.
 
@@ -49,10 +60,12 @@ docker run --rm --name magpie-lite -v magpie-lite-data:/config \
   magpie-lite serve --web=0.0.0.0:3430
 ```
 
+The Library inside Docker only sees files available in the container. To manage local clients, use the desktop app or run the web UI directly on the host.
+
 Open the management link from the container log on the host using `127.0.0.1:3430` and the printed query string. Create a gateway key for calls from the host. Both published ports are limited to the host's loopback address.
 
 ## Data and attribution
 
-The default configuration directory is `~/.config/magpie-lite`, or `$XDG_CONFIG_HOME/magpie-lite` when set. Portable installations use the adjacent `data` directory. Keep separate directories for Lite and upstream Magpie. Lite leaves the original installed configuration in place. Version 0.2.0 supersedes this repository's earlier 0.1.0 prototype. Its `config.json` is not migrated. Add providers again using Magpie's editor.
+The default configuration directory is `~/.config/magpie-lite`, or `$XDG_CONFIG_HOME/magpie-lite` when set. Portable installations use the adjacent `data` directory. Keep separate directories for Lite and upstream Magpie. Lite leaves the original installed configuration in place. Version 0.3.0 uses the same Lite configuration directory as 0.2.0. The prototype 0.1.0 `config.json` is not migrated. Add providers again using Magpie's editor.
 
 Based on [yetone/magpie at e5173824](https://github.com/yetone/magpie/tree/e5173824876368137be55ab96c36dd1e84ba25d5). Copyright © 2026 yetone. Distributed under the [MIT license](LICENSE), with [third-party notices](THIRD_PARTY_NOTICES).

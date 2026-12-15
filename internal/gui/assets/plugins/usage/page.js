@@ -4474,7 +4474,7 @@ function renderLedger() {
 // A session's row and details, as this list and the Sessions page's
 // (plugins/sessions/client.js) both draw them.
 
-const USAGE_TABS = [["usage", "Overview"], ["requests", "Requests"]].filter(([id]) => (id !== "sessions"));
+const USAGE_TABS = [["usage", "Overview"], ["requests", "Requests"]];
 let usageTab = "usage";
 try { const k = localStorage.getItem("magpie.usageTab"); if (USAGE_TABS.some(([id]) => id === k)) usageTab = k; } catch {}
 function renderUsageTab() {

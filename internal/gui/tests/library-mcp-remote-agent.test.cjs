@@ -85,11 +85,6 @@ const sideways = (page) => page.evaluate(() => {
   }
   return over;
 });
-const press = async (page, loc) => {
-  const b = await loc.boundingBox();
-  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
-};
-
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
   test(engine + ": an agent on another computer in the Library", async (t) => {
     assert(["chromium", "webkit"].includes(engine), "BROWSER must be chromium or webkit");
@@ -141,10 +136,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(st.sent.at(-1), { name: "web", agents: ["dsh"] }, `${where}: what was posted`);
 
         // By agent lists it
-        await press(page, v.locator(".lib-serverhead .lib-barmore"));
+        // Saving the assignment redraws the rows. A locator click waits for
+        // the menu button to settle and scrolls it into the narrow viewport.
+        await v.locator(".lib-serverhead .lib-barmore").click();
         const by = page.locator(".row-menu .rm-item.lib-byagent");
-        await by.waitFor();
-        await press(page, by);
+        await by.click();
         const sheet = page.locator("#modal .lib-byagent-sheet");
         await sheet.waitFor();
         await page.waitForFunction(() => !document.querySelector("#modal").getAnimations({ subtree: true }).length);
@@ -157,7 +153,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await rm.textContent()).trim(), w("Remove"), `${where}: Remove's words`);
         assert.equal(await rm.getAttribute("title"), w("Take {agent} off the list until it connects again", { agent: "DeepSeek Harness" }), `${where}: Remove's tip`);
         assert.equal(await sheet.locator("button.lib-remoteoff").count(), 1, `${where}: Remove on another agent's row`);
-        await press(page, rm);
+        await rm.click();
         await sheet.locator('.lib-byagent-row[data-agent="dsh"]').waitFor({ state: "detached" });
         assert.deepEqual(st.forgot, [{ agent: "dsh" }], `${where}: what Remove posted`);
         assert.equal(await v.locator('.lib-ag[data-agent="dsh"]').count(), 0, `${where}: dsh's chips stay after Remove`);

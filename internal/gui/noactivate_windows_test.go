@@ -28,8 +28,6 @@ import (
 // WebView2 profile (#6705, root cause of #5922 and #6678).
 const testNoActivateExitEnv = "MAGPIE_TEST_NOACTIVATE_EXIT"
 
-var procDestroyWindowHookTest = windows.NewLazySystemDLL("user32.dll").NewProc("DestroyWindow")
-
 func init() {
 	how := os.Getenv(testNoActivateExitEnv)
 	if how == "" {
@@ -60,11 +58,11 @@ func init() {
 	// reproducing msctf!CicFlsCallback -> DestroyThreadMessageWindow ->
 	// NtUserDestroyWindow -> DispatchHookW(HCBT_DESTROYWND) -> noActivateCBT.
 	k := windows.NewLazySystemDLL("kernel32.dll")
-	if err := procDestroyWindowHookTest.Find(); err != nil {
+	if err := procDestroyWindow.Find(); err != nil {
 		os.Stderr.WriteString(err.Error())
 		os.Exit(9)
 	}
-	idx, _, err := k.NewProc("FlsAlloc").Call(procDestroyWindowHookTest.Addr())
+	idx, _, err := k.NewProc("FlsAlloc").Call(procDestroyWindow.Addr())
 	if idx == 0xFFFFFFFF {
 		os.Stderr.WriteString("FlsAlloc: " + err.Error())
 		os.Exit(9)
@@ -78,7 +76,7 @@ func init() {
 		unhookNoActivate()
 	case "destroy-main":
 		appWndProc(mainW, w32.WM_DESTROY, 0, 0)
-		procDestroyWindowHookTest.Call(mainW)
+		procDestroyWindow.Call(mainW)
 	}
 	os.Exit(0)
 }

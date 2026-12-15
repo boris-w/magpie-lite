@@ -11,6 +11,13 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Shared by desktop tests that create a native window on the UI thread.
+var (
+	user32              = windows.NewLazySystemDLL("user32.dll")
+	procCreateWindowExW = user32.NewProc("CreateWindowExW")
+	procDestroyWindow   = user32.NewProc("DestroyWindow")
+)
+
 // The windows are real, so this runs where Windows has a desktop the user
 // sees: on the Windows box's signed-in session, not over ssh (session 0),
 // where a window shown is never visible.

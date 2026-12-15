@@ -355,8 +355,6 @@ body:not(.window.linux) #winclose { display: none; }
 body.panel .seg { display: none; }
 .seg button { position: relative; z-index: 1; white-space: nowrap; height: 24px; padding: 0 12px; border-radius: 6px; font-size: 12.5px; color: var(--ctl-fg); transition: color .18s var(--ease), transform .14s var(--ease); }
 .seg button.on { color: var(--mark); }
-/* a plugin update waiting for the reader: a dot on Plugins */
-.seg button.has-dot::after { content: ""; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .seg button:hover:not(.on) { color: var(--fg-2); }
 .actions { margin-left: auto; display: flex; gap: 2px; }
 .icon {
@@ -373,39 +371,19 @@ body.panel .seg { display: none; }
    WebKit turns a whole svg on a layer snapped to the pixel grid, so off a
    whole pixel its ring circles about a point a pixel or so off its centre */
 .icon.spin svg > * { transform-box: view-box; transform-origin: 50% 50%; animation: spin .9s linear infinite; }
-/* a newer magpie is ready: a quiet pill before the header's icons. It
-   opens from nothing, so the title bar's tools beside the sidebar (app.js
-   tools) slide over to make room, not jump 80px at once (#4057) */
-.update {
-  align-self: center; display: inline-flex; align-items: center; gap: 4px;
-  max-width: 20em; overflow: hidden;
-  height: 22px; margin-right: 6px; padding: 0 9px 0 7px; border-radius: 999px;
-  font-size: 11.5px; font-weight: calc(560 + var(--ui-shift, 0)); letter-spacing: .005em; white-space: nowrap;
-  color: var(--accent); background: var(--accent-soft);
-  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--accent) 35%, transparent);
-  transition: background .15s, color .15s, transform .12s var(--ease), opacity .15s;
-  animation: update-in .3s var(--ease-out);
-}
-.update[hidden] { display: none; }
-.update:hover { background: var(--accent); color: var(--accent-fg); }
-.update:active { transform: scale(.96); }
-.update.busy { pointer-events: none; opacity: .6; }
-/* a narrow header (fitTop): the magpie without its name, Update as its arrow,
+/* a narrow header (fitTop): the magpie without its name,
    the tabs closer together, still in the middle of the window, and only when
    they don't fit there, in the row rather than over it: halfway between what
    is either side of them, not a third of the room their left and two thirds
    their right (#442) */
 .top.spare #find { display: none; }
-.top.tight .brand > span:not(.logo), .top.tight .update span { display: none; }
-.top.tight .update { width: 22px; padding: 0; justify-content: center; margin-right: 4px; }
+.top.tight .brand > span:not(.logo) { display: none; }
 body.window .top.inrow .seg { position: relative; left: auto; top: auto; transform: none; margin: 0 auto; } /* relative still: its thumb sits in it, not over the whole header */
 body.window .top.inrow .actions { margin-left: 0; }
 .top.cramped .seg button { padding: 0 8px; }
 .top.crowded .seg button { padding: 0 6px; font-size: 12px; }
 .top.crowded .brand { display: none; }
-/* Artifacts too: a tab of its own only in the sidebar, and Library's head
-   the way to it in the header's row (markNav) */
-body:not(.side-nav) #nav button:is([data-view="groups"], [data-view="artifacts"]), body.side-nav :is(.rt-togroups, .lib-toart) { display: none; }
+body:not(.side-nav) #nav button[data-view="groups"], body.side-nav .rt-togroups { display: none; }
 .top.packed .seg button { padding: 0 3px; font-size: 11.5px; }
 /* and when even that doesn't fit, the tabs scroll sideways rather than push the page wider */
 .top.packed .seg { min-width: 0; flex: 0 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
@@ -439,7 +417,6 @@ body:not(.side-nav) #nav button:is([data-view="groups"], [data-view="artifacts"]
   body.web:not(.panel) .top #nav > button.on { color: var(--mark); }
   body.web:not(.panel) .top #nav > button > span { max-width: 100%; overflow: var(--line-clip, hidden); min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
   body.web:not(.panel) .top #nav .nav-ic { display: block; flex: none; width: 23px; height: 23px; }
-  body.web:not(.panel) .top #nav > button.has-dot::after { top: 5px; right: calc(50% - 17px); }
   body.web .top .actions { gap: 4px; }
   /* a status line comes up over the bar, not under it */
   html body.web:not(.panel) :is(.foot .status:not(:empty):not(.lift), .status.lift) { bottom: calc(var(--tabbar) + 10px); }
@@ -477,7 +454,6 @@ body:not(.side-nav) #nav button:is([data-view="groups"], [data-view="artifacts"]
 .nav-more-menu .nm-head { padding: 14px 10px 4px; font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); letter-spacing: .04em; color: var(--muted); }
 .nav-more-menu .pm-head + .nm-head { padding-top: 6px; }
 .nav-more-menu .nm-gap { margin: 6px 10px; border-top: .5px solid var(--line); }
-@keyframes update-in { from { opacity: 0; max-width: 0; margin-right: 0; padding: 0; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---- the sidebar (app.js layoutNav) -------------------------------------- */
@@ -574,13 +550,6 @@ body.side-nav #prefs svg { flex: none; width: 15px; height: 15px; margin: 0 .5px
    text's own ink, until an accent of the user's own colours it (--mark) */
 body.side-nav :is(#nav button.on .nav-ic, #prefs.on svg) { color: var(--mark); }
 body.side-nav .side-l { display: inline; }
-body.side-nav #nav > button[data-plugin-page] { position: relative; }
-body.side-nav #nav > button[data-plugin-page]::before { content: ""; position: absolute; left: 2px; top: 50%; width: 6px; height: 11px; margin-top: -5.5px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px; opacity: 0; transition: opacity .15s; }
-body.side-nav #nav > button[data-plugin-page]:is(:hover, .dragging)::before { opacity: 1; }
-#nav.sorting { user-select: none; -webkit-user-select: none; }
-#nav.sorting > button[data-plugin-page] { transition: transform .22s cubic-bezier(.22, 1, .36, 1); }
-#nav > button[data-plugin-page].dragging { position: relative; z-index: 2; background: var(--card); box-shadow: 0 6px 18px rgba(20, 22, 30, .12), 0 0 0 1px var(--line); transition: none; }
-body.side-nav #nav button.has-dot::after { top: 50%; right: 10px; margin-top: -3px; width: 6px; height: 6px; }
 /* the row whose tabs are listed folds them (navicons.js navFold): a disclosure
    chevron, as a Mac sidebar's, turned down to its list, or up for
    Settings', which opens above its row */
@@ -589,26 +558,16 @@ body.side-nav :is(#nav button, #prefs).can-fold > .nav-fold { display: flex; fle
 body.side-nav :is(#nav button, #prefs).can-fold > .nav-fold > svg { width: 12px; height: 12px; margin: 0; color: var(--muted); }
 body.side-nav #nav button.can-fold[aria-expanded="true"] > .nav-fold { transform: rotate(90deg); }
 body.side-nav #prefs.can-fold[aria-expanded="true"] > .nav-fold { transform: rotate(-90deg); }
-body.side-nav #nav button.has-dot.can-fold::after { right: 28px; }
 @media (prefers-reduced-motion: reduce) { .nav-fold { transition: none !important; } }
-/* each group folds under its heading (pluginfold.js): the heading's word is
-   a button, a chevron after it only while the group is folded, and the
-   group's pages are away, the open page's row kept. Work, Models, Insights
-   and Extend fold while the pages are in their home order (navorder.js
-   puts .nav-own on, the headings away, for the reader's own) */
-:root[data-nav-shut~="plugins"] body.side-nav #nav > button[data-grouped]:not(.on),
-:root[data-nav-shut~="work"] body.side-nav #nav:not(.nav-own) > :is(button[data-gl="work"], button[data-gl="work"] + button[data-plugin-page]):not(.on),
-:root[data-nav-shut~="models"] body.side-nav #nav:not(.nav-own) > :is(button[data-gl="models"], button[data-gl="models"] + button[data-plugin-page]):not(.on),
-:root[data-nav-shut~="insights"] body.side-nav #nav:not(.nav-own) > :is(button[data-gl="insights"], button[data-gl="insights"] + button[data-plugin-page]):not(.on),
-:root[data-nav-shut~="extend"] body.side-nav #nav:not(.nav-own) > :is(button[data-gl="extend"], button[data-gl="extend"] + button[data-plugin-page]):not(.on) { display: none; }
+/* The original sidebar group preferences apply in the default order. */
+:root[data-nav-shut~="work"] body.side-nav #nav:not(.nav-own) > button[data-gl="work"]:not(.on),
+:root[data-nav-shut~="models"] body.side-nav #nav:not(.nav-own) > button[data-gl="models"]:not(.on),
+:root[data-nav-shut~="insights"] body.side-nav #nav:not(.nav-own) > button[data-gl="insights"]:not(.on) { display: none; }
 /* the open page's tabs, under it on a thin line */
 .nav-sub { position: relative; display: flex; flex-direction: column; gap: 1px; margin: 2px 0 6px 16px; padding-left: 8px; }
 .nav-sub.moving { overflow: hidden; }
 /* The library can replace its tabs before the opening animation is refitted. */
 .nav-sub.moving:not(.leaving) { max-height: max-content; }
-/* a section's name over its rows, as a Mac source list's */
-.nav-sl { position: relative; z-index: 1; padding: 8px 10px 2px; font-size: 11px; font-weight: calc(500 + var(--ui-shift, 0)); letter-spacing: .04em; color: var(--muted); white-space: nowrap; }
-.nav-sl:first-of-type { padding-top: 2px; }
 /* Settings' tabs, over its button at the sidebar's foot (app.js navSubs),
    close to the button they come from; the foot takes more of a short
    sidebar while they show (.with-sub, set by app.js: Safari before 15.4
@@ -622,14 +581,8 @@ body.side-nav #nav button.has-dot.can-fold::after { right: 28px; }
 .nav-sub > button { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12.5px; color: var(--ctl-fg); text-align: left; white-space: nowrap; transition: color .2s var(--ease); }
 .nav-sub > button > :is(svg, .nav-s-ic) { flex: none; width: 14px; height: 14px; margin-left: -2px; color: var(--muted); transition: color .2s var(--ease); }
 .nav-s:hover:not(.cur) > :is(svg, .nav-s-ic), .nav-s.cur > :is(svg, .nav-s-ic) { color: inherit; }
-/* an agent's own logo in the glyph's place (navicons.js navSubIc): a
-   glyph's strokes reach 2.5 to 13.5 of its 16, so the logo is drawn in the
-   middle 11 of the 14px box, not across all of it */
-.nav-s-ic > .ic { display: flex; width: 100%; height: 100%; padding: 1.5px; box-sizing: border-box; }
 .nav-sub > button > span { min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; }
 .nav-sub > button > em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-/* an update waiting, in the sidebar's dot colour, as the words the dot means */
-.nav-sub > button > em.up { color: var(--accent); font-weight: calc(500 + var(--ui-shift, 0)); }
 /* the selection (.nav-hl) is the only shape in the list: a row hovered or
    pressed has no ground of its own, which would show where the finger is
    before the selection slides there */
@@ -683,26 +636,26 @@ body.side-nav :is(#nav button[data-view], #prefs, .side-gw):active:not(.on) { ba
    the tools still drags the window. A page moving in only fades: a moving
    ancestor would carry the pinned tools off the bar while it moves */
 body.side-nav .view { animation-name: fade-in; }
-body.side-nav :is(#view-library .lib-head, #view-plugins .pm-head, #view-settings .set-head) {
+body.side-nav :is(#view-library .lib-head, #view-settings .set-head) {
   position: fixed; z-index: 11; top: 0; left: var(--tools-l, 50%); right: var(--tools-r, 64px);
   height: var(--top-h, 46px); min-height: 0; margin: 0; padding: 0;
   display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 10px;
   pointer-events: none; --wails-draggable: drag;
 }
-body.side-nav.mac :is(#view-library .lib-head, #view-plugins .pm-head, #view-settings .set-head) { padding-top: calc(2px / var(--zoom, 1)); }
-body.side-nav :is(#view-library .lib-head, #view-plugins .pm-head, #view-settings .set-head) > * { pointer-events: auto; --wails-draggable: no-drag; min-width: 0; }
-body.side-nav :is(#view-library .lib-head, #view-plugins .pm-head)::before { display: none; }
-body.side-nav :is(#view-library .lib-headacts) { flex-wrap: nowrap; }
+body.side-nav.mac :is(#view-library .lib-head, #view-settings .set-head) { padding-top: calc(2px / var(--zoom, 1)); }
+body.side-nav :is(#view-library .lib-head, #view-settings .set-head) > * { pointer-events: auto; --wails-draggable: no-drag; min-width: 0; }
+body.side-nav #view-library .lib-head::before { display: none; }
+body.side-nav #view-library .lib-headacts { flex-wrap: nowrap; }
 /* a narrow window (#2625): the buttons keep their size and the fields
    their least, so what doesn't fit shows as too wide (app.js tools), never
    run left over the title. First the buttons give their words up for
    their icons, the name kept as the button's and its tooltip; only then
    is the title cut: its first parts go, then its last is cut at its end */
-body.side-nav :is(#view-library .lib-headacts, #view-plugins .pm-mirror) { flex: none; }
-body.side-nav.tools-tight :is(#view-library .lib-headacts button, #view-plugins .pm-mirror) > span:not(.lib-mini, .lib-switch) { display: none; }
+body.side-nav #view-library .lib-headacts { flex: none; }
+body.side-nav.tools-tight #view-library .lib-headacts button > span:not(.lib-mini, .lib-switch) { display: none; }
 body.side-nav .crumb { max-width: var(--crumb-max, none); }
 body.side-nav .crumb > [hidden] { display: none; }
-body.side-nav :is(#view-library, #view-plugins, #view-settings) { padding-top: 8px; }
+body.side-nav :is(#view-library, #view-settings) { padding-top: 8px; }
 /* the gateway, under Settings: where it listens; a click opens its page */
 .side-gw { display: flex; align-items: center; gap: 8px; height: 26px; margin-top: 2px; padding: 0 9px; border-radius: 6px; font-size: 11.5px; color: var(--muted); text-align: left; white-space: nowrap; }
 .side-gw:hover { background: var(--pill); color: var(--fg-2); }
@@ -721,7 +674,7 @@ body.side-nav .crumb { display: flex; align-items: baseline; gap: 7px; min-width
    away however far the page is scrolled */
 .crumb > .crumb-up { padding: 0; color: var(--muted); cursor: pointer; transition: color .15s ease; --wails-draggable: no-drag; }
 @media (hover: hover) and (pointer: fine) { .crumb > .crumb-up:hover { color: var(--fg); } }
-body.side-nav :is(#usageTab, #view-library .lib-tabs, #view-plugins .lib-tabs, #setTabs) { display: none !important; }
+body.side-nav :is(#usageTab, #view-library .lib-tabs, #setTabs) { display: none !important; }
 /* the sidebar's button (app.js toggleSideNav), in the title bar where a Mac
    app has it: the drawing's left pane filled while the sidebar shows */
 .side-toggle { flex: none; }
@@ -747,17 +700,12 @@ body:not(.side-nav) .side-toggle .st-pane { opacity: 0; }
 .nav-morph #sideToggle { view-transition-name: side-toggle; }
 .nav-morph .top .actions { view-transition-name: actions; }
 .nav-morph .view:not([hidden]) { view-transition-name: page; }
-.nav-morph #nav button[data-view="agents"] { view-transition-name: nav-agents; }
-.nav-morph #nav button[data-view="sessions"] { view-transition-name: nav-sessions; }
 .nav-morph #nav button[data-view="library"] { view-transition-name: nav-library; }
-.nav-morph #nav button[data-view="artifacts"] { view-transition-name: nav-artifacts; }
 .nav-morph #nav button[data-view="providers"] { view-transition-name: nav-providers; }
 .nav-morph #nav button[data-view="routing"] { view-transition-name: nav-routing; }
 .nav-morph #nav button[data-view="groups"] { view-transition-name: nav-groups; }
 .nav-morph #nav button[data-view="gateway"] { view-transition-name: nav-gateway; }
 .nav-morph #nav button[data-view="usage"] { view-transition-name: nav-usage; }
-.nav-morph #nav button[data-view="masking"] { view-transition-name: nav-masking; }
-.nav-morph #nav button[data-view="plugins"] { view-transition-name: nav-plugins; }
 ::view-transition-group(*) { z-index: 1; animation-duration: var(--morph-t); animation-timing-function: var(--morph-ease); }
 ::view-transition-old(*), ::view-transition-new(*) { inline-size: auto; block-size: auto; }
 /* the sidebar's own panel under the tabs flying to it or from it, with the
@@ -810,7 +758,7 @@ body.window .view { padding: var(--ring-room) max(0px, calc(16px - var(--bar, 0p
    stretch them alone edge to edge while the others sit in the middle (面条 on
    Discord): their tables and charts lay out by the room they get. Masking
    too, which stretched alone (refeccd on Discord) */
-body.window :is(#view-panel, #view-sessions, #view-providers, #view-routing, #view-groups, #view-gallery, #view-gateway, #view-usage, #view-masking, #view-library, #view-artifacts, #view-plugins, #view-settings) { padding-left: max(16px, calc(50% - 600px)); padding-right: max(0px, calc(max(16px, calc(50% - 600px)) - var(--bar, 0px))); }
+body.window :is(#view-panel, #view-providers, #view-routing, #view-groups, #view-gallery, #view-gateway, #view-usage, #view-library, #view-settings) { padding-left: max(16px, calc(50% - 600px)); padding-right: max(0px, calc(max(16px, calc(50% - 600px)) - var(--bar, 0px))); }
 /* a view takes focus (tabIndex -1) only so the keys scroll it after a click;
    a ring round the whole list there marks nothing a reader can act on (#1601) */
 .view:focus { outline: none; }
@@ -884,50 +832,20 @@ body.window .row .ic { width: 22px; height: 22px; }
 .empty-state { padding: 36px 20px; text-align: center; color: var(--muted); }
 .empty-state b { display: block; color: var(--fg); font-weight: calc(500 + var(--ui-shift, 0)); margin-bottom: 4px; }
 
-/* the last row of the list: the agents nothing is set on, folded away */
+/* Fold button below the model list. */
 .agent-more { display: flex; align-items: center; justify-content: center; gap: 5px; width: 100%; border: 0; border-top: 1px solid var(--line-2); background: none; font: inherit; font-size: 12px; color: var(--muted); padding: 9px; cursor: pointer; transition: color .2s, background-color .2s; }
 .agent-more:hover { color: var(--fg); background: var(--card-2); }
 .agent-more span { display: inline-flex; }
 .agent-more .chev { transition: transform .26s var(--ease-out); }
 .agent-more[aria-expanded="true"] .chev { transform: rotate(180deg); }
 
-/* the logo is the row's handle: drag it to move the row, and a click opens
-   the row's menu (Move up, Move down, Hide). It stays the logo under the
-   pointer; the grip that says the row can be taken hold of is in its margin. */
+/* The provider and usage rows share the same drag handle. */
 .ag-handle { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; margin: -3px; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; cursor: var(--grab); touch-action: none; transition: background-color .15s; }
 body.window .ag-handle { width: 28px; height: 28px; }
 .ag-handle > .ic { grid-area: 1 / 1; transition: opacity .15s; }
 .ag-handle:hover, .ag-handle.open { background: var(--pill); }
 .ag-handle:focus-visible { background: var(--pill); outline: 1.5px solid var(--fg-2); outline-offset: 0; }
-/* a row in the list carries a grip in its left margin, drawn only while the
-   row is under the pointer, dragged, or its handle has the keyboard or its
-   menu open: always there it is clutter (the owner: 一直出现太丑了), as on
-   the Providers list. It is the handle's own, so a drag or a click on it does
-   what the logo does, and it takes no room from the row; the logo stays the
-   logo. Hide is in the handle's menu and the row's right-click menu. */
-#agents > .row .ag-handle { position: relative; }
-#agents > .row .ag-handle::before { content: ""; position: absolute; left: -7px; top: 50%; width: 6px; height: 11px; margin-top: -5.5px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px; opacity: 0; transition: opacity .15s; }
-body.panel #agents > .row .ag-handle::before { left: -8px; }
-#agents > .row:is(:hover, .dragging) .ag-handle::before, #agents > .row .ag-handle.open::before { opacity: 1; }
-#agents > .row .ag-handle:focus-visible::before { opacity: 1; }
-/* the agent's CLI on its name's line (#202): its version faint, and a quiet
-   pill that updates it when a newer one is out — the row keeps its height */
-body.window .row.agent .who { display: flex; align-items: center; gap: 7px; container-type: inline-size; }
-/* the name is the last to give way: where the row is tight the update
-   pill keeps only its arrow, then the version goes, and only then is the
-   name cut (it was "C." beside a full pill at the window's first width) */
-body.window .row.agent .who .name { flex: 0 0 auto; max-width: 100%; }
-/* Pi's subagent pick on a model magpie stopped giving it, which a sync
-   took off until it is back (kimisub.js): the same quiet ring */
-.field.gone { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--drift) 38%, transparent); }
-/* while a row is dragged the others slide out of its way */
-#agents.sorting { user-select: none; -webkit-user-select: none; }
-#agents.sorting > .row { transition: transform .22s cubic-bezier(.22, 1, .36, 1); }
-#agents.sorting .ag-handle { cursor: var(--grabbing); }
-#agents > .row.dragging { position: relative; z-index: 2; background: var(--card); box-shadow: 0 6px 18px rgba(20, 22, 30, .12), 0 0 0 1px var(--line); border-radius: 8px; }
-#agents > .row.dragging { transition: none; }
-/* a provider on is moved as an agent is (#499): its logo is the handle,
-   the grip in its margin drawn only with the pointer on the row */
+/* A provider's logo is the handle. Reveal its grip on hover. */
 #providers > .row .pv-handle, .pv-glist > .row .pv-handle { position: relative; }
 #providers > .row .pv-handle::before, .pv-glist > .row .pv-handle::before { content: ""; position: absolute; left: -7px; top: 50%; width: 6px; height: 11px; margin-top: -5.5px; background: radial-gradient(circle, var(--muted) .9px, transparent 1.2px) 0 0 / 3px 3.75px; opacity: 0; transition: opacity .15s; }
 #providers > .row:is(:hover, .dragging) .pv-handle::before, .pv-glist > .row:is(:hover, .dragging) .pv-handle::before { opacity: 1; }
@@ -2968,10 +2886,6 @@ body .foot .status.lift { white-space: normal; overflow-wrap: anywhere; text-ove
 /* every row of the box ruled off from the one above it, a setting's too
    (the owner, 10-29: Add another sat unruled under Only switch) */
 .accts > :is(.auto-switch, .switch-only, .restart-app, .pool-ends) + .acc { border-top: 1px solid var(--line-2); }
-/* Automatic updates' mark: why an update can be trusted is in the row's
-   card, as above; a touch screen keeps the lines in place and no mark */
-#view-settings .update-auto-row .name .as-tip { display: none; margin-left: 5px; vertical-align: -1px; color: var(--muted); }
-@media (hover: hover) { #view-settings .update-auto-row .name .as-tip { display: inline-flex; } }
 .acc .n { font-weight: calc(500 + var(--ui-shift, 0)); min-width: 0; overflow: var(--line-clip, hidden); text-overflow: ellipsis; white-space: nowrap; }
 .acc .plan { color: var(--muted); font-size: 11px; padding: calc(1px + var(--trim, 0px)) 6px; border-radius: 5px; background: var(--pill); white-space: nowrap; }
 .acc .grow { flex: 1; }
@@ -4464,7 +4378,6 @@ input.words { width: 240px; max-width: 100%; }
 /* a kind of personal data, under Mask personal data */
 .row.pref.redact-kind .who { padding-left: 14px; min-width: 0; }
 .row.pref.redact-kind .sub { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
-/* an update that failed says why in full (the version row) */
 .row .sub.wraps { white-space: normal; overflow-wrap: anywhere; }
 /* Settings' lines that explain a setting rest out of sight, so the page is
    its names and controls (the owner, 11-02): the pointer resting on a row,
@@ -4477,7 +4390,7 @@ input.words { width: 240px; max-width: 100%; }
    sends, who the allow list lets in), a line with a button or link in
    it. A touch screen, with no hover, keeps them all. */
 @media (hover: hover) {
-  :is(#view-settings:not(.set-searching), .editor.roomy .prov-prefs) .row.pref > .who > .sub:not(.err, .bad, .say, .proxy-check, .lib-way, .image-gen-hidden, .sync-sign-in, .sync-sign-in-stay, .sync-parked, .no-names, .pv-hits, .feat-why, .vision-not-marked, .video-gen-how, .font-note, .acts, [role="status"], #proxySub, :has(> .warn)):not(#otelSessionsRow *, #allowList *, .disabled-model *) {
+  :is(#view-settings:not(.set-searching), .editor.roomy .prov-prefs) .row.pref > .who > .sub:not(.err, .bad, .say, .proxy-check, .lib-way, .image-gen-hidden, .no-names, .pv-hits, .feat-why, .vision-not-marked, .video-gen-how, .font-note, .acts, [role="status"], #proxySub, :has(> .warn)):not(#allowList *, .disabled-model *) {
     --hint: 1; position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
   /* the line held out of sight stays in its row's box: placed against the
@@ -4746,7 +4659,6 @@ body.panel .modal { padding: 16px 12px; }
   body.web .subscription-head .us-more { width: 22px; height: 22px; }
   body.web .subscription-head > :is(.plan, .quota-every, .quota-sum, .quota-more, .quota-acct-fold) ~ .us-more { margin-left: 4px; } /* 11px from what is before it: its ::after's own */
   body.web .subscription-head .us-more::after { content: ""; position: absolute; inset: -11px -6px -11px -11px; } /* the card's edge, never past it */
-  body.web .update { min-height: 36px; }
   body.web .view {
     --view-left: max(12px, env(safe-area-inset-left));
     --view-right: max(12px, env(safe-area-inset-right));
@@ -5210,7 +5122,6 @@ input[type="checkbox"]:disabled { opacity: .45; }
 body.linux .modal, body.linux .pop, body.linux.panel .profiles.open,
 body.linux:not(.side-nav) #view-settings .set-head::before,
 body.linux .action-confirm::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
-:is(.sync-commit-as, .sync-azure-key, .sync-gdrive-folder) input { flex: 1 1 150px; min-width: 0; }
 
 /* the Usage speed card's check dialog (relaycheck.js) */
 .relay-check > p, .relay-parts { grid-column: 1 / -1; }

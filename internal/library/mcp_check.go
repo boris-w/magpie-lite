@@ -57,8 +57,7 @@ type ServerHealth struct {
 	// given through magpie, throughMagpie); with State auth, own: a
 	// server that asked magpie's check for a sign-in while each agent
 	// given it connects to it and signs in itself (ownSignIn), so the
-	// refusal says nothing of the agents: those magpie found signed in
-	// are AgentSignIn, and the rest it can't see
+	// check cannot report whether a client signed in separately
 	Why    string `json:"why,omitempty"`
 	Code   int    `json:"code,omitempty"`   // the exit code, or the HTTP status
 	Detail string `json:"detail,omitempty"` // the last line it wrote to stderr, or the error's text

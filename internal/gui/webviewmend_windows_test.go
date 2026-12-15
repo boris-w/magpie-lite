@@ -110,7 +110,6 @@ func webViewChildren(pid uint32, kind string) ([]uint32, error) {
 }
 
 var (
-	user32             = windows.NewLazySystemDLL("user32.dll")
 	procGetDC          = user32.NewProc("GetDC")
 	procReleaseDC      = user32.NewProc("ReleaseDC")
 	procGetClientRect  = user32.NewProc("GetClientRect")
