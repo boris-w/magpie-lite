@@ -450,7 +450,9 @@ test("router entry conflicts block the affected server chip", async (t) => {
             await agy.dispatchEvent("click");
             assert.deepEqual(st.sent, []);
             assert.deepEqual(st.all, []);
+            const given = page.waitForResponse((r) => r.url().endsWith("/servers/agents") && r.request().method() === "POST");
             await direct.click();
+            await given;
             assert.deepEqual(st.sent, [{ name: "my-tools", agents: ["claude", "codex", "claude-desktop", "agy"] }]);
             await page.locator(".lib-serverhead .lib-barmore").click();
             const bulk = page.waitForResponse((response) => response.url().includes("/servers/agents-all") && response.request().method() === "POST");
