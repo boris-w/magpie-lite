@@ -55,8 +55,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(events.filter((e) => e.action === "mcp-key").length, 0, "a pick was sent before the menu closed");
         await page.keyboard.press("Escape");
         await menu.waitFor({ state: "detached" });
-        assert.deepEqual(events.filter((e) => e.action === "mcp-key").map((e) => e.body), [{ key: "work", mcp: ["example-docs", "github/create_issue"] }]);
+        // Closing the menu starts the POST. Only the badge drawn from
+        // its reply means the fixture has seen this key's pick.
         await page.waitForFunction(() => document.querySelector('#gatewayKeys .acc[data-key="work"] .key-mcp.set'));
+        assert.deepEqual(events.filter((e) => e.action === "mcp-key").map((e) => e.body), [{ key: "work", mcp: ["example-docs", "github/create_issue"] }]);
         assert.equal((await badge("work").textContent()).trim(), w.two);
         // "No MCP server" ticked beside the key's servers holds it to none
         await row("server").hover();
@@ -66,16 +68,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await menu.locator(".pm-item", { hasText: w.none }).click();
         await page.keyboard.press("Escape");
         await menu.waitFor({ state: "detached" });
-        assert.deepEqual(events.filter((e) => e.action === "mcp-key").at(-1).body, { key: "server", mcp: ["-"] });
         await page.waitForFunction((none) => document.querySelector('#gatewayKeys .acc[data-key="server"] .key-mcp')?.textContent.trim() === none, w.none);
+        assert.deepEqual(events.filter((e) => e.action === "mcp-key").at(-1).body, { key: "server", mcp: ["-"] });
         assert.equal((await badge("server").textContent()).trim(), w.none);
         // All MCP servers takes it off
         await badge("server").click();
         await menu.waitFor();
         await menu.locator(".pm-item", { hasText: w.all }).first().click();
         await menu.waitFor({ state: "detached" });
-        assert.deepEqual(events.filter((e) => e.action === "mcp-key").at(-1).body, { key: "server", mcp: [] });
         await page.waitForFunction(() => !document.querySelector('#gatewayKeys .acc[data-key="server"] .key-mcp'));
+        assert.deepEqual(events.filter((e) => e.action === "mcp-key").at(-1).body, { key: "server", mcp: [] });
         assert.deepEqual(await scrolled(), at, "a click moved the page");
         // the row still fits
         const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
