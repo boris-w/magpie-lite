@@ -187,6 +187,14 @@ func (a *Applied) empty() bool {
 
 var mu lock // one change at a time, from the page or the CLI's process
 
+// WithClientFiles serializes a model connection with the Library's edits
+// to the same settings.json and config.toml. fn must not call Library APIs.
+func WithClientFiles(fn func() error) error {
+	mu.Lock()
+	defer mu.Unlock()
+	return fn()
+}
+
 // savedMu guards only the saved bytes, so the gateway can read them while
 // a sync holds mu to write an agent's files, including slow WSL folders
 var savedMu sync.RWMutex

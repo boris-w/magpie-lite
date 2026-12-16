@@ -4897,6 +4897,16 @@ body.linux .action-confirm::backdrop { -webkit-backdrop-filter: none; backdrop-f
 
 /* the Usage speed card's check dialog (relaycheck.js) */
 .relay-check > p, .relay-parts { grid-column: 1 / -1; }
+.client-connection .sess-pick { max-width: 100%; }
+.client-connection .hint { line-height: 1.5; }
+.client-connection .bar { flex-wrap: wrap; }
+.client-connection .client-current { overflow-wrap: anywhere; }
+.client-preview { grid-column: 1 / -1; display: grid; gap: 3px; padding-top: 4px; color: var(--fg-2); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.client-preview .client-target { color: var(--fg); font-size: 11.5px; }
+.client-preview .client-problem { color: var(--red); }
+@media (max-width: 480px) {
+  .client-connection .client-undo { white-space: normal; text-align: start; max-width: 46%; }
+}
 .relay-parts { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 4px 0 12px; }
 .relay-part { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .relay-top { display: flex; align-items: center; gap: 8px; font-weight: calc(600 + var(--ui-shift, 0)); }

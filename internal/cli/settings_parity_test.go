@@ -88,6 +88,7 @@ var notYet = map[string]string{
 	"GET /api/usage/traffic":                     "usage.go",
 	"GET /api/web-page":                          "apppage.go",
 	"POST /api/appearance/wallpaper":             "appearance.go",
+	"POST /api/client-connection":                "client_connection.go", // local preview and confirmation in Providers
 	"POST /api/config/repair":                    "config_repair.go",
 	"POST /api/copy":                             "providers.go",
 	"POST /api/dev/import":                       "dev_on.go",

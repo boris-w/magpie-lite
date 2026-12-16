@@ -167,14 +167,21 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Check client configuration in temporary macOS homes
+        if: matrix.target == 'darwin-amd64'
+        run: |
+          go vet -tags production ./...
+          go test -tags production -count=1 ./internal/clientconfig
       - name: Check desktop test builds and window launch behavior
         if: matrix.target == 'darwin-amd64'
         run: |
-          go test -tags production -count=1 -run '^Test(PlainOpenInTray|PendingMainCoalescesReentrantOpens|MainGoesThroughPage|ReentrantWindowCreationGuardsWired|MainOnFirstOpen)$' ./internal/gui
+          go test -tags production -count=1 -run '^Test(ClientConnectionsAreLocalOnly|PlainOpenInTray|PendingMainCoalescesReentrantOpens|MainGoesThroughPage|ReentrantWindowCreationGuardsWired|MainOnFirstOpen)$' ./internal/gui
       - name: Compile Windows desktop tests
         if: matrix.target == 'windows'
         run: |
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet -tags production ./...
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -tags production -o "$RUNNER_TEMP/gui.test.exe" ./internal/gui
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -tags production -o "$RUNNER_TEMP/clientconfig.test.exe" ./internal/clientconfig
       - name: Build and check archives
         run: bash build/ci/package.sh "${{ matrix.target }}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

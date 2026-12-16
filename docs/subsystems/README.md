@@ -7,7 +7,8 @@ These pages describe current responsibilities, runtime paths, state, and contrac
 | Application startup, original UI and packaging | [Desktop and web UI](gui-shell.md) |
 | Providers, models, accounts and multiple keys | [Providers and keys](providers-accounts.md) |
 | Routing, protocol translation and fallback | [Gateway](gateway-routing.md) |
-| Client configuration, projects and local changes | [Library](library.md) |
+| Client model connections and undo | [Client connections](client-connections.md) |
+| MCP and skill configuration, projects and local changes | [Library](library.md) |
 | Direct and shared MCP servers | [MCP router](mcp-router.md) |
 | Per-client skill distribution | [Skill router](skill-router.md) |
 

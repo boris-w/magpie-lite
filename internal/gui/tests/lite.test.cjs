@@ -56,6 +56,15 @@ function vendor(calls) {
       res.end(JSON.stringify({ object: "list", data: [{ id: "gpt-4o-mini", object: "model" }] }));
       return;
     }
+    if (req.url === "/direct/v1/messages" || req.url === "/direct/v1/responses") {
+      let data = "";
+      for await (const chunk of req) data += chunk;
+      const key = req.url.endsWith("/messages") ? "sk-second-direct" : "sk-first-direct";
+      if (req.headers.authorization !== "Bearer " + key || JSON.parse(data).model !== "fixture-model") {
+        return res.writeHead(400).end("{}");
+      }
+      return res.end(JSON.stringify({ model: "fixture-model", direct: true }));
+    }
     if (req.url !== "/v1/chat/completions" || !["Bearer sk-fixture", "Bearer sk-backup-fixture"].includes(req.headers.authorization)) {
       res.writeHead(400).end("{}");
       return;
@@ -184,6 +193,132 @@ async function checkLibrary(page, gateway, temp, url, cli, shot) {
   assert.deepEqual(servers(), { untouched: { url: url + "/existing" } });
 }
 
+// Only synthetic client homes are used. Read back each client's native
+// configuration and exercise both destinations once the gateway is gone.
+async function checkConnections(page, temp, url, gateway, shot) {
+  const claude = path.join(temp, ".claude", "settings.json");
+  const codex = path.join(temp, ".codex", "config.toml");
+  const login = path.join(temp, ".codex", "auth.json");
+  for (const file of [claude, codex]) fs.mkdirSync(path.dirname(file), { recursive: true });
+  const original = { env: { OTHER: "preserve", ANTHROPIC_MODEL: "old-model" }, permissions: { allow: [] } };
+  fs.writeFileSync(claude, JSON.stringify(original));
+  fs.writeFileSync(codex, "# keep this\nmodel = 'old'\n[mcp_servers.demo]\ncommand = 'fixture'\n");
+  fs.writeFileSync(login, "untouched");
+  const read = (file) => fs.readFileSync(file, "utf8");
+  const readTOML = () => JSON.parse(execFileSync("python3", ["-c",
+    "import json,sys,tomllib;print(json.dumps(tomllib.loads(sys.stdin.read())))"], { input: read(codex), encoding: "utf8" }));
+  const dialog = page.locator("#modal .client-connection");
+  const ready = dialog.locator(".client-apply:enabled");
+  const open = async (which) => {
+    await page.locator("#connectClient").click();
+    await ready.waitFor();
+    if (which === "codex") {
+      await dialog.locator('[data-seg="codex"]').click();
+      await ready.waitFor();
+    }
+  };
+  const save = async () => {
+    const applied = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/client-connection" &&
+      r.request().postDataJSON().action === "apply");
+    await ready.click();
+    assert.equal((await applied).status(), 204);
+    await dialog.waitFor({ state: "hidden" });
+  };
+  const undo = async () => {
+    await dialog.locator(".client-undo").click();
+    await ready.waitFor();
+    assert.equal(await dialog.locator(".client-target").count(), 0);
+    await save();
+  };
+  const chooseKey = async () => {
+    await dialog.locator(".client-key").click();
+    await page.locator(".proto-menu .pm-item").nth(1).click();
+    await ready.waitFor();
+  };
+
+  await page.locator(".row.provider", { hasText: "Direct Demo" }).first().click({ button: "right" });
+  const connect = await page.evaluate(() => t("Connect client"));
+  await page.locator(".row-menu").getByRole("menuitem", { name: connect, exact: true }).click();
+  await ready.waitFor();
+  assert.equal(await dialog.locator(".client-provider").textContent(), "Direct Demo");
+  await chooseKey();
+  assert.doesNotMatch(await dialog.textContent(), /sk-second-direct|sk-first-direct/);
+  assert.deepEqual(JSON.parse(read(claude)), original);
+  await shot("connection");
+  await save();
+  const env = JSON.parse(read(claude)).env;
+  assert.equal(env.ANTHROPIC_BASE_URL, url);
+  assert.equal(env.ANTHROPIC_MODEL, "fixture-model");
+  assert.equal(env.ANTHROPIC_AUTH_TOKEN, "sk-second-direct");
+  assert.equal(env.OTHER, "preserve");
+
+  await open("claude");
+  await dialog.locator('[data-seg="gateway"]').click();
+  await ready.waitFor();
+  await dialog.locator(".client-provider").click();
+  const groups = await page.evaluate(() => t("Routing groups"));
+  await page.locator(".proto-menu").getByText(groups, { exact: true }).click();
+  await ready.waitFor();
+  assert.match(await dialog.locator(".client-target").textContent(), /group\/demo/);
+  await shot("connection-gateway");
+  await save();
+  const routed = JSON.parse(read(claude)).env;
+  assert.equal(routed.ANTHROPIC_BASE_URL, "http://" + gateway);
+  assert.equal(routed.ANTHROPIC_MODEL, "group/demo");
+  assert.equal(routed.ANTHROPIC_AUTH_TOKEN, "magpie");
+  await open("claude");
+  await undo();
+  assert.deepEqual(JSON.parse(read(claude)), original);
+
+  await open("codex");
+  await page.setViewportSize({ width: 420, height: 640 });
+  assert.doesNotMatch(await page.locator("#status").textContent(), /Claude Code/);
+  await shot("connection-narrow");
+  assert.ok(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 &&
+    e.querySelector(".ebody").scrollWidth <= e.querySelector(".ebody").clientWidth + 1));
+  await save();
+  await page.setViewportSize({ width: 1200, height: 806 });
+  const written = readTOML();
+  assert.equal(written.model_provider, "magpie_lite");
+  assert.equal(written.model_providers.magpie_lite.base_url, url + "/v1");
+  assert.equal(written.model_providers.magpie_lite.wire_api, "responses");
+  assert.equal(written.model_providers.magpie_lite.experimental_bearer_token, "sk-first-direct");
+  assert.equal(written.mcp_servers.demo.command, "fixture");
+  await open("codex");
+  await dialog.locator('[data-seg="gateway"]').click();
+  await ready.waitFor();
+  await save();
+  assert.equal(readTOML().model_providers.magpie_lite.base_url, "http://" + gateway + "/v1");
+  await open("codex");
+  await page.setViewportSize({ width: 420, height: 640 });
+  await shot("connection-managed-narrow");
+  assert.ok(await dialog.locator(".bar").evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+  await undo();
+  await page.setViewportSize({ width: 1200, height: 806 });
+  assert.deepEqual(readTOML(), { model: "old", mcp_servers: { demo: { command: "fixture" } } });
+  assert.ok(read(codex).includes("# keep this"));
+  assert.equal(read(login), "untouched");
+
+  await open("claude");
+  await chooseKey();
+  await save();
+  await open("codex");
+  await save();
+  return async () => {
+    const cc = JSON.parse(read(claude)).env, cx = readTOML();
+    const vendor = cx.model_providers[cx.model_provider];
+    for (const [endpoint, model, token] of [
+      [cc.ANTHROPIC_BASE_URL + "/v1/messages", cc.ANTHROPIC_MODEL, cc.ANTHROPIC_AUTH_TOKEN],
+      [vendor.base_url + "/responses", cx.model, vendor.experimental_bearer_token],
+    ]) {
+      assert.equal(new URL(endpoint).origin, new URL(url).origin);
+      const result = await fetch(endpoint, { method: "POST", headers: { Authorization: "Bearer " + token },
+        body: JSON.stringify({ model }) });
+      assert.deepEqual(await result.json(), { model: "fixture-model", direct: true });
+    }
+  };
+}
+
 async function check(t, engine, lang) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "magpie-lite-"));
   const calls = [], stub = vendor(calls);
@@ -226,6 +361,10 @@ async function check(t, engine, lang) {
   for (const removed of ["plugins", "login", "sessions", "agents", "sync"]) {
     assert.throws(() => cli(removed), /command .* is not available in Magpie Lite/);
   }
+  const direct = new URL(url).origin + "/direct";
+  cli("provider", "add", "Direct Demo", "id=direct-demo", "anthropic=" + direct, "responses=" + direct + "/v1",
+    "key=sk-first-direct", "models=fixture-model", "list=off");
+  cli("provider", "keys", "direct-demo", "add", "sk-second-direct");
   cli("provider", "add", "Local Demo", "id=local-demo", "url=" + url, "key=sk-fixture", "models=gpt-4o-mini,gpt-4.1", "list=off");
   cli("provider", "keys", "local-demo", "add", "sk-backup-fixture");
   cli("group", "add", "demo", "models=local-demo/gpt-4o-mini,local-demo/gpt-4.1", "routing=order");
@@ -346,6 +485,12 @@ async function check(t, engine, lang) {
     await page.evaluate((v) => show(v).then(() => {}), v);
     assert.equal(await page.evaluate(() => view), "providers", "old link " + v);
   }
+  // Reloading an open provider editor restores that editor. Open the
+  // connection menu while Providers still has the foreground.
+  const afterQuit = await checkConnections(page, temp, direct, gateway, shot).catch(async (err) => {
+    await shot("connection-failed");
+    throw err;
+  });
   // Use the real editor and read back the saved order from a fresh process.
   const keys = () => cli("provider", "keys", "local-demo").trim().split("\n");
   assert.deepEqual(keys(), ["sk-fixture", "sk-backup-fixture"]);
@@ -357,6 +502,11 @@ async function check(t, engine, lang) {
   assert.equal((await sorted).status(), 200);
   assert.deepEqual(keys(), ["sk-backup-fixture", "sk-fixture"]);
   assert.deepEqual(errors, []);
+  await context.close();
+  const exited = once(app, "exit");
+  app.kill("SIGTERM");
+  await exited;
+  await afterQuit();
 }
 
 for (const engine of process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"]) {
