@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openLibrary } = require("./fixtures/library-page.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/yaco";
@@ -81,8 +82,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", server(lang, posts, st));
         await page.goto("http://magpie.test/");
-        await page.locator('button[data-view="library"]').click();
+        await openLibrary(page);
         const v = page.locator("#view-library");
+        const change = async (button, action = "auto-update") => {
+          const [reply] = await Promise.all([
+            page.waitForResponse((r) => r.url().endsWith("/api/library/skills/" + action) && r.request().method() === "POST"),
+            button.click(),
+          ]);
+          assert.equal(reply.status(), 200);
+          await page.locator("#view-library:not([aria-busy])").waitFor();
+        };
         const row = v.locator(".lib-skillauto .lib-row");
         // under Advanced, folded while it is off (jtbbtnt54249 on X): the
         // page reads simple, and the switch is one click away
@@ -100,32 +109,31 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const box = await row.boundingBox();
         assert(box.x >= 0 && box.x + box.width <= 400, `row out of the window: ${JSON.stringify(box)}`);
 
-        await sw.click();
+        await change(sw);
         await page.waitForFunction((x) => document.querySelector("#status").textContent.trim() === x, w.on);
         await page.waitForFunction(() => document.querySelector('.lib-skillauto [role="switch"]')?.getAttribute("aria-checked") === "true");
         // a check while it is on says what it updated
         await v.locator(".lib-skillshead .lib-barmore").click();
-        await page.locator(".row-menu .rm-item.lib-check").click();
+        await change(page.locator(".row-menu .rm-item.lib-check"), "check");
         await page.waitForFunction((x) => document.querySelector("#status").textContent.trim().startsWith(x), w.check);
-        await v.locator('.lib-skillauto [role="switch"]').click();
+        await change(sw);
         await page.waitForFunction((x) => document.querySelector("#status").textContent.trim() === x, w.off);
         assert.deepEqual(posts, [{ what: "auto-update", body: { on: true } }, { what: "check", body: {} }, { what: "auto-update", body: { on: false } }]);
 
         // off and nothing from GitHub or git: the setting stays visible and
         // can be switched on before a source is added
         st.github = false;
-        await page.reload();
-        await page.locator('button[data-view="library"]').click();
+        await openLibrary(page, () => page.reload());
         await v.locator(".lib-skill").first().waitFor();
         const local = v.locator(".lib-skillauto .lib-row");
         await v.locator(".lib-skillmore > summary").click();
         await local.waitFor();
         assert.equal(await local.locator('[role="switch"]').getAttribute("aria-checked"), "false");
         const beforeLocal = posts.length;
-        await local.locator('[role="switch"]').click();
+        await change(local.locator('[role="switch"]'));
         await page.waitForFunction((x) => document.querySelector("#status").textContent.trim() === x, w.onNone);
         assert.deepEqual(posts.slice(beforeLocal), [{ what: "auto-update", body: { on: true } }]);
-        await local.locator('[role="switch"]').click();
+        await change(local.locator('[role="switch"]'));
         await page.waitForFunction((x) => document.querySelector("#status").textContent.trim() === x, w.off);
 
         await ctx.close();

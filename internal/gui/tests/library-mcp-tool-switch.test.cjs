@@ -13,6 +13,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { test } = require("node:test");
 const { chromium, webkit } = require("playwright");
+const { openLibrary } = require("./fixtures/library-page.cjs");
 
 const assets = path.resolve(__dirname, "../assets");
 const HOME = "/Users/nf";
@@ -93,10 +94,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("http://magpie.test/**", server(lang, sends));
         await page.goto("http://magpie.test/");
-        await page.locator('button[data-view="library"]').click();
+        await openLibrary(page);
         await page.locator("#view-library .lib-body:not(.lib-skel) .lib-row").first().waitFor();
-        const pill = page.locator('#view-library .lib-health[data-server="filesystem"]');
-        await page.waitForFunction(() => document.querySelector('#view-library .lib-health[data-server="filesystem"]')?.classList.contains("has-list"));
+        const pill = page.locator('#view-library .lib-health.has-list[data-server="filesystem"]');
+        await pill.waitFor();
         const list = page.locator('#view-library .lib-tools[data-server="filesystem"]');
         // the row's chips and switch: where each is, from the row's top
         const marks = () => page.evaluate(async () => {
