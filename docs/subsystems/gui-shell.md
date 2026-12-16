@@ -1,5 +1,7 @@
 # Desktop and web UI
 
+**Providers → Connect client** and the provider row menu open the [connection dialog](../../internal/gui/assets/clientconnection.js) on demand. This uses the existing editor, menus and confirmation lifecycle. The empty provider page also offers restoration. Client edits go through the [local management handler](../../internal/gui/client_connection.go). See [client connections](client-connections.md) for the preview and write boundary.
+
 The [desktop entry point](../../internal/gui/app.go) creates the Wails host. The [web entry point](../../internal/cli/web_cli.go) opens a management listener, by default on `127.0.0.1:3430`. The [web server](../../internal/gui/web.go) accepts the login link printed for that instance. Keep that link private. The gateway runs on a separate listener by default.
 
 Both entry points use [Handler](../../internal/gui/api.go) and the same [HTML](../../internal/gui/assets/index.html), [styles](../../internal/gui/assets/app.css) and [JavaScript](../../internal/gui/assets/app.js). The navigation includes Library, Providers, Routing, Routing groups, Gateway and Usage. Library has two pages. Settings remains accessible separately. Removed tabs have no corresponding handlers. A stale browser link returns to Providers.

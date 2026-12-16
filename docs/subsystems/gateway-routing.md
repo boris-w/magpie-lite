@@ -1,5 +1,7 @@
 # Gateway routing
 
+[Client connections](client-connections.md) in Gateway mode use the local gateway URL, its client credential and a qualified model or group. In Direct mode the client contacts the upstream endpoint independently. Its calls bypass routing, limits, transformations, redaction and usage recording.
+
 The [gateway server](../../internal/gateway/gateway.go) handles model discovery and the supported Chat Completions, Responses, Messages and Gemini requests. The chosen provider model and its API settings determine the outbound protocol. [Client integration](../integrating.md) lists the common paths.
 
 The request starts with a model name, including qualified `provider/model` IDs or `group/name`. [Decision logic](../../internal/gateway/decide.go) and [group selection](../../internal/gateway/decide_group.go) apply the configured [group](../../internal/provider/group.go), enabled models, key constraints and [routing strategies](../../internal/routes). Unavailable candidates may yield to eligible alternatives. A request with no eligible candidate receives an error.

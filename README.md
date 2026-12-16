@@ -11,7 +11,16 @@ Magpie Lite is a smaller, independently maintained edition of [yetone/magpie](ht
 1. Download an archive from [Releases](https://github.com/boris-w/magpie-lite/releases/latest) and extract it. Use `arm64` for Apple silicon and `amd64` for Intel Macs and most Windows PCs.
 2. On macOS open **Magpie Lite.app**. On Windows open **magpie.exe**. On Linux run `./magpie web --no-open` and open the private management link it prints. The desktop app also lives in the menu bar or system tray.
 3. In **Providers → Add provider** pick a vendor or enter a custom base URL, key and model IDs. Use **Routing groups** to combine models or configure fallback.
-4. In **Gateway** copy the base URL and a model ID. The default OpenAI-compatible base is `http://127.0.0.1:3425/v1`. **Routing** shows live decisions and **Usage** shows requests and costs.
+4. Open **Providers → Connect client**, or right-click a provider. Choose Claude Code or Codex. Review the mode, model, endpoint and file, select **Apply**, then restart the client. For other clients, copy the base URL and a model ID from **Gateway**. The default OpenAI-compatible base is `http://127.0.0.1:3425/v1`.
+
+### Direct and gateway connections
+
+| Mode | Where requests go | When to use it |
+| --- | --- | --- |
+| [**Direct**](docs/lite/direct-en.png) | From the client to the selected provider | Use a fixed model and key, even after quitting Magpie Lite. Claude Code needs Messages. Codex needs Responses. |
+| [**Gateway**](docs/lite/via-gateway-en.png) | From the client to Magpie Lite on this machine | Use routing groups, fallback, protocol conversion or usage reports. Keep the gateway running. |
+
+**Direct saves the selected API key as plain text in the client file.** Apply again after rotating the key or changing the provider URL. This local action never launches the client. To undo, choose the same client, select **Restore previous settings** and confirm. It keeps other edits such as MCP servers and permissions. See [client configuration files](docs/integrating.md#client-configuration-files).
 
 GitHub Actions captures these screenshots with simulated traffic and temporary ports. Keep the management link private. It grants control of your gateway. When a client requires a key on loopback, use the value shown on the Gateway page. Use a named gateway key for other machines.
 
@@ -28,7 +37,7 @@ The Library reads MCP settings and skill folders in supported clients to find ex
 
 ## Scope
 
-- The gateway keeps the provider editor, multiple keys, model routing, fallback, streaming, protocol translation, request redaction and usage reports. Set the gateway address in each client yourself.
+- The gateway keeps the provider editor, multiple keys, model routing, fallback, streaming, protocol translation, request redaction and usage reports. Direct requests bypass this processing.
 - This source tree drops agent installation and takeover, subscription login and import, session browsing, memory, artifacts, the general plugin runtime, cloud sync and the application updater. Lite does not launch Claude Code or read system keychains to discover subscriptions.
 - Download application updates from [Releases](https://github.com/boris-w/magpie-lite/releases). The Library retains skill updates and local backups when editing client files.
 

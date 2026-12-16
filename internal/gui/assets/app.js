@@ -2474,6 +2474,13 @@ function renderAdd() {
   if (!adding) return editing && typeof editing === "object" ? renderEditor(null, editing.preset) : null;
   const head = el("div", "row-head");
   head.append(el("span", "label", t(providers.providers.length ? "Add a provider" : "Add your first provider")), el("span", "grow"));
+  // With the last provider gone the Add sheet stays open, covering the
+  // usual action bar. The previous client settings can still be restored.
+  if (!providers.providers.length) {
+    const connect = el("button", "text connect-empty", t("Connect client"));
+    connect.onclick = () => connectClient();
+    head.append(connect);
+  }
   const q = input(presetQuery, t("Find a vendor, or paste a URL and key…"));
   q.className = "find";
   // Escape empties the search, then closes the sheet; it never hides the tray
@@ -8870,6 +8877,10 @@ function atAddress(urls, origin) {
 // view goes down with it. The button stays at the view's foot however long
 // the list is; with the sheet already open it takes the view down to it,
 // and it steps aside while the sheet's head is in sight.
+function connectClient(provider = "") {
+  import("./clientconnection.js").then(({ openConnection }) => openConnection(provider)).catch(statusErr);
+}
+$("#connectClient").onclick = () => connectClient();
 $("#addProvider").onclick = (e) => {
   const view = $("#view-providers"), sheet = $("#addSheet");
   if (!adding) {

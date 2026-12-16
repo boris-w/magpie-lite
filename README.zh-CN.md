@@ -11,7 +11,16 @@ Magpie Lite 在 [yetone/magpie](https://github.com/yetone/magpie) 源码上精�
 1. 从 [Releases](https://github.com/boris-w/magpie-lite/releases/latest) 下载并解压。苹果芯片选 `darwin-arm64`，Intel Mac 选 `darwin-amd64`，多数 Windows 电脑选 `windows-amd64`。
 2. macOS 打开 **Magpie Lite.app**，Windows 打开 **magpie.exe**。桌面窗口关闭后，可以从菜单栏或系统托盘重新打开。Linux 运行 `./magpie web --no-open`，用浏览器打开终端打印的管理链接。
 3. 在「供应商 → 添加供应商」选择厂商，或填写自定义地址、API Key 和模型 ID。需要备用模型时，在「路由组」中设置顺序和策略。
-4. 从「网关」复制地址和模型 ID 到客户端。OpenAI 兼容接口默认地址为 `http://127.0.0.1:3425/v1`。在「路由」查看实时分配，在「用量」查看请求和费用。
+4. 在「供应商」点「连接客户端」，也可以右键供应商打开。选择 Claude Code 或 Codex，核对模式、模型、地址和配置文件后点「应用」，再重启客户端。其他客户端可以从「网关」复制地址和模型 ID，OpenAI 兼容接口默认为 `http://127.0.0.1:3425/v1`。
+
+### 直连与网关
+
+| 模式 | 请求发往哪里 | 适合的场景 |
+| --- | --- | --- |
+| [**直连**](docs/lite/direct-zh.png) | 客户端直接请求选定的供应商 | 固定模型和密钥，退出 Magpie Lite 仍然可用。Claude Code 需要 Messages 接口，Codex 需要 Responses 接口。 |
+| [**网关**](docs/lite/via-gateway-zh.png) | 客户端请求本机 Magpie Lite | 需要路由组、故障切换、协议转换或用量统计时使用。请保持网关运行。 |
+
+**直连会将所选 API 密钥以明文写入客户端配置。** 供应商密钥或地址变更后，需要重新应用。此功能只在本机使用，不启动客户端。想撤销时，选择同一客户端，点「恢复原配置」并确认。恢复只处理连接相关字段，保留 MCP、权限等其他设置。详见[配置文件与恢复说明](docs/integrating.md#client-configuration-files)。
 
 截图来自 GitHub Actions，使用模拟数据和临时端口。**请勿分享带登录参数的管理链接**，持有链接的人可以管理网关。本机应用要求填写密钥时，使用「网关」显示的值。其他设备接入时，为它们单独创建网关密钥。
 
@@ -28,7 +37,7 @@ macOS 包使用本地临时签名，未经 Apple 公证。Windows 包未签名�
 
 ## 与上游的区别
 
-- 网关保留供应商、多密钥、路由组、故障回退、流式转发、协议转换、请求脱敏和用量统计。客户端的模型地址由你自行设置。
+- 网关保留供应商、多密钥、路由组、故障回退、流式转发、协议转换、请求脱敏和用量统计。直连请求不经过这些处理。
 - 这个版本从源码中移除了 Agent 安装与接管、订阅登录和导入、会话浏览、记忆、产物、通用插件系统、云同步和应用自动更新。不会为查找订阅而启动本机 Claude Code 或读取系统钥匙串。
 - 应用升级请从本仓库的 [Releases](https://github.com/boris-w/magpie-lite/releases) 下载。资源库保留技能更新和修改客户端文件时的本地备份。
 

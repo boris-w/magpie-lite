@@ -1,5 +1,7 @@
 # Providers and keys
 
+For [client connections](client-connections.md), the enabled catalog supplies the known models. [Target selection](../../internal/clientconfig/target.go) checks the chosen key's model list and endpoint plan. Direct mode copies one enabled key to the selected client only after confirmation. Subsequent changes to a provider, including removal, leave the client's independent settings intact.
+
 [Provider storage](../../internal/provider/provider.go) reads `providers.json` from the Lite configuration directory. A provider can specify endpoints, credentials, model IDs and per-model protocol settings. Use the [editor handlers](../../internal/gui/providers.go) or [provider commands](../../internal/cli/providers_cli.go) for changes. A malformed configuration is an error. Avoid replacing it with an empty provider list.
 
 [Key accounts](../../internal/provider/keys.go) distinguish the primary key from the remaining keys. [SetKeyOrder](../../internal/provider/key_order.go) requires a full permutation of the current key identifiers. Missing, repeated and unknown IDs fail before saving. The first key must be enabled and becomes the primary. The editor sends the whole order even if a search filter or pagination hides rows.
